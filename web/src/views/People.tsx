@@ -16,9 +16,11 @@ export function Friends({ friends, now, theme, onOpen, onExpand }: {
   const [adding, setAdding] = useState(false);
   const [name, setName] = useState("");
   const [flight, setFlight] = useState("");
-  const flying = friends.filter((f) => f.flight && ["enroute", "departed", "boarding"].includes(phase(f.flight, now)));
-  const upcoming = friends.filter((f) => f.flight && !flying.includes(f) && arrTime(f.flight) > now);
-  const idle = friends.filter((f) => !flying.includes(f) && !upcoming.includes(f));
+  const [sel, setSel] = useState<string | null>(null);
+  const shown = friends.filter((f) => !sel || f.id === sel);
+  const flying = shown.filter((f) => f.flight && ["enroute", "departed", "boarding"].includes(phase(f.flight, now)));
+  const upcoming = shown.filter((f) => f.flight && !flying.includes(f) && arrTime(f.flight) > now);
+  const idle = shown.filter((f) => !flying.includes(f) && !upcoming.includes(f));
   const save = () => {
     if (!name.trim()) return;
     const p = parseFlightNumber(flight);
@@ -58,7 +60,7 @@ export function Friends({ friends, now, theme, onOpen, onExpand }: {
     </div>
   );
   return (
-    <Scaffold flights={friends.flatMap((f) => (f.flight && arrTime(f.flight) > now - 6 * 3600_000 ? [f.flight] : []))} now={now} theme={theme}
+    <Scaffold flights={shown.flatMap((f) => (f.flight && arrTime(f.flight) > now - 6 * 3600_000 ? [f.flight] : []))} now={now} theme={theme}
       onSelect={(id) => { const fr = friends.find((x) => x.flight?.id === id); if (fr) onOpen(fr.id); }} onExpand={onExpand}>
       <div className="header">
         <div className="grow">
@@ -72,6 +74,16 @@ export function Friends({ friends, now, theme, onOpen, onExpand }: {
           <label className="row"><span className="grow">Name</span><input value={name} onChange={(e) => setName(e.target.value)} placeholder="Required" /></label>
           <label className="row"><span className="grow">Their flight today</span><input value={flight} onChange={(e) => setFlight(e.target.value)} placeholder="e.g. QF1" /></label>
           <button className="row" style={{ justifyContent: "center", color: "var(--blue)", fontWeight: 600 }} onClick={save}>Add Friend</button>
+        </div>
+      )}
+      {friends.length > 1 && (
+        <div className="fchips">
+          <button className={"fchip glass" + (sel === null ? " on" : "")} onClick={() => setSel(null)}>All</button>
+          {friends.map((fr) => (
+            <button key={fr.id} className={"fchip glass" + (sel === fr.id ? " on" : "")} onClick={() => setSel(sel === fr.id ? null : fr.id)}>
+              <span className="fav" style={{ background: fr.color }}>{initials(fr.name)}</span>{fr.name.split(/\s+/)[0]}
+            </button>
+          ))}
         </div>
       )}
       {friends.length === 0 && <div className="tile sec" style={{ textAlign: "center", padding: 26 }}>Add a friend with their flight number to follow it.</div>}
