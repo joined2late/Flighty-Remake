@@ -21,10 +21,13 @@ struct FlightProvider: TimelineProvider {
         completion(entry(at: .now))
     }
 
-    /// Entries every 5 minutes for 2 hours: countdowns and progress are computed locally, no API calls.
+    /// Entries every minute for the first hour, then every 5 minutes up to 2 hours, starting on a whole minute
+    /// so minute countdowns stay in step with the clock. Everything is computed locally, no API calls.
     func getTimeline(in context: Context, completion: @escaping (Timeline<FlightEntry>) -> Void) {
         let now = Date.now
-        let entries = (0..<24).map { entry(at: now.addingTimeInterval(Double($0) * 300)) }
+        let start = Date(timeIntervalSinceReferenceDate: (now.timeIntervalSinceReferenceDate / 60).rounded(.down) * 60)
+        let offsets = (0..<60).map { Double($0) * 60 } + (12..<24).map { Double($0) * 300 }
+        let entries = offsets.map { entry(at: $0 == 0 ? now : start.addingTimeInterval($0)) }
         completion(Timeline(entries: entries, policy: .after(now.addingTimeInterval(2 * 3600))))
     }
 
