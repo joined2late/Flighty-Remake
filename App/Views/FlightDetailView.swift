@@ -46,46 +46,48 @@ struct FlightDetailView: View {
         let p = f.phase(at: now)
         let tint: Color = h.tone == .neutral ? .blue : h.tone.color
 
-        // Header + status
-        VStack(alignment: .leading, spacing: 14) {
-            HStack(spacing: 12) {
-                AirlineBadge(code: f.airline, size: 44)
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(f.code).font(.system(size: 24, weight: .semibold, design: .rounded))
-                    Text("\(f.airlineName) · \(Fmt.date(f.depSched, f.dep.timeZone, "EEEE d MMM"))")
-                        .font(.subheadline).foregroundStyle(.secondary)
+        // Header, status band, then the departure and arrival blocks
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .center, spacing: 12) {
+                AirlineBadge(code: f.airline, size: 36)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("\(f.code) • \(Fmt.date(f.depSched, f.dep.timeZone, "EEE, d MMM"))".uppercased())
+                        .font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                    Text("\(f.dep.city) to \(f.arr.city)")
+                        .font(.title2.weight(.semibold))
+                        .lineLimit(2).minimumScaleFactor(0.8)
                 }
-                Spacer()
-                GlassPill(text: p.label, tone: h.tone)
+                Spacer(minLength: 0)
             }
-            VStack(alignment: .leading, spacing: 3) {
-                Text(h.title)
-                    .font(.system(size: 30, weight: .semibold, design: .rounded))
-                    .foregroundStyle(tint).monospacedDigit()
-                Text(statusLine(f, now)).font(.subheadline).foregroundStyle(.secondary)
-                Text(Friendly.status(f, now: now))
-                    .font(.subheadline.weight(.medium))
-                    .padding(.top, 4)
-            }
-            HStack(spacing: 10) {
-                Text(f.dep.iata).font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
-                FlightProgressBar(progress: f.progress(at: now), tint: tint)
-                Text(f.arr.iata).font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
-            }
-        }
-        .glassCard(radius: 32, padding: 20)
+            .padding(18)
 
-        // Departure / arrival board
-        HStack(alignment: .top, spacing: 10) {
-            BoardSide(kind: p == .scheduled || p == .boarding ? "Departs" : "Departed",
-                      place: f.dep, time: f.depTime, sched: f.depSched, delay: f.depDelay,
-                      line1: f.depTerminal.map { "Terminal \($0)" } ?? "Terminal —",
-                      line2: f.depGate.map { "Gate \($0)" } ?? "Gate not yet assigned")
-            BoardSide(kind: p == .landed ? "Arrived" : "Arrives",
-                      place: f.arr, time: f.arrTime, sched: f.arrSched, delay: f.arrDelay,
-                      line1: f.arrTerminal.map { "Terminal \($0)" } ?? "Terminal —",
-                      line2: [f.arrGate.map { "Gate \($0)" }, f.baggage.map { "Belt \($0)" }].compactMap { $0 }.joined(separator: " · ").nilIfEmpty ?? "Gate not yet assigned")
+            VStack(alignment: .leading, spacing: 2) {
+                Text(h.title).font(.headline).foregroundStyle(tint).monospacedDigit()
+                Text(Friendly.status(f, now: now)).font(.subheadline).foregroundStyle(tint.opacity(0.85))
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 18).padding(.vertical, 12)
+            .background(tint.opacity(0.14))
+
+            VStack(alignment: .leading, spacing: 14) {
+                TimeBlock(arriving: false, place: f.dep, time: f.depTime, sched: f.depSched, delay: f.depDelay,
+                          cancelled: p == .cancelled, now: now,
+                          terminal: f.depTerminal, gate: f.depGate, belt: nil)
+                HStack(spacing: 6) {
+                    Image(systemName: "clock")
+                    Text("\(Fmt.duration(f.duration)) • \(Fmt.distance(f.routeKm, SharedStore.unit))")
+                    Rectangle().fill(.quaternary).frame(height: 1)
+                }
+                .font(.footnote).foregroundStyle(.secondary)
+                TimeBlock(arriving: true, place: f.arr, time: f.arrTime, sched: f.arrSched, delay: f.arrDelay,
+                          cancelled: p == .cancelled, now: now,
+                          terminal: f.arrTerminal, gate: f.arrGate, belt: f.baggage)
+                FlightProgressBar(progress: f.progress(at: now), tint: tint, showPlane: p.isAirborne)
+                    .frame(height: 14)
+            }
+            .padding(18)
         }
+        .glassCard(radius: 32, padding: 0)
 
         // Quick facts
         HStack(spacing: 10) {
@@ -135,9 +137,9 @@ struct FlightDetailView: View {
         if isMine, let c = connection(for: f) {
             AirHeader("Connection")
             VStack(alignment: .leading, spacing: 6) {
-                ConnectionRow(connection: c)
+                ConnectionRow(connection: c, inset: 0)
                 Text("Next: \(c.outbound.code) to \(c.outbound.arr.city) at \(Fmt.time(c.outbound.depTime, c.outbound.dep.timeZone))\(c.outbound.depGate.map { ", gate \($0)" } ?? "")")
-                    .font(.footnote).foregroundStyle(.secondary).padding(.leading, 50)
+                    .font(.footnote).foregroundStyle(.secondary)
             }
             .glassCard(tint: c.tone == .green ? nil : c.tone.color)
         }
@@ -454,5 +456,91 @@ enum AppleMaps {
         var c = URLComponents(string: "https://maps.apple.com/")!
         c.queryItems = [URLQueryItem(name: "ll", value: "\(lat),\(lon)"), URLQueryItem(name: "q", value: label), URLQueryItem(name: "t", value: "k"), URLQueryItem(name: "z", value: "6")]
         return c.url!
+    }
+}
+
+/// Departure or arrival: airport line, the big time coloured by delay (scheduled time struck through
+/// when it changed), status and countdown, and gate / baggage-belt pills with the terminal.
+struct TimeBlock: View {
+    let arriving: Bool
+    let place: Place
+    let time: Date
+    let sched: Date
+    let delay: Int
+    let cancelled: Bool
+    let now: Date
+    let terminal: String?
+    let gate: String?
+    let belt: String?
+
+    var body: some View {
+        let color: Color = cancelled ? .red : Tone.forDelay(delay).color
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 6) {
+                Image(systemName: arriving ? "arrow.down.right.circle.fill" : "arrow.up.right.circle.fill")
+                    .foregroundStyle(.secondary)
+                Text("\(place.iata) • \(place.name)").lineLimit(1)
+            }
+            .font(.subheadline.weight(.semibold))
+
+            HStack(alignment: .top, spacing: 8) {
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        Text(Fmt.time(time, place.timeZone))
+                            .font(.system(size: 42, weight: .semibold))
+                            .monospacedDigit()
+                            .foregroundStyle(color)
+                            .lineLimit(1).minimumScaleFactor(0.6)
+                        if abs(delay) >= 2 {
+                            Text(Fmt.time(sched, place.timeZone))
+                                .font(.footnote).strikethrough().foregroundStyle(.secondary)
+                        }
+                    }
+                    (Text(cancelled ? "Cancelled" : statusWord).foregroundStyle(color).fontWeight(.medium)
+                     + Text(" • \(countdown)").foregroundStyle(.secondary))
+                        .font(.footnote)
+                        .lineLimit(1)
+                }
+                Spacer(minLength: 4)
+                VStack(alignment: .trailing, spacing: 4) {
+                    HStack(spacing: 6) {
+                        if let belt { Pill(icon: "suitcase.fill", text: belt) }
+                        if let gate { Pill(icon: arriving ? "arrow.down.right" : "arrow.up.right", text: gate) }
+                    }
+                    if let terminal {
+                        Text(terminal.lowercased().contains("terminal") ? terminal : "Terminal \(terminal)")
+                            .font(.caption).foregroundStyle(.secondary)
+                    } else if gate == nil {
+                        Text("Gate not set").font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+            }
+        }
+    }
+
+    private var statusWord: String {
+        if delay <= -2 { return "\(Fmt.duration(Double(-delay) * 60)) Early" }
+        if delay < 2 { return "On Time" }
+        return "\(Fmt.duration(Double(delay) * 60)) Late"
+    }
+
+    private var countdown: String {
+        let s = time.timeIntervalSince(now)
+        if arriving { return s > 0 ? "Arrives in \(Fmt.duration(s))" : "Arrived" }
+        return s > 0 ? "Departs in \(Fmt.duration(s))" : "Departed"
+    }
+
+    /// Yellow gate / belt badge.
+    private struct Pill: View {
+        let icon: String
+        let text: String
+        var body: some View {
+            Label(text, systemImage: icon)
+                .labelStyle(.titleAndIcon)
+                .font(.system(size: 17, weight: .bold, design: .rounded))
+                .foregroundStyle(.black)
+                .padding(.horizontal, 9).padding(.vertical, 4)
+                .background(Color(hex: "#FFD60A"), in: .rect(cornerRadius: 8, style: .continuous))
+        }
     }
 }

@@ -154,7 +154,8 @@ struct ConfirmAddView: View {
         MapScaffold(flights: [flight], mapHeight: 260) {
             AirTitle(title: "Add \(flight.code)",
                      subtitle: "\(flight.airlineName) · \(Fmt.date(flight.depSched, flight.dep.timeZone, "EEEE d MMMM"))")
-            FlightCard(flight: flight, now: .now)
+            FlightCard(flight: flight, now: .now, divider: false)
+                .glassCard(padding: 12)
             AirHeader("Your trip")
             VStack(spacing: 12) {
                 HStack { Text("Seat"); TextField("Add", text: $seat).multilineTextAlignment(.trailing) }
