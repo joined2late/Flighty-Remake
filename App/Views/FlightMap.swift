@@ -13,7 +13,8 @@ struct FlightMap: View {
     var onSelect: (String) -> Void = { _ in }
 
     @State private var position: MapCameraPosition = .automatic
-    @State private var satellite = true
+    /// Satellite or standard map, shared by every map and kept between launches.
+    @AppStorage("mapSatellite") private var satellite = true
 
     private var fitKey: String { flights.map(\.id).joined(separator: ",") + "\(mode)\(sheetFraction)" }
 
@@ -158,6 +159,7 @@ struct MapScaffold<Content: View>: View {
     var onSelect: (String) -> Void = { _ in }
     @ViewBuilder var content: () -> Content
     @State private var fullMap = false
+    @AppStorage("mapSatellite") private var satellite = true
 
     private let panelShape = UnevenRoundedRectangle(topLeadingRadius: 36, topTrailingRadius: 36, style: .continuous)
 
@@ -175,16 +177,27 @@ struct MapScaffold<Content: View>: View {
                             .frame(height: mapHeight - geo.safeAreaInsets.top)
                             .contentShape(.rect)
                             .onTapGesture { fullMap = true }
-                            .overlay(alignment: .bottomTrailing) {
-                                Button { fullMap = true } label: {
-                                    Image(systemName: "arrow.up.left.and.arrow.down.right")
-                                        .font(.system(size: 15, weight: .semibold))
-                                        .frame(width: 28, height: 28)
+                            .overlay(alignment: .topTrailing) {
+                                // Map controls: one glass capsule with map style and full-screen map.
+                                VStack(spacing: 14) {
+                                    Button { satellite.toggle() } label: {
+                                        Image(systemName: satellite ? "map.fill" : "globe.americas.fill")
+                                    }
+                                    .accessibilityLabel(satellite ? "Standard map" : "Satellite map")
+                                    Button { fullMap = true } label: {
+                                        Image(systemName: "arrow.up.left.and.arrow.down.right")
+                                    }
+                                    .accessibilityLabel("Full-screen map")
                                 }
-                                .buttonStyle(.glass)
-                                .buttonBorderShape(.circle)
-                                .padding(.trailing, 16)
-                                .padding(.bottom, 14)
+                                .font(.system(size: 16, weight: .semibold))
+                                .foregroundStyle(.primary)
+                                .buttonStyle(.plain)
+                                .padding(.vertical, 12)
+                                .frame(width: 44)
+                                .glassEffect(.regular.interactive(), in: .capsule)
+                                .padding(.trailing, 14)
+                                .padding(.top, 10)
+                                .sensoryFeedback(.selection, trigger: satellite)
                             }
 
                         VStack(alignment: .leading, spacing: 12) {
