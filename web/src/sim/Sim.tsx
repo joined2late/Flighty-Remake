@@ -6,6 +6,7 @@ import { airportFor } from "../data/airports";
 import { airlineFor } from "../data/airlines";
 import { AirlineBadge } from "../components/AirlineBadge";
 import { Track, tint } from "../components/UI";
+import { Icon, Plane } from "../components/Icons";
 
 // Simulated Home Screen widgets, Lock Screen, Live Activity and Dynamic Island.
 // They mirror the iPhone app's widget extension views.
@@ -54,7 +55,7 @@ const statusText = (f: Flight, now: number) => {
 // ---------- Widgets ----------
 
 export function SmallWidget({ f, now }: { f: Flight | null; now: number }) {
-  if (!f) return <div className="widget" style={{ height: "100%", display: "grid", placeItems: "center", textAlign: "center", color: "var(--sec)", fontSize: 13 }}><div><div style={{ fontSize: 26 }}>✈︎</div>No upcoming flights</div></div>;
+  if (!f) return <div className="widget" style={{ height: "100%", display: "grid", placeItems: "center", textAlign: "center", color: "var(--sec)", fontSize: 13 }}><div><div style={{ display: "grid", placeItems: "center", marginBottom: 4 }}><Plane size={24} style={{ transform: "rotate(90deg)" }} /></div>No upcoming flights</div></div>;
   const h = headline(f, now);
   const flying = ["enroute", "departed"].includes(phase(f, now));
   return (
@@ -138,9 +139,9 @@ export function LiveBanner({ f, now }: { f: Flight; now: number }) {
       </div>
       <div style={{ display: "flex", alignItems: "center", gap: 10, marginTop: 10 }}>
         <div><div style={{ font: "700 26px var(--rounded)" }}>{f.dep.iata}</div><div style={{ fontSize: 12, fontWeight: 600, color: toneColor[delayTone(depDelay(f))] }}>{fmtTime(depTime(f), f.dep.tz)}</div></div>
-        <span className="sec">🛫</span>
+        <span className="sec" style={{ display: "grid" }}><Icon name="takeoff" size={16} /></span>
         <div style={{ flex: 1 }}><Track value={progress(f, now)} color={c} /></div>
-        <span className="sec">🛬</span>
+        <span className="sec" style={{ display: "grid" }}><Icon name="landing" size={16} /></span>
         <div style={{ textAlign: "right" }}><div style={{ font: "700 26px var(--rounded)" }}>{f.arr.iata}</div><div style={{ fontSize: 12, fontWeight: 600, color: toneColor[delayTone(arrDelay(f))] }}>{fmtTime(arrTime(f), f.arr.tz)}</div></div>
       </div>
     </div>
@@ -153,7 +154,7 @@ export function Island({ f, now, expanded, onToggle }: { f: Flight | null; now: 
   if (!expanded) {
     return (
       <div className="island compact" onClick={onToggle} title="Tap to expand">
-        <span><span style={{ color: c }}>✈︎</span> {f.arr.iata}</span>
+        <span style={{ display: "inline-flex", alignItems: "center", gap: 5 }}><Plane size={13} color={c} style={{ transform: "rotate(90deg)" }} /> {f.arr.iata}</span>
         <span className="num" style={{ color: c }}>{countdown(target(f, now), now)}</span>
       </div>
     );
@@ -177,20 +178,20 @@ export function Island({ f, now, expanded, onToggle }: { f: Flight | null; now: 
 // ---------- Screens ----------
 
 export function HomeScreen({ f, upcoming, now, dark, openApp }: { f: Flight | null; upcoming: Flight[]; now: number; dark: boolean; openApp: () => void }) {
-  const apps = [["Messages", "💬", "#34c759"], ["Maps", "🗺️", "#4cd964"], ["Wallet", "💳", "#1c1c1e"], ["Weather", "⛅️", "#3a8ee6"]];
+  const apps = [["Messages", "message", "#34c759"], ["Maps", "map", "#4cd964"], ["Wallet", "wallet", "#1c1c1e"], ["Weather", "cloudSun", "#3a8ee6"]];
   return (
     <div className="screen">
       <div className={`wallpaper ${dark ? "dark" : ""}`} />
       <div className="home">
         <div className="w-s" onClick={openApp} style={{ cursor: "pointer" }}><SmallWidget f={f} now={now} /></div>
-        {apps.map(([n, e, c]) => <div className="app" key={n}><div className="ic" style={{ background: c }}>{e}</div>{n}</div>)}
+        {apps.map(([n, e, c]) => <div className="app" key={n}><div className="ic" style={{ background: c }}><Icon name={e} size={32} color="#fff" /></div>{n}</div>)}
         <div className="app" onClick={openApp} style={{ cursor: "pointer" }}><div className="ic" style={{ background: "#0b0b0f" }}><img src={`${import.meta.env.BASE_URL}apple-touch-icon.png`} alt="" style={{ width: 62, height: 62, borderRadius: 15 }} /></div>Window Seat</div>
-        <div className="app"><div className="ic" style={{ background: "#ff9500" }}>📷</div>Camera</div>
+        <div className="app"><div className="ic" style={{ background: "#ff9500" }}><Icon name="camera" size={32} color="#fff" /></div>Camera</div>
         <div className="w-m" onClick={openApp} style={{ cursor: "pointer" }}><MediumWidget f={f} now={now} /></div>
         <div className="w-l" onClick={openApp} style={{ cursor: "pointer" }}><LargeWidget flights={upcoming} now={now} /></div>
       </div>
       <div className="dock glass">
-        {["📞", "🧭", "✉️", "🎵"].map((e) => <div key={e} className="app"><div className="ic" style={{ background: "rgba(255,255,255,.25)" }}>{e}</div></div>)}
+        {["phone", "compass", "mail", "music"].map((e) => <div key={e} className="app"><div className="ic" style={{ background: "rgba(255,255,255,.25)" }}><Icon name={e} size={30} color="#fff" /></div></div>)}
       </div>
     </div>
   );
@@ -208,10 +209,10 @@ export function LockScreen({ f, now, dark, openApp }: { f: Flight | null; now: n
         {f && h && (
           <div className="lw">
             <div style={{ width: 72, height: 72, borderRadius: "50%", display: "grid", placeItems: "center", padding: 0, textAlign: "center", fontSize: 11 }}>
-              <div><div>✈︎</div><b className="num">{h.countdown.split(" ")[0]}</b></div>
+              <div><div style={{ display: "grid", placeItems: "center" }}><Plane size={14} style={{ transform: "rotate(90deg)" }} /></div><b className="num">{h.countdown.split(" ")[0]}</b></div>
             </div>
             <div style={{ minWidth: 170 }}>
-              <div style={{ fontWeight: 700, fontSize: 15 }}>✈︎ {f.airline} {f.number} {f.dep.iata}→{f.arr.iata}</div>
+              <div style={{ fontWeight: 700, fontSize: 15, display: "flex", alignItems: "center", gap: 5 }}><Plane size={14} style={{ transform: "rotate(90deg)" }} /> {f.airline} {f.number} {f.dep.iata}→{f.arr.iata}</div>
               <div className="num" style={{ fontSize: 13 }}>{h.title}</div>
               <div style={{ fontSize: 12, opacity: 0.85 }}>{detail(f, now)}</div>
             </div>
@@ -225,7 +226,7 @@ export function LockScreen({ f, now, dark, openApp }: { f: Flight | null; now: n
             <span className="sec">The Live Activity appears 4 hours before departure ({fmtDuration(depTime(f) - 4 * 3600_000 - now)} from now).</span>
           </div>
         )}
-        <div className="bottom"><div>🔦</div><div>📷</div></div>
+        <div className="bottom"><div><Icon name="flashlight" size={22} color="#fff" /></div><div><Icon name="camera" size={22} color="#fff" /></div></div>
       </div>
     </div>
   );

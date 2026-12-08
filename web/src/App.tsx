@@ -11,6 +11,7 @@ import { Search } from "./views/Search";
 import { Friends, Passport } from "./views/People";
 import { Prefs } from "./views/Prefs";
 import { HomeScreen, Island, LockScreen, sampleFlight, type Stage } from "./sim/Sim";
+import { Close, Icon, People, Plane, Search as SearchIcon, StatusGlyphs } from "./components/Icons";
 
 type Tab = "flights" | "friends" | "passport" | "search";
 type Device = "app" | "home" | "lock";
@@ -128,7 +129,7 @@ export default function App() {
       <div className="phone">
         <div className="statusbar" style={{ color: device === "app" && !open && tab === "search" && theme === "light" ? "#000" : device === "app" ? (theme === "dark" ? "#fff" : "#000") : "#fff" }}>
           <span className="num">{new Intl.DateTimeFormat("en-AU", { hour: "numeric", minute: "2-digit" }).format(tick).replace(/\s?[ap]m/i, "")}</span>
-          <span className="icons">▂▄▆ 􀙇 ▭</span>
+          <span className="icons"><StatusGlyphs /></span>
         </div>
         {showIsland ? <Island f={simFlight} now={tick} expanded={islandOpen} onToggle={() => setIslandOpen((o) => !o)} /> : <div className="island" />}
 
@@ -156,7 +157,7 @@ export default function App() {
                           <circle cx="18" cy="18" r="15" fill="none" stroke={tint(h.tone)} strokeWidth="4" strokeDasharray={`${progress(f, now) * 94} 94`} transform="rotate(-90 18 18)" strokeLinecap="round" /></svg>
                       )}
                     </>
-                  ) : <span className="sec" style={{ fontSize: 13, margin: "auto" }}>✈︎ No flights coming up</span>}
+                  ) : <span className="sec" style={{ fontSize: 13, margin: "auto", display: "inline-flex", alignItems: "center", gap: 6 }}><Plane size={13} style={{ transform: "rotate(90deg)" }} /> No flights coming up</span>}
                 </button>
               );
             })()}
@@ -164,20 +165,20 @@ export default function App() {
             {!open && tab !== "search" && (
               <nav className="tabbar">
                 <div className="pill glass">
-                  {([["flights", "✈︎", "My Flights"], ["friends", "👥", "Friends"], ["passport", "🌏", "Passport"]] as const).map(([k, ico, l]) => (
-                    <button key={k} className={`tab ${tab === k ? "on" : ""}`} onClick={() => setTab(k)}><span className="ico">{ico}</span>{l}</button>
+                  {([["flights", "My Flights"], ["friends", "Friends"], ["passport", "Passport"]] as const).map(([k, l]) => (
+                    <button key={k} className={`tab ${tab === k ? "on" : ""}`} onClick={() => setTab(k)}><span className="ico">{k === "flights" ? <Plane size={20} /> : k === "friends" ? <People size={22} /> : <Icon name="globe" size={21} strokeWidth={2} />}</span>{l}</button>
                   ))}
                 </div>
-                <button className="round glass" onClick={() => setTab("search")} aria-label="Search">⌕</button>
+                <button className="round glass" onClick={() => setTab("search")} aria-label="Search"><SearchIcon size={21} /></button>
               </nav>
             )}
             {!open && tab === "search" && (
               <>
-                <button className="search-home glass" onClick={() => setTab("flights")} aria-label="Back to My Flights">✈︎</button>
+                <button className="search-home glass" onClick={() => setTab("flights")} aria-label="Back to My Flights"><Plane size={20} /></button>
                 <div className="searchbar glass">
-                  <span className="sec">⌕</span>
+                  <span className="sec" style={{ display: "grid" }}><SearchIcon size={17} /></span>
                   <input autoFocus value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Flight number, e.g. QF11" />
-                  {query && <button className="sec" onClick={() => setQuery("")}>✕</button>}
+                  {query && <button className="sec" onClick={() => setQuery("")} aria-label="Clear"><Close size={11} color="currentColor" /></button>}
                 </div>
               </>
             )}
@@ -185,7 +186,7 @@ export default function App() {
             {fullMap && (
               <div className="screen" style={{ zIndex: 75 }}>
                 <MapView flights={mapFlights} now={now} bottomInset={40} theme={theme} onSelect={(id) => { setFullMap(false); setOpenId(id); }} />
-                <div className="topbar"><button className="gbtn glass" onClick={() => setFullMap(false)} aria-label="Close map">✕</button><span /></div>
+                <div className="topbar"><button className="gbtn glass" onClick={() => setFullMap(false)} aria-label="Close map"><Close size={13} color="currentColor" /></button><span /></div>
               </div>
             )}
             {settingsOpen && <Prefs settings={state.settings} onClose={() => setSettingsOpen(false)} onPreview={() => { setSettingsOpen(false); setDevice("home"); }} toast={toast} />}

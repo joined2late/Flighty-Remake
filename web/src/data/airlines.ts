@@ -76,6 +76,11 @@ for (const a of AIRLINES) {
   byCode.set(a.icao, a);
 }
 
+/** True for airlines in the list above (each has a logo on the CDN). */
+export function isKnownAirline(code: string | undefined | null): boolean {
+  return byCode.has((code ?? "").toUpperCase());
+}
+
 export function airlineFor(code: string | undefined | null): Airline {
   const c = (code ?? "").toUpperCase();
   return byCode.get(c) ?? { iata: c.slice(0, 2) || "??", icao: c, name: c || "Unknown airline", color: colorFromString(c) };

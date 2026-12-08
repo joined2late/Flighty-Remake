@@ -6,6 +6,7 @@ import { demoSearch, localDate } from "../lib/demo";
 import { actions } from "../lib/store";
 import { AirlineBadge } from "../components/AirlineBadge";
 import { Scaffold, SectionTitle, Track } from "../components/UI";
+import { Icon, Plane } from "../components/Icons";
 
 const initials = (n: string) => n.split(/\s+/).map((w) => w[0]).join("").slice(0, 2).toUpperCase();
 
@@ -64,7 +65,7 @@ export function Friends({ friends, now, theme, onOpen, onExpand }: {
           <h1 className="title">Friends</h1>
           <div className="subtitle">{flying.length ? `${flying.length} in the air now` : `${friends.length} friends`}</div>
         </div>
-        <button className="gbtn glass" onClick={() => setAdding((a) => !a)} aria-label="Add friend">👤＋</button>
+        <button className="gbtn glass" onClick={() => setAdding((a) => !a)} aria-label="Add friend"><Icon name="personPlus" size={20} /></button>
       </div>
       {adding && (
         <div className="tile rows" style={{ marginBottom: 8 }}>
@@ -99,7 +100,7 @@ export function Passport({ flights, now, settings, theme, onOpen, onExpand }: {
   past.forEach((f) => { const k = `${f.dep.iata} → ${f.arr.iata}`; routes.set(k, [...(routes.get(k) ?? []), f]); });
   const onTime = past.filter((f) => (arrTime(f) - f.arrSched) / 60000 < 15).length;
   const stat = (v: string, k: string, icon: string) => (
-    <div className="tile"><div className="sec" style={{ fontSize: 13 }}>{icon}</div><div style={{ font: "600 24px var(--rounded)" }}>{v}</div><div className="sec" style={{ fontSize: 13 }}>{k}</div></div>
+    <div className="tile"><div className="sec" style={{ display: "flex", height: 18, alignItems: "center" }}>{icon === "plane" ? <Plane size={16} /> : <Icon name={icon} size={17} />}</div><div style={{ font: "600 24px var(--rounded)" }}>{v}</div><div className="sec" style={{ fontSize: 13 }}>{k}</div></div>
   );
   return (
     <Scaffold flights={past} now={now} theme={theme} mode="history" onSelect={onOpen} onExpand={onExpand}>
@@ -112,12 +113,12 @@ export function Passport({ flights, now, settings, theme, onOpen, onExpand }: {
       {past.length === 0 ? <div className="tile sec" style={{ textAlign: "center", padding: 26 }}>Flights you've taken in this period appear here.</div> : (
         <>
           <div className="grid2">
-            {stat(String(past.length), "Flights", "✈︎")}
-            {stat(fmtDistance(km, settings.units), "Distance", "〰︎")}
-            {stat(`${Math.floor(ms / 3.6e6)}h ${String(Math.round((ms % 3.6e6) / 6e4)).padStart(2, "0")}m`, "In the air", "🕒")}
-            {stat(String(airports.size), "Airports", "🏢")}
-            {stat(String(airlines.size), "Airlines", "🛩")}
-            {stat(`${Math.round((onTime / past.length) * 100)}%`, "On time", "✓")}
+            {stat(String(past.length), "Flights", "plane")}
+            {stat(fmtDistance(km, settings.units), "Distance", "route")}
+            {stat(`${Math.floor(ms / 3.6e6)}h ${String(Math.round((ms % 3.6e6) / 6e4)).padStart(2, "0")}m`, "In the air", "clock")}
+            {stat(String(airports.size), "Airports", "building")}
+            {stat(String(airlines.size), "Airlines", "globe")}
+            {stat(`${Math.round((onTime / past.length) * 100)}%`, "On time", "check")}
           </div>
           <div className="tile" style={{ marginTop: 10 }}><b>{(km / 40075).toFixed(1)}× around the Earth</b><div className="sec" style={{ fontSize: 13 }}>{(km / 384400).toFixed(2)}× the way to the Moon</div></div>
           <SectionTitle>Records</SectionTitle>

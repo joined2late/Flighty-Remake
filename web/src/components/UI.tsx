@@ -5,6 +5,7 @@ import { terminalShort } from "../lib/extras";
 import { airlineFor } from "../data/airlines";
 import { AirlineBadge } from "./AirlineBadge";
 import { MapView } from "./MapView";
+import { Icon, Plane } from "./Icons";
 
 export const tint = (t: Tone) => (t === "neutral" ? "var(--blue)" : toneColor[t]);
 
@@ -13,7 +14,7 @@ export function Track({ value, color, plane = false }: { value: number; color: s
   return (
     <div className="track">
       <div className="bar"><i style={{ width: `${value * 100}%`, background: color }} /></div>
-      {plane && <span className="plane" style={{ left: `${Math.min(97, Math.max(3, value * 100))}%`, color }}>✈︎</span>}
+      {plane && <span className="plane" style={{ left: `${Math.min(97, Math.max(3, value * 100))}%`, color }}><Plane size={14} style={{ transform: "rotate(90deg)" }} /></span>}
     </div>
   );
 }
@@ -100,7 +101,7 @@ export function Scaffold({ flights, now, theme, mode = "active", selectedId, onS
       <div className="scroller">
         <div className="map-spacer" onClick={onExpand}>
           {onExpand && (
-            <button className="gbtn glass map-fab" onClick={(e) => { e.stopPropagation(); onExpand(); }} aria-label="Expand map">⤢</button>
+            <button className="gbtn glass map-fab" onClick={(e) => { e.stopPropagation(); onExpand(); }} aria-label="Expand map"><Icon name="expand" size={18} /></button>
           )}
         </div>
         <div className="panel">

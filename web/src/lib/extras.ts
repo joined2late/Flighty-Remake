@@ -45,14 +45,14 @@ export function timeline(f: Flight): TimelineEvent[] {
   const arrGate = [f.arrTerminal && `Terminal ${f.arrTerminal}`, f.arrGate && `Gate ${f.arrGate}`].filter(Boolean).join(", ");
   const d = depTime(f), a = arrTime(f);
   return [
-    { title: "Check-in closes", detail: f.dep.name, time: d - 60 * 60_000, tz: dz, icon: "👤", estimate: true },
-    { title: "Boarding", detail: gate || "Gate to be announced", time: d - 40 * 60_000, tz: dz, icon: "🚶", estimate: true },
-    { title: "Gate closes", detail: f.depGate ? `Gate ${f.depGate}` : "", time: d - 15 * 60_000, tz: dz, icon: "🚪", estimate: true },
-    { title: "Pushback", detail: delayLabel(depDelay(f)), time: d, tz: dz, icon: "↩", estimate: !f.depActual },
-    { title: "Takeoff", detail: f.dep.city, time: f.depActual ?? d + 15 * 60_000, tz: dz, icon: "🛫", estimate: !f.depActual },
-    { title: "Landing", detail: f.arr.city, time: f.arrActual ?? a - 8 * 60_000, tz: az, icon: "🛬", estimate: !f.arrActual },
-    { title: "At the gate", detail: arrGate || delayLabel(arrDelay(f)), time: a, tz: az, icon: "🚪", estimate: !f.arrActual },
-    { title: "Bags", detail: f.baggage ? `Belt ${f.baggage}` : "Belt to be announced", time: a + 25 * 60_000, tz: az, icon: "🧳", estimate: true },
+    { title: "Check-in closes", detail: f.dep.name, time: d - 60 * 60_000, tz: dz, icon: "person", estimate: true },
+    { title: "Boarding", detail: gate || "Gate to be announced", time: d - 40 * 60_000, tz: dz, icon: "walk", estimate: true },
+    { title: "Gate closes", detail: f.depGate ? `Gate ${f.depGate}` : "", time: d - 15 * 60_000, tz: dz, icon: "door", estimate: true },
+    { title: "Pushback", detail: delayLabel(depDelay(f)), time: d, tz: dz, icon: "pushback", estimate: !f.depActual },
+    { title: "Takeoff", detail: f.dep.city, time: f.depActual ?? d + 15 * 60_000, tz: dz, icon: "takeoff", estimate: !f.depActual },
+    { title: "Landing", detail: f.arr.city, time: f.arrActual ?? a - 8 * 60_000, tz: az, icon: "landing", estimate: !f.arrActual },
+    { title: "At the gate", detail: arrGate || delayLabel(arrDelay(f)), time: a, tz: az, icon: "door", estimate: !f.arrActual },
+    { title: "Bags", detail: f.baggage ? `Belt ${f.baggage}` : "Belt to be announced", time: a + 25 * 60_000, tz: az, icon: "bag", estimate: true },
   ];
 }
 

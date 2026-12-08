@@ -46,9 +46,9 @@ export function MapView({ flights, now, selectedId, bottomInset, style = "active
     if (import.meta.env.DEV) (window as unknown as { __map: maplibregl.Map }).__map = m;
     m.on("style.load", () => {
       try {
-        m.setProjection({ type: "globe" });
+        m.setProjection({ type: "mercator" });
       } catch {
-        /* older renderers: stay flat */
+        /* older renderers are flat already */
       }
       // Recolour the dark style: navy sea, grey land, visible borders and labels.
       const paint = (id: string, prop: string, value: unknown) => {
@@ -186,16 +186,16 @@ export function MapView({ flights, now, selectedId, bottomInset, style = "active
       const top = 70;
       const bottom = Math.min(bottomInset + 30, m.getContainer().clientHeight - top - 80);
       const wide = b.getEast() - b.getWest() > 150 || b.getNorth() - b.getSouth() > 80;
-      const globe = () => m.easeTo({ center: b.getCenter(), zoom: 1.3, padding: { top, bottom, left: 0, right: 0 }, duration: 900 });
+      const world = () => m.easeTo({ center: b.getCenter(), zoom: 1.3, padding: { top, bottom, left: 0, right: 0 }, duration: 900 });
       if (wide) {
-        // Routes all over the world: show the globe centred on them.
-        globe();
+        // Routes all over the world: show the whole flat map centred on them.
+        world();
       } else {
         try {
           m.fitBounds(b, { padding: { top, bottom, left: 40, right: 40 }, maxZoom: 6.5, duration: 900 });
-          if (m.getZoom() < 1.3) globe();
+          if (m.getZoom() < 1.3) world();
         } catch {
-          globe();
+          world();
         }
       }
     }

@@ -5,6 +5,7 @@ import { demoSearch, localDate } from "../lib/demo";
 import { AirlineBadge } from "../components/AirlineBadge";
 import { FlightCard, SectionTitle, Switch } from "../components/UI";
 import { fmtTime, relDay } from "../lib/flight";
+import { Icon } from "../components/Icons";
 
 const POPULAR = ["QF1", "QF11", "VA815", "NZ104", "EK413", "SQ222"];
 
@@ -57,7 +58,7 @@ export function Search({ query, now, onAdd }: { query: string; now: number; onAd
                   <div style={{ font: "600 18px var(--rounded)" }}>{f.dep.iata}  →  {f.arr.iata}</div>
                   <div className="sec" style={{ fontSize: 13 }}>{relDay(f.depSched, f.dep.tz, now)} · {fmtTime(f.depSched, f.dep.tz)} → {fmtTime(f.arrSched, f.arr.tz)}</div>
                 </div>
-                <span style={{ color: "var(--blue)", fontSize: 24 }}>⊕</span>
+                <span style={{ color: "var(--blue)", display: "grid" }}><Icon name="plusCircle" size={26} /></span>
               </button>
             ))}
           </div>
@@ -74,7 +75,7 @@ function Confirm({ f, now, onBack, onAdd }: { f: Flight; now: number; onBack: ()
   const [live, setLive] = useState(true);
   return (
     <div className="screen" style={{ overflowY: "auto", padding: "64px 18px 180px" }}>
-      <button className="gbtn glass" onClick={onBack} aria-label="Back">‹</button>
+      <button className="gbtn glass" onClick={onBack} aria-label="Back"><Icon name="back" size={20} strokeWidth={2.4} /></button>
       <h1 className="title" style={{ marginTop: 10 }}>Add {f.airline} {f.number}</h1>
       <div className="subtitle" style={{ marginBottom: 12 }}>{new Intl.DateTimeFormat("en-AU", { weekday: "long", day: "numeric", month: "long", timeZone: f.dep.tz }).format(f.depSched)}</div>
       <FlightCard f={f} now={now} />

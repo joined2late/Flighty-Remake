@@ -9,6 +9,7 @@ import { appleMapsAirport, appleMapsDirections, appleMapsPoint } from "../lib/ap
 import { actions } from "../lib/store";
 import { AirlineBadge } from "../components/AirlineBadge";
 import { Pill, Scaffold, SectionTitle, Switch, Track, tint } from "../components/UI";
+import { Icon, MapPin, Share } from "../components/Icons";
 
 interface Weather { temp: number; code: number }
 
@@ -26,7 +27,7 @@ async function weatherAt(lat: number, lon: number): Promise<Weather | null> {
     return null;
   }
 }
-const weatherIcon = (c: number) => (c === 0 ? "☀️" : c <= 2 ? "⛅️" : c === 3 ? "☁️" : c <= 48 ? "🌫️" : c <= 67 ? "🌧️" : c <= 77 ? "🌨️" : c <= 82 ? "🌦️" : "⛈️");
+const weatherIcon = (c: number) => (c === 0 ? "sun" : c <= 2 ? "cloudSun" : c === 3 ? "cloud" : c <= 48 ? "fog" : c <= 67 ? "rain" : c <= 77 ? "snow" : c <= 82 ? "rain" : "storm");
 const weatherText = (c: number) => (c === 0 ? "Clear" : c <= 2 ? "Partly cloudy" : c === 3 ? "Overcast" : c <= 48 ? "Fog" : c <= 67 ? "Rain" : c <= 77 ? "Snow" : c <= 82 ? "Showers" : "Thunderstorms");
 
 export function Detail({ f, now, settings, theme, readOnly, onBack, onExpand, toast }: {
@@ -78,8 +79,8 @@ export function Detail({ f, now, settings, theme, readOnly, onBack, onExpand, to
   return (
     <>
       <div className="topbar">
-        <button className="gbtn glass" onClick={onBack} aria-label="Back">‹</button>
-        <button className="gbtn glass" onClick={share} aria-label="Share">⇪</button>
+        <button className="gbtn glass" onClick={onBack} aria-label="Back"><Icon name="back" size={20} strokeWidth={2.4} /></button>
+        <button className="gbtn glass" onClick={share} aria-label="Share"><Share size={19} /></button>
       </div>
       <Scaffold flights={[f]} now={now} theme={theme} selectedId={f.id} onExpand={onExpand}>
         <div className="list">
@@ -118,7 +119,7 @@ export function Detail({ f, now, settings, theme, readOnly, onBack, onExpand, to
 
           {p === "landed" && now - arrTime(f) < 6 * 3600_000 && (
             <div className="tile" style={{ display: "flex", gap: 14, alignItems: "center", background: "color-mix(in srgb, var(--green) 12%, transparent)" }}>
-              <span style={{ fontSize: 26 }}>🧳</span>
+              <Icon name="bag" size={28} color="var(--green)" />
               <div>
                 <div style={{ fontWeight: 600 }}>Arrived in {f.arr.city}</div>
                 <div className="sec" style={{ fontSize: 15 }}>{[f.arrTerminal && `Terminal ${f.arrTerminal}`, f.arrGate && `Gate ${f.arrGate}`, f.baggage && `Bags at belt ${f.baggage}`].filter(Boolean).join(" · ") || "Baggage belt not announced yet"}</div>
@@ -127,7 +128,7 @@ export function Detail({ f, now, settings, theme, readOnly, onBack, onExpand, to
           )}
 
           <div className="tile" style={{ display: "flex", gap: 14, alignItems: "center" }}>
-            <span style={{ fontSize: 30 }}>{weather ? weatherIcon(weather.code) : "☁️"}</span>
+            <Icon name={weather ? weatherIcon(weather.code) : "cloud"} size={30} color="var(--cyan, #64D2FF)" />
             <div style={{ flex: 1 }}>
               <div style={{ fontWeight: 600, fontSize: 15 }}>In {f.arr.city}</div>
               <div className="sec" style={{ fontSize: 13 }}>{weather ? `${temp} · ${weatherText(weather.code)}` : "Loading weather…"}</div>
@@ -142,7 +143,7 @@ export function Detail({ f, now, settings, theme, readOnly, onBack, onExpand, to
         <SectionTitle>Inbound plane</SectionTitle>
         <div className="tile">
           {inbound === undefined ? (
-            <button style={{ color: "var(--blue)", fontWeight: 500 }} onClick={() => setInbound(demoInbound(f))}>🔭 Find the plane flying in for this flight</button>
+            <button style={{ color: "var(--blue)", fontWeight: 500 }} onClick={() => setInbound(demoInbound(f))}><span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}><Icon name="radar" size={17} /> Find the plane flying in for this flight</span></button>
           ) : inbound ? (
             <>
               <div style={{ fontWeight: 600, fontSize: 15 }}>{inbound.airline} {inbound.number} from {inbound.dep.city}</div>
@@ -161,7 +162,7 @@ export function Detail({ f, now, settings, theme, readOnly, onBack, onExpand, to
             return (
               <div className="tl" key={e.title}>
                 <div className="rail">
-                  <div className={`dot ${past ? "past" : ""}`}>{e.icon}</div>
+                  <div className={`dot ${past ? "past" : ""}`}><Icon name={e.icon} size={16} strokeWidth={2} /></div>
                   {i < all.length - 1 && <div className={`line ${past ? "past" : ""}`} />}
                 </div>
                 <div className="body">
@@ -185,10 +186,10 @@ export function Detail({ f, now, settings, theme, readOnly, onBack, onExpand, to
 
         <SectionTitle>Apple Maps</SectionTitle>
         <div className="tile rows">
-          <a className="row" href={appleMapsAirport(f.dep)} target="_blank" rel="noreferrer"><span className="grow">🏢 {f.dep.city} airport</span><span className="sec">↗</span></a>
-          <a className="row" href={appleMapsAirport(f.arr)} target="_blank" rel="noreferrer"><span className="grow">🏢 {f.arr.city} airport</span><span className="sec">↗</span></a>
-          <a className="row" href={appleMapsDirections(f.dep)} target="_blank" rel="noreferrer"><span className="grow">🚗 Directions to {f.dep.iata}</span><span className="sec">↗</span></a>
-          {flying && <a className="row" href={appleMapsPoint(pos.lat, pos.lon, `${f.airline} ${f.number}`)} target="_blank" rel="noreferrer"><span className="grow">📍 Plane's position</span><span className="sec">↗</span></a>}
+          <a className="row" href={appleMapsAirport(f.dep)} target="_blank" rel="noreferrer"><span className="grow" style={{ display: "flex", alignItems: "center", gap: 10 }}><Icon name="building" size={18} color="var(--blue)" />{f.dep.city} airport</span><span className="sec" style={{ display: "grid" }}><Icon name="external" size={14} /></span></a>
+          <a className="row" href={appleMapsAirport(f.arr)} target="_blank" rel="noreferrer"><span className="grow" style={{ display: "flex", alignItems: "center", gap: 10 }}><Icon name="building" size={18} color="var(--blue)" />{f.arr.city} airport</span><span className="sec" style={{ display: "grid" }}><Icon name="external" size={14} /></span></a>
+          <a className="row" href={appleMapsDirections(f.dep)} target="_blank" rel="noreferrer"><span className="grow" style={{ display: "flex", alignItems: "center", gap: 10 }}><Icon name="car" size={18} color="var(--blue)" />Directions to {f.dep.iata}</span><span className="sec" style={{ display: "grid" }}><Icon name="external" size={14} /></span></a>
+          {flying && <a className="row" href={appleMapsPoint(pos.lat, pos.lon, `${f.airline} ${f.number}`)} target="_blank" rel="noreferrer"><span className="grow" style={{ display: "flex", alignItems: "center", gap: 10 }}><MapPin size={17} color="var(--blue)" />Plane's position</span><span className="sec" style={{ display: "grid" }}><Icon name="external" size={14} /></span></a>}
         </div>
 
         {!readOnly && (
@@ -212,7 +213,7 @@ export function Detail({ f, now, settings, theme, readOnly, onBack, onExpand, to
 
         {!readOnly && (
           <div style={{ display: "flex", gap: 10, marginTop: 16 }}>
-            <button className="btn glass" style={{ flex: 1 }} onClick={() => toast("Added to calendar (demo)")}>📅 Calendar</button>
+            <button className="btn glass" style={{ flex: 1 }} onClick={() => toast("Added to calendar (demo)")}><span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}><Icon name="calendar" size={18} /> Calendar</span></button>
             <button className="btn glass" style={{ flex: 1, color: "var(--red)" }} onClick={() => { actions.removeFlight(f.id); onBack(); toast("Flight removed"); }}>Remove</button>
           </div>
         )}

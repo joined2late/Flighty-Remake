@@ -1,6 +1,7 @@
 import type { Settings } from "../lib/types";
 import { actions } from "../lib/store";
 import { SectionTitle, Switch } from "../components/UI";
+import { Icon } from "../components/Icons";
 
 /** Settings sheet: appearance, units, alerts, widgets, Developer mode (same structure as the app). */
 export function Prefs({ settings, onClose, onPreview, toast }: { settings: Settings; onClose: () => void; onPreview: () => void; toast: (m: string) => void }) {
@@ -17,7 +18,7 @@ export function Prefs({ settings, onClose, onPreview, toast }: { settings: Setti
     <>
       <div className="sheet-backdrop" onClick={onClose} />
       <div className="sheet">
-        <div className="bar"><span /><h2>Settings</h2><button className="gbtn prominent" style={{ width: 36, height: 36 }} onClick={onClose}>✓</button></div>
+        <div className="bar"><span /><h2>Settings</h2><button className="gbtn prominent" style={{ width: 36, height: 36 }} onClick={onClose} aria-label="Done"><Icon name="check" size={17} strokeWidth={2.6} /></button></div>
         <SectionTitle>Appearance</SectionTitle>
         <div className="group" style={{ display: "flex", gap: 10 }}>
           {look("system", "System", "linear-gradient(90deg,#f4f4f6,#1e1e22)")}
@@ -31,7 +32,7 @@ export function Prefs({ settings, onClose, onPreview, toast }: { settings: Setti
         </div>
         <SectionTitle>Widgets</SectionTitle>
         <div className="group rows">
-          <button className="row" style={{ color: "var(--blue)" }} onClick={onPreview}>▣ Preview widgets & Live Activity</button>
+          <button className="row" style={{ color: "var(--blue)" }} onClick={onPreview}><span style={{ display: "flex", alignItems: "center", gap: 10 }}><Icon name="preview" size={18} /> Preview widgets & Live Activity</span></button>
           <div className="row sec" style={{ fontSize: 14 }}>Use the Home Screen and Lock Screen buttons above the phone to see them in place.</div>
         </div>
         <SectionTitle>Developer</SectionTitle>
