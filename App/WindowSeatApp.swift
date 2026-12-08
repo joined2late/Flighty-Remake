@@ -24,7 +24,7 @@ struct AppearanceRoot: View {
     var body: some View {
         RootView()
             .preferredColorScheme(appearance.colorScheme)
-            .task { await Notifications.requestPermission() }
+            .task { if !ScreenshotMode.isOn { await Notifications.requestPermission() } }
             .onChange(of: scenePhase) { _, phase in
                 if phase == .active { Task { await store.refresh() } }
                 if phase == .background { store.scheduleBackgroundRefresh() }

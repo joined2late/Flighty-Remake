@@ -46,6 +46,7 @@ struct RootView: View {
             .presentationDragIndicator(.visible)
             .interactiveDismissDisabled()
             .environmentObject(store)
+            .onAppear { openScreenFromLaunchArguments() }
             .alert("Couldn't update", isPresented: Binding(get: { store.lastError != nil }, set: { if !$0 { store.lastError = nil } })) {
                 Button("OK", role: .cancel) {}
             } message: {
@@ -53,4 +54,24 @@ struct RootView: View {
             }
         }
     }
+
+    /// Screenshot mode: `-screen detail|friends|passport` (launch arguments land in UserDefaults).
+    private func openScreenFromLaunchArguments() {
+        let d = UserDefaults.standard
+        if d.string(forKey: "detent") == "large" { detent = .large }
+        switch d.string(forKey: "screen") {
+        case "detail":
+            if let f = store.flights.first(where: { $0.phase().isAirborne }) ?? store.flights.first {
+                path = [.flight(f.id)]
+            }
+        case "friends": path = [.friends]
+        case "passport": path = [.passport]
+        default: break
+        }
+    }
+}
+
+enum ScreenshotMode {
+    /// True when launched by the screenshot job, so no permission prompts cover the UI.
+    static var isOn: Bool { UserDefaults.standard.string(forKey: "screen") != nil }
 }

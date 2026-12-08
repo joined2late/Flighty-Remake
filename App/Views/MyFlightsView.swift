@@ -48,6 +48,13 @@ struct MyFlightsView: View {
         .sheet(isPresented: $showSettings) {
             SettingsView().environmentObject(store)
         }
+        .onAppear {
+            switch UserDefaults.standard.string(forKey: "screen") {
+            case "add": showAdd = true
+            case "settings": showSettings = true
+            default: break
+            }
+        }
     }
 
     private var header: some View {

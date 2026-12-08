@@ -58,3 +58,70 @@ jobs:
         with:
           name: xcodebuild-log
           path: xcodebuild.log
+
+  # Runs the app in an iPhone 16 Pro simulator and screenshots every screen in light and dark mode,
+  # so the UI can be checked without installing anything.
+  screenshots:
+    runs-on: macos-15
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Generate Xcode project
+        run: |
+          brew install xcodegen
+          xcodegen generate
+
+      - name: Build for simulator
+        run: |
+          set -o pipefail
+          xcodebuild \
+            -project WindowSeat.xcodeproj \
+            -scheme WindowSeat \
+            -configuration Debug \
+            -sdk iphonesimulator \
+            -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            build | tee sim-build.log | grep -E "error:|BUILD (SUCCEEDED|FAILED)" || true
+          test -d build/Build/Products/Debug-iphonesimulator/WindowSeat.app
+
+      - name: Boot simulator
+        run: |
+          DEVICE=$(xcrun simctl list devices available | grep -E "iPhone 16 Pro \(" | head -1 | grep -oE "[0-9A-F-]{36}")
+          if [ -z "$DEVICE" ]; then DEVICE=$(xcrun simctl create "iPhone 16 Pro" "iPhone 16 Pro"); fi
+          echo "DEVICE=$DEVICE" >> "$GITHUB_ENV"
+          xcrun simctl boot "$DEVICE"
+          xcrun simctl bootstatus "$DEVICE" -b
+          xcrun simctl status_bar "$DEVICE" override --time "9:41" --batteryState charged --batteryLevel 100 --cellularBars 4 --wifiBars 3
+          xcrun simctl install "$DEVICE" build/Build/Products/Debug-iphonesimulator/WindowSeat.app
+
+      - name: Take screenshots
+        run: |
+          mkdir -p shots
+          for look in light dark; do
+            xcrun simctl ui "$DEVICE" appearance "$look"
+            for screen in flights detail add friends passport settings; do
+              detent=medium
+              if [ "$screen" = "detail" ] || [ "$screen" = "passport" ]; then detent=large; fi
+              xcrun simctl terminate "$DEVICE" com.windowseat.app || true
+              xcrun simctl launch "$DEVICE" com.windowseat.app -screen "$screen" -detent "$detent" -appearance "$look"
+              sleep 12
+              xcrun simctl io "$DEVICE" screenshot "shots/${look}-${screen}.png"
+            done
+            # The map with the sheet pulled down.
+            xcrun simctl terminate "$DEVICE" com.windowseat.app || true
+            xcrun simctl launch "$DEVICE" com.windowseat.app -screen detail -appearance "$look"
+            sleep 12
+            xcrun simctl io "$DEVICE" screenshot "shots/${look}-detail-map.png"
+          done
+          ls -la shots
+
+      - name: Upload screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: screenshots
+          path: |
+            shots
+            sim-build.log
