@@ -125,25 +125,59 @@ export function LargeWidget({ flights, now }: { flights: Flight[]; now: number }
 
 // ---------- Live Activity ----------
 
+function delayWord(min: number): string {
+  if (min <= -2) return `${fmtDuration(-min * 60_000)} Early`;
+  if (min < 2) return "On Time";
+  return `${fmtDuration(min * 60_000)} Late`;
+}
+
+export function GatePill({ icon, text }: { icon: "walk" | "landing" | "bag"; text: string }) {
+  return <span className="gpill"><Icon name={icon} size={11} strokeWidth={2.6} />{text}</span>;
+}
+
 export function LiveBanner({ f, now }: { f: Flight; now: number }) {
   const c = tint(headline(f, now).tone);
+  const p = phase(f, now);
+  const air = p === "departed" || p === "enroute";
+  const left = [f.depTerminal && terminalShort(f.depTerminal), delayWord(depDelay(f))].filter(Boolean).join(" • ");
+  const right = [delayWord(arrDelay(f)), f.arrTerminal && terminalShort(f.arrTerminal)].filter(Boolean).join(" • ");
   return (
     <div>
-      <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-        <AirlineBadge code={f.airline} size={30} />
-        <div style={{ flex: 1, minWidth: 0 }}>
-          <div style={{ fontSize: 15, fontWeight: 600 }}>{f.airline} {f.number}</div>
-          <div className="num" style={{ fontSize: 13, fontWeight: 600, color: c, whiteSpace: "nowrap" }}>{statusText(f, now)}</div>
+      <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+        <AirlineBadge code={f.airline} size={24} />
+        <div style={{ flex: 1, fontSize: 15, fontWeight: 600 }}>{f.airline}{f.number}</div>
+        {f.booking && <div className="sec" style={{ fontSize: 13, fontWeight: 600 }}>#{f.booking}</div>}
+      </div>
+      <div className="num" style={{ display: "flex", alignItems: "baseline", gap: 6, marginTop: 8 }}>
+        <span style={{ font: "700 24px var(--rounded)" }}>{f.dep.iata}</span>
+        <span style={{ fontSize: 15, fontWeight: 600, color: toneColor[delayTone(depDelay(f))] }}>{fmtTime(depTime(f), f.dep.tz)}</span>
+        <span className="sec" style={{ flex: 1, textAlign: "center", alignSelf: "center", display: "grid", placeItems: "center" }}><Plane size={13} style={{ transform: "rotate(90deg)" }} /></span>
+        <span style={{ fontSize: 15, fontWeight: 600, color: toneColor[delayTone(arrDelay(f))] }}>{fmtTime(arrTime(f), f.arr.tz)}</span>
+        <span style={{ font: "700 24px var(--rounded)" }}>{f.arr.iata}</span>
+      </div>
+      <div className="sec" style={{ display: "flex", justifyContent: "space-between", fontSize: 12, fontWeight: 500, marginTop: 2 }}><span>{left}</span><span>{right}</span></div>
+      {air ? (
+        <>
+          <div style={{ marginTop: 8 }}><Track value={progress(f, now)} color={c} /></div>
+          <div style={{ display: "flex", alignItems: "baseline", gap: 8, marginTop: 6 }}>
+            <span className="num" style={{ font: "700 19px var(--rounded)", color: c }}>{countdown(arrTime(f), now)}</span>
+            <span className="sec" style={{ fontSize: 10, fontWeight: 600, letterSpacing: 0.5 }}>UNTIL GATE ARRIVAL</span>
+            <span style={{ flex: 1 }} />
+            {f.arrGate && <GatePill icon="landing" text={f.arrGate} />}
+            {f.baggage && <GatePill icon="bag" text={f.baggage} />}
+          </div>
+        </>
+      ) : p === "scheduled" || p === "boarding" ? (
+        <div style={{ display: "flex", alignItems: "center", marginTop: 8 }}>
+          <span className="num" style={{ flex: 1, fontSize: 15, fontWeight: 600, color: c }}>{p === "boarding" ? "Boarding • Departs in " : "Departs Gate in "}{countdown(depTime(f), now)}</span>
+          {f.depGate && <GatePill icon="walk" text={f.depGate} />}
         </div>
-        <div className="sec" style={{ fontSize: 13, fontWeight: 500 }}>{detail(f, now)}</div>
-      </div>
-      <div style={{ display: "flex", alignItems: "center", gap: 10, marginTop: 10 }}>
-        <div><div style={{ font: "700 26px var(--rounded)" }}>{f.dep.iata}</div><div style={{ fontSize: 12, fontWeight: 600, color: toneColor[delayTone(depDelay(f))] }}>{fmtTime(depTime(f), f.dep.tz)}</div></div>
-        <span className="sec" style={{ display: "grid" }}><Icon name="takeoff" size={16} /></span>
-        <div style={{ flex: 1 }}><Track value={progress(f, now)} color={c} /></div>
-        <span className="sec" style={{ display: "grid" }}><Icon name="landing" size={16} /></span>
-        <div style={{ textAlign: "right" }}><div style={{ font: "700 26px var(--rounded)" }}>{f.arr.iata}</div><div style={{ fontSize: 12, fontWeight: 600, color: toneColor[delayTone(arrDelay(f))] }}>{fmtTime(arrTime(f), f.arr.tz)}</div></div>
-      </div>
+      ) : (
+        <div style={{ display: "flex", alignItems: "center", marginTop: 8 }}>
+          <span className="num" style={{ flex: 1, fontSize: 15, fontWeight: 600, color: c }}>{statusText(f, now)}</span>
+          {f.baggage && <GatePill icon="bag" text={f.baggage} />}
+        </div>
+      )}
     </div>
   );
 }
@@ -154,8 +188,8 @@ export function Island({ f, now, expanded, onToggle }: { f: Flight | null; now: 
   if (!expanded) {
     return (
       <div className="island compact" onClick={onToggle} title="Tap to expand">
-        <span style={{ display: "inline-flex", alignItems: "center", gap: 5 }}><Plane size={13} color={c} style={{ transform: "rotate(90deg)" }} /> {f.arr.iata}</span>
-        <span className="num" style={{ color: c }}>{countdown(target(f, now), now)}</span>
+        <span className="num" style={{ display: "inline-flex", alignItems: "center", gap: 5, color: c }}><Icon name={phase(f, now) === "enroute" || phase(f, now) === "departed" ? "landing" : "takeoff"} size={14} color={c} /> {countdown(target(f, now), now)}</span>
+        {(() => { const air = phase(f, now) === "enroute" || phase(f, now) === "departed" || phase(f, now) === "landed"; const g = air ? f.arrGate : f.depGate; return g ? <GatePill icon={air ? "landing" : "walk"} text={g} /> : <span>{air ? f.arr.iata : f.dep.iata}</span>; })()}
       </div>
     );
   }
