@@ -102,10 +102,22 @@ export function Detail({ f, now, settings, theme, readOnly, onBack, onExpand, to
                 <div className="d-title">{f.dep.city} to {f.arr.city}</div>
               </div>
             </div>
-            <div className="band" style={{ background: `color-mix(in srgb, ${c} 16%, transparent)`, color: c }}>
-              <b className="num">{h.title}</b>
-              <div>{statusLine(f, now)}</div>
+            <div className="chips">
+              <button className="chip glass" onClick={share}><Share size={14} /> Share</button>
+              <button className="chip glass" onClick={onExpand}><Icon name="map" size={15} /> Map</button>
+              <button className="chip glass" onClick={() => window.open(`https://maps.apple.com/?daddr=${f.dep.lat},${f.dep.lon}`, "_blank")}><Icon name="car" size={15} /> Directions</button>
             </div>
+            {h.tone === "red" || h.tone === "orange" ? (
+              <div className="band" style={{ background: `color-mix(in srgb, ${c} 16%, transparent)`, color: c }}>
+                <b className="num">{h.title}</b>
+                <div>{statusLine(f, now)}</div>
+              </div>
+            ) : (
+              <div className="band plain">
+                <b className="num">{h.title}</b>
+                <div className="sec">{statusLine(f, now)}</div>
+              </div>
+            )}
             <div className="d-body">
               {block(false, f.dep, depTime(f), f.depSched, depDelay(f), f.depTerminal, f.depGate, undefined)}
               <div className="mid sec"><Icon name="clock" size={14} /> {fmtDuration(arrTime(f) - depTime(f))} • {fmtDistance(km, units)}<span className="rule" /></div>

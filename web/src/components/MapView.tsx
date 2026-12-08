@@ -3,12 +3,14 @@ import maplibregl, { type GeoJSONSource } from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 import type { Flight } from "../lib/types";
 import { greatCircle } from "../lib/geo";
-import { headline, phase, planePosition, progress } from "../lib/flight";
+
+const ROUTE_BLUE = "#409EFF";
+import { phase, planePosition, progress } from "../lib/flight";
 
 // Free vector map tiles (no key): a light style and a recoloured dark style.
 const STYLES = { light: "https://tiles.openfreemap.org/styles/liberty", dark: "https://tiles.openfreemap.org/styles/dark" };
 
-const TONE_HEX: Record<string, string> = { green: "#30D158", orange: "#FF9F0A", red: "#FF453A", blue: "#0A84FF", neutral: "#0A84FF" };
+
 const planeSvg =
   '<svg width="16" height="16" viewBox="0 0 24 24"><path fill="#fff" d="M12 1.6c.9 0 1.5 1.3 1.5 3.1v5l7.8 4.6c.4.2.6.6.6 1v1.2c0 .4-.4.6-.8.5l-7.6-2.4v4.6l2.3 1.7c.2.2.3.4.3.6v1c0 .3-.3.5-.6.4L12 21.8l-3.5 1.1c-.3.1-.6-.1-.6-.4v-1c0-.2.1-.5.3-.6l2.3-1.7v-4.6l-7.6 2.4c-.4.1-.8-.1-.8-.5v-1.2c0-.4.2-.8.6-1l7.8-4.6v-5C10.5 2.9 11.1 1.6 12 1.6Z"/></svg>';
 
@@ -74,7 +76,7 @@ export function MapView({ flights, now, selectedId, bottomInset, style = "active
       m.addSource("airports", { type: "geojson", data: empty() });
       m.addLayer({ id: "remaining", type: "line", source: "remaining", paint: { "line-color": themeRef.current === "dark" ? "#ffffff" : "#3a3a3c", "line-opacity": 0.55, "line-width": 2.5, "line-dasharray": [1.5, 1.5] }, layout: { "line-cap": "round" } });
       m.addLayer({ id: "flown", type: "line", source: "flown", paint: { "line-color": ["get", "color"], "line-width": ["get", "width"], "line-opacity": ["get", "opacity"] }, layout: { "line-cap": "round", "line-join": "round" } });
-      m.addLayer({ id: "airports", type: "circle", source: "airports", paint: { "circle-radius": 5, "circle-color": "#fff", "circle-stroke-color": "#1a1a1f", "circle-stroke-width": 2 } });
+      m.addLayer({ id: "airports", type: "circle", source: "airports", paint: { "circle-radius": 4.5, "circle-color": ROUTE_BLUE, "circle-stroke-color": "#fff", "circle-stroke-width": 2.5 } });
       m.addLayer({
         id: "airport-labels", type: "symbol", source: "airports",
         layout: { "text-field": ["get", "code"], "text-size": 12, "text-offset": [0, 1.1], "text-anchor": "top", "text-font": ["Noto Sans Bold"] },
@@ -127,13 +129,12 @@ export function MapView({ flights, now, selectedId, bottomInset, style = "active
       airports.set(f.dep.iata, point(line[0], f.dep.iata));
       airports.set(f.arr.iata, point(line[line.length - 1], f.arr.iata));
       if (style === "history") {
-        flown.push(lineFeature(line, { color: "#0A84FF", width: 2, opacity: 0.6 }));
+        flown.push(lineFeature(line, { color: ROUTE_BLUE, width: 2, opacity: 0.85 }));
         continue;
       }
       const t = progress(f, now);
       const cut = Math.max(1, Math.round(t * (line.length - 1)));
-      const color = TONE_HEX[headline(f, now).tone];
-      if (t > 0) flown.push(lineFeature(line.slice(0, cut + 1), { color, width: 3.5, opacity: 1 }));
+      if (t > 0) flown.push(lineFeature(line.slice(0, cut + 1), { color: ROUTE_BLUE, width: 3.5, opacity: 1 }));
       if (t < 1) remaining.push(lineFeature(line.slice(t > 0 ? cut : 0), {}));
     }
     (m.getSource("flown") as GeoJSONSource).setData(collection(flown));
@@ -162,10 +163,8 @@ export function MapView({ flights, now, selectedId, bottomInset, style = "active
         }
         mk.setLngLat([pos.lon, pos.lat]);
         const node = mk.getElement();
-        const col = TONE_HEX[headline(f, now).tone];
         node.classList.toggle("live", pos.live);
-        node.style.color = col;
-        (node.querySelector(".dot") as HTMLElement).style.background = col;
+        node.style.color = "#fff";
         (node.querySelector(".ico") as HTMLElement).style.transform = `rotate(${pos.heading}deg)`;
         (node.querySelector(".ico") as HTMLElement).style.display = "grid";
       }
