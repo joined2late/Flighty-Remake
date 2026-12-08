@@ -36,9 +36,7 @@ struct PassportView: View {
     var body: some View {
         let past = range.filter(store.flights)
         let km = past.reduce(0) { $0 + $1.routeKm }
-        let seconds = past.reduce(0) { $0 + $1.duration }
         let airports = Dictionary(grouping: past.flatMap { [$0.dep, $0.arr] }, by: \.iata)
-        let regions = Set(past.flatMap { [$0.dep.tz, $0.arr.tz] }.map { $0.components(separatedBy: "/").first ?? $0 })
         let longest = past.max { $0.duration < $1.duration }
         let shortest = past.min { $0.duration < $1.duration }
         let topAirport = airports.max { $0.value.count < $1.value.count }
@@ -47,7 +45,6 @@ struct PassportView: View {
             .sorted { $0.flights.count > $1.flights.count }
             .prefix(5)
         let airlines = Dictionary(grouping: past, by: \.airline).map { ($0.key, $0.value.count) }.sorted { $0.1 > $1.1 }
-        let onTime = past.filter { $0.arrDelay < 15 }.count
 
         MapScaffold(flights: past, mode: .history, onSelect: { path = [.flight($0)] }) {
             AirTitle(title: "Passport", subtitle: "\(past.count) flights · \(Fmt.distance(km, SharedStore.unit))")
@@ -62,24 +59,7 @@ struct PassportView: View {
                 Text("Flights you've taken in this period appear here.")
                     .foregroundStyle(.secondary).frame(maxWidth: .infinity).glassCard(padding: 28)
             } else {
-                LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
-                    Stat(value: "\(past.count)", label: "Flights", symbol: "airplane")
-                    Stat(value: Fmt.distance(km, SharedStore.unit), label: "Distance", symbol: "point.topleft.down.to.point.bottomright.curvepath")
-                    Stat(value: "\(Int(seconds / 3600))h \(String(format: "%02d", Int(seconds.truncatingRemainder(dividingBy: 3600) / 60)))m", label: "In the air", symbol: "clock")
-                    Stat(value: "\(airports.count)", label: "Airports", symbol: "building.2")
-                    Stat(value: "\(airlines.count)", label: "Airlines", symbol: "airplane.circle")
-                    Stat(value: "\(Int((Double(onTime) / Double(max(1, past.count)) * 100).rounded()))%", label: "On time", symbol: "checkmark.seal")
-                }
-
-                HStack(spacing: 14) {
-                    Image(systemName: "globe.asia.australia.fill").font(.system(size: 30)).foregroundStyle(.blue)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("\(String(format: "%.1f", km / 40075))× around the Earth").font(.headline)
-                        Text("\(String(format: "%.2f", km / 384400))× the way to the Moon · \(regions.count) regions")
-                            .font(.footnote).foregroundStyle(.secondary)
-                    }
-                }
-                .glassCard()
+                PassportCards(past: past, periodLabel: range.label)
 
                 AirHeader("Records")
                 if let l = longest { record("Longest flight", l, symbol: "arrow.up.right") }

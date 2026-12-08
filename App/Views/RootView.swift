@@ -66,7 +66,8 @@ struct RootView: View {
             }
         }
         .sheet(isPresented: $showSettings) {
-            SettingsView().environmentObject(store)
+            ProfileSheet(openPassport: { tab = .passport }, openFriends: { tab = .friends })
+                .environmentObject(store)
         }
         .fullScreenCover(isPresented: $showPreview) {
             PreviewGalleryView()

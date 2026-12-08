@@ -13,7 +13,7 @@ struct FlightMap: View {
     var onSelect: (String) -> Void = { _ in }
 
     @State private var position: MapCameraPosition = .automatic
-    @State private var satellite = false
+    @State private var satellite = true
 
     private var fitKey: String { flights.map(\.id).joined(separator: ",") + "\(mode)\(sheetFraction)" }
 
@@ -52,45 +52,46 @@ struct FlightMap: View {
     private func route(_ f: Flight, now: Date) -> some MapContent {
         let dep = CLLocationCoordinate2D(latitude: f.dep.lat, longitude: f.dep.lon)
         let arr = CLLocationCoordinate2D(latitude: f.arr.lat, longitude: f.arr.lon)
-        let tone = f.headline(at: now).tone
-        let color: Color = tone == .neutral ? .blue : tone.color
         let phase = f.phase(at: now)
 
         if mode == .history {
             MapPolyline(coordinates: [dep, arr], contourStyle: .geodesic)
-                .stroke(.blue.opacity(0.7), lineWidth: 2)
+                .stroke(Self.routeBlue.opacity(0.85), lineWidth: 2)
         } else if phase.isAirborne {
             let plane = f.planePosition(at: now)
             MapPolyline(coordinates: [dep, plane.coordinate], contourStyle: .geodesic)
-                .stroke(color, style: StrokeStyle(lineWidth: 4, lineCap: .round))
+                .stroke(Self.routeBlue, style: StrokeStyle(lineWidth: 3.5, lineCap: .round))
             MapPolyline(coordinates: [plane.coordinate, arr], contourStyle: .geodesic)
                 .stroke(.white.opacity(0.8), style: StrokeStyle(lineWidth: 2.5, lineCap: .round, dash: [5, 5]))
             Annotation(f.code, coordinate: plane.coordinate, anchor: .center) {
                 Button { onSelect(f.id) } label: {
-                    ZStack {
-                        Circle().fill(color).frame(width: 30, height: 30)
-                            .overlay(Circle().stroke(.white, lineWidth: 2))
-                            .shadow(radius: 3)
-                        Image(systemName: "airplane")
-                            .font(.system(size: 14, weight: .bold))
-                            .foregroundStyle(.white)
-                            .rotationEffect(.degrees(plane.heading - 90))
-                    }
+                    Image(systemName: "airplane")
+                        .font(.system(size: 24, weight: .bold))
+                        .foregroundStyle(.white)
+                        .shadow(color: .black.opacity(0.55), radius: 3, y: 1)
+                        .rotationEffect(.degrees(plane.heading - 90))
+                        .frame(width: 36, height: 36)
+                        .contentShape(.rect)
                 }
             }
             .annotationTitles(.hidden)
         } else {
             MapPolyline(coordinates: [dep, arr], contourStyle: .geodesic)
-                .stroke(phase == .landed ? color : Color.white.opacity(0.8),
+                .stroke(phase == .landed ? Self.routeBlue : Color.white.opacity(0.85),
                         style: StrokeStyle(lineWidth: phase == .landed ? 3.5 : 2.5, lineCap: .round, dash: phase == .landed ? [] : [5, 5]))
         }
         Annotation(f.dep.iata, coordinate: dep) { airportDot }
         Annotation(f.arr.iata, coordinate: arr) { airportDot }
     }
 
+    static let routeBlue = Color(red: 0.25, green: 0.62, blue: 1.0)
+
+    /// Blue airport dot with a white ring.
     private var airportDot: some View {
-        Circle().fill(.white).frame(width: 10, height: 10)
-            .overlay(Circle().stroke(Color.black.opacity(0.5), lineWidth: 2))
+        Circle().fill(Self.routeBlue).frame(width: 9, height: 9)
+            .padding(2.5)
+            .background(.white, in: Circle())
+            .shadow(color: .black.opacity(0.35), radius: 2)
     }
 
     private func mapButton(_ symbol: String, action: @escaping () -> Void) -> some View {

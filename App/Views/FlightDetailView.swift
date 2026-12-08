@@ -21,15 +21,6 @@ struct FlightDetailView: View {
                     }
                 }
                 .task(id: f.arr.iata) { weather = await WeatherService.current(at: f.arr) }
-                .toolbar {
-                    ToolbarItem(placement: .topBarTrailing) {
-                        ShareLink(item: FlightLink.url(for: f),
-                                  subject: Text(f.code),
-                                  message: Text(shareText(f, .now))) {
-                            Image(systemName: "square.and.arrow.up")
-                        }
-                    }
-                }
             } else {
                 ContentUnavailableView("Flight removed", systemImage: "airplane")
             }
@@ -59,15 +50,23 @@ struct FlightDetailView: View {
                 }
                 Spacer(minLength: 0)
             }
-            .padding(18)
+            .padding([.horizontal, .top], 18)
+            .padding(.bottom, 12)
 
+            actionChips(f)
+                .padding(.bottom, 14)
+
+            // Status: plain text when things are normal, a tinted band when something needs attention
+            let alert = h.tone == .red || h.tone == .orange
             VStack(alignment: .leading, spacing: 2) {
-                Text(h.title).font(.headline).foregroundStyle(tint).monospacedDigit()
-                Text(Friendly.status(f, now: now)).font(.subheadline).foregroundStyle(tint.opacity(0.85))
+                Text(h.title).font(.title3.weight(.semibold)).foregroundStyle(alert ? tint : .primary)
+                    .monospacedDigit()
+                Text(Friendly.status(f, now: now)).font(.subheadline)
+                    .foregroundStyle(alert ? AnyShapeStyle(tint.opacity(0.9)) : AnyShapeStyle(.secondary))
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, 18).padding(.vertical, 12)
-            .background(tint.opacity(0.14))
+            .padding(.horizontal, 18).padding(.vertical, alert ? 12 : 4)
+            .background(alert ? tint.opacity(0.14) : .clear)
 
             VStack(alignment: .leading, spacing: 14) {
                 TimeBlock(arriving: false, place: f.dep, time: f.depTime, sched: f.depSched, delay: f.depDelay,
@@ -244,25 +243,8 @@ struct FlightDetailView: View {
         if isMine {
             GlassEffectContainer(spacing: 10) {
                 VStack(spacing: 10) {
-                    HStack(spacing: 10) {
-                        Button {
-                            Task {
-                                switch await CalendarExport.add(f) {
-                                case .added: message = "Added to your calendar"
-                                case .denied: message = "Allow calendar access in Settings to add flights."
-                                case .failed: message = "Couldn't add to calendar"
-                                }
-                            }
-                        } label: { Label("Calendar", systemImage: "calendar.badge.plus").frame(maxWidth: .infinity) }
-                        Button {
-                            Task { refreshing = true; await store.refresh(only: f.id); refreshing = false }
-                        } label: {
-                            Label(refreshing ? "Updating…" : "Refresh", systemImage: "arrow.clockwise").frame(maxWidth: .infinity)
-                        }
-                        .disabled(refreshing || f.source == .demo)
-                    }
                     Button(role: .destructive) { store.remove(f.id); dismiss() } label: {
-                        Label("Remove flight", systemImage: "trash").frame(maxWidth: .infinity)
+                        Label("Delete Flight", systemImage: "trash").frame(maxWidth: .infinity)
                     }
                 }
                 .buttonStyle(.glass)
@@ -274,6 +256,64 @@ struct FlightDetailView: View {
                     .font(.caption).foregroundStyle(.secondary).frame(maxWidth: .infinity)
             }
         }
+    }
+
+    /// Row of small capsule actions under the title.
+    @ViewBuilder
+    private func actionChips(_ f: Flight) -> some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            GlassEffectContainer(spacing: 8) {
+                HStack(spacing: 8) {
+                    if isMine {
+                        Button {
+                            let v = !f.liveActivity
+                            if v { LiveActivityManager.allowRestart(f.id) }
+                            store.update(f.id) { $0.liveActivity = v }
+                        } label: {
+                            Label("Live Activity", systemImage: f.liveActivity ? "bolt.fill" : "bolt.slash")
+                        }
+                    }
+                    ShareLink(item: FlightLink.url(for: f), subject: Text(f.code), message: Text(shareText(f, .now))) {
+                        Label("Share", systemImage: "square.and.arrow.up")
+                    }
+                    if isMine && f.source != .demo {
+                        Button {
+                            Task { refreshing = true; await store.refresh(only: f.id); refreshing = false }
+                        } label: {
+                            Label(refreshing ? "Updating" : "Refresh", systemImage: "arrow.clockwise")
+                        }
+                        .disabled(refreshing)
+                    }
+                    Menu {
+                        Link(destination: AppleMaps.directions(f.dep)) { Label("Directions to \(f.dep.iata)", systemImage: "car") }
+                        Link(destination: AppleMaps.airport(f.arr)) { Label("\(f.arr.iata) in Apple Maps", systemImage: "map") }
+                        if isMine {
+                            Button {
+                                Task {
+                                    switch await CalendarExport.add(f) {
+                                    case .added: message = "Added to your calendar"
+                                    case .denied: message = "Allow calendar access in Settings to add flights."
+                                    case .failed: message = "Couldn't add to calendar"
+                                    }
+                                }
+                            } label: { Label("Add to Calendar", systemImage: "calendar.badge.plus") }
+                            Divider()
+                            Button(role: .destructive) { store.remove(f.id); dismiss() } label: {
+                                Label("Delete Flight", systemImage: "trash")
+                            }
+                        }
+                    } label: {
+                        Label("More", systemImage: "ellipsis")
+                    }
+                }
+                .font(.footnote.weight(.semibold))
+                .labelStyle(.titleAndIcon)
+                .buttonStyle(.glass)
+                .controlSize(.small)
+                .padding(.horizontal, 18)
+            }
+        }
+        .scrollClipDisabled()
     }
 
     private func connection(for f: Flight) -> Connection? {
@@ -478,7 +518,7 @@ struct TimeBlock: View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 6) {
                 Image(systemName: arriving ? "arrow.down.right.circle.fill" : "arrow.up.right.circle.fill")
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(time > now ? AnyShapeStyle(.secondary) : AnyShapeStyle(color))
                 Text("\(place.iata) • \(place.name)").lineLimit(1)
             }
             .font(.subheadline.weight(.semibold))
@@ -526,8 +566,8 @@ struct TimeBlock: View {
 
     private var countdown: String {
         let s = time.timeIntervalSince(now)
-        if arriving { return s > 0 ? "Arrives in \(Fmt.duration(s))" : "Arrived" }
-        return s > 0 ? "Departs in \(Fmt.duration(s))" : "Departed"
+        if s > 0 { return arriving ? "Arrives in \(Fmt.duration(s))" : "Departs in \(Fmt.duration(s))" }
+        return -s < 48 * 3600 ? "\(Fmt.duration(-s)) ago" : (arriving ? "Arrived" : "Departed")
     }
 
     /// Yellow gate / belt badge.
