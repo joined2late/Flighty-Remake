@@ -105,7 +105,15 @@ struct FlightMap: View {
 
     /// Frame every route above the sheet. Longitudes are unwrapped so Pacific routes don't span the globe.
     private func fit(animated: Bool) {
-        guard !flights.isEmpty else { return }
+        guard !flights.isEmpty else {
+            // No flights: show the user's own part of the world (from their time zone), else Australia.
+            let home = Airports.all.first { $0.tz == TimeZone.current.identifier } ?? Airports.find("SYD")!
+            let span = 40.0
+            let center = CLLocationCoordinate2D(latitude: max(-80, min(80, home.lat - span * sheetFraction * 0.9)), longitude: home.lon)
+            let region = MKCoordinateRegion(center: center, span: MKCoordinateSpan(latitudeDelta: span / max(0.2, 1 - sheetFraction), longitudeDelta: span))
+            if animated { withAnimation(.easeInOut(duration: 0.8)) { position = .region(region) } } else { position = .region(region) }
+            return
+        }
         var lats: [Double] = [], lons: [Double] = []
         var ref: Double?
         for f in flights {

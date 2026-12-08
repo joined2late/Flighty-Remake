@@ -12,9 +12,9 @@ func liveTint(_ f: Flight) -> Color {
 func liveDetailLine(_ f: Flight) -> String {
     let p = f.phase()
     if p.isAirborne || p == .landed {
-        return [f.arrTerminal.map { "T\($0)" }, f.arrGate.map { "Gate \($0)" }, f.baggage.map { "Belt \($0)" }].compactMap { $0 }.joined(separator: " · ")
+        return [f.arrTerminal.map(Fmt.terminalShort), f.arrGate.map { "Gate \($0)" }, f.baggage.map { "Belt \($0)" }].compactMap { $0 }.joined(separator: " · ")
     }
-    return [f.depTerminal.map { "T\($0)" }, f.depGate.map { "Gate \($0)" }, f.seat.map { "Seat \($0)" }].compactMap { $0 }.joined(separator: " · ")
+    return [f.depTerminal.map(Fmt.terminalShort), f.depGate.map { "Gate \($0)" }, f.seat.map { "Seat \($0)" }].compactMap { $0 }.joined(separator: " · ")
 }
 
 /// Counts down to departure or landing by itself.
@@ -22,7 +22,11 @@ struct LiveCountdown: View {
     let f: Flight
     var body: some View {
         let target = f.phase().isAirborne || f.phase() == .landed ? f.arrTime : f.depTime
-        if target > .now {
+        if target.timeIntervalSinceNow > 3600 {
+            // More than an hour away: hours and minutes ("10 hr, 6 min"), still updating by itself.
+            Text(target, style: .relative).monospacedDigit().multilineTextAlignment(.trailing)
+        } else if target > .now {
+            // Final hour: a ticking timer.
             Text(timerInterval: Date.now...target, countsDown: true).monospacedDigit().multilineTextAlignment(.trailing)
         } else {
             Text(f.phase().label)
@@ -160,7 +164,12 @@ struct IslandCompactLeading: View {
 struct IslandCompactTrailing: View {
     let f: Flight
     var body: some View {
-        LiveCountdown(f: f).font(.caption.weight(.semibold)).foregroundStyle(liveTint(f)).frame(maxWidth: 56)
+        LiveCountdown(f: f)
+            .font(.caption.weight(.semibold))
+            .foregroundStyle(liveTint(f))
+            .lineLimit(1)
+            .minimumScaleFactor(0.7)
+            .frame(maxWidth: 84)
     }
 }
 

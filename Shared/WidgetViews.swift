@@ -122,10 +122,10 @@ struct NextFlightView: View {
     private func gateLine(_ f: Flight) -> String {
         let p = f.phase(at: entry.date)
         if p == .landed || p.isAirborne {
-            return [f.arrTerminal.map { "T\($0)" }, f.arrGate.map { "Gate \($0)" }, f.baggage.map { "Belt \($0)" }]
+            return [f.arrTerminal.map(Fmt.terminalShort), f.arrGate.map { "Gate \($0)" }, f.baggage.map { "Belt \($0)" }]
                 .compactMap { $0 }.joined(separator: " · ").nilIfEmptyWidget ?? f.arr.city
         }
-        return [f.depTerminal.map { "T\($0)" }, f.depGate.map { "Gate \($0)" }, f.seat.map { "Seat \($0)" }]
+        return [f.depTerminal.map(Fmt.terminalShort), f.depGate.map { "Gate \($0)" }, f.seat.map { "Seat \($0)" }]
             .compactMap { $0 }.joined(separator: " · ").nilIfEmptyWidget ?? f.dep.city
     }
 }

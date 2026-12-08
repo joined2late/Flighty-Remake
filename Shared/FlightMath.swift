@@ -143,6 +143,11 @@ enum Fmt {
         return minutes > 0 ? "\(v) late" : "\(v) early"
     }
 
+    /// Compact terminal label: numbered terminals stay short ("T1"), lettered or named ones are spelled out ("Terminal B").
+    static func terminalShort(_ t: String) -> String {
+        t.allSatisfy(\.isNumber) ? "T\(t)" : "Terminal \(t)"
+    }
+
     static func time(_ date: Date, _ tz: TimeZone) -> String {
         let f = DateFormatter()
         f.locale = Locale(identifier: "en_AU")
