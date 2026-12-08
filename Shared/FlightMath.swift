@@ -108,7 +108,7 @@ extension Flight {
                             label: "until departure", tone: Tone.forDelay(depDelay))
         case .scheduled:
             let until = depTime.timeIntervalSince(now)
-            return Headline(title: "Departs in \(Fmt.duration(until))", countdown: Fmt.duration(until),
+            return Headline(title: "Gate Departure in \(Fmt.duration(until))", countdown: Fmt.duration(until),
                             label: "until departure", tone: depDelay >= 15 ? Tone.forDelay(depDelay) : .neutral)
         }
     }

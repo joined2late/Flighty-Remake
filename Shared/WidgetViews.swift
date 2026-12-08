@@ -97,7 +97,7 @@ struct NextFlightView: View {
                 Image(systemName: "airplane")
                 Text("\(f.code) \(f.dep.iata)→\(f.arr.iata)").font(.headline).widgetAccentable()
             }
-            Text(h.title).font(.caption).monospacedDigit()
+            Text(h.title).font(.caption).monospacedDigit().lineLimit(1).minimumScaleFactor(0.75)
             if f.phase(at: entry.date).isAirborne {
                 ProgressView(value: f.progress(at: entry.date)).tint(.primary)
             } else {

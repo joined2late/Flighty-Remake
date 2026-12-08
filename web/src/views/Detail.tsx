@@ -57,7 +57,7 @@ export function Detail({ f, now, settings, theme, readOnly, onBack, onExpand, to
     const tc = bad ? "var(--red)" : toneColor[delayTone(delay)];
     const word = bad ? "Cancelled" : delay <= -2 ? `${fmtDuration(-delay * 60_000)} Early` : delay < 2 ? "On Time" : `${fmtDuration(delay * 60_000)} Late`;
     const left = time - now;
-    const count = arriving ? (left > 0 ? `Arrives in ${fmtDuration(left)}` : "Arrived") : (left > 0 ? `Departs in ${fmtDuration(left)}` : "Departed");
+    const count = arriving ? (left > 0 ? `Arrives in ${fmtDuration(left)}` : `${fmtDuration(-left)} ago`) : (left > 0 ? `Departs in ${fmtDuration(left)}` : `${fmtDuration(-left)} ago`);
     return (
       <div className="tblock">
         <div className="ap"><span className={`arrow ${arriving ? "down" : "up"}`}><Icon name="external" size={10} strokeWidth={3} color="#fff" /></span>{pl.iata} • {pl.name}</div>

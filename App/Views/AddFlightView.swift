@@ -66,21 +66,12 @@ struct SearchFlightsView: View {
                         Label("Press Search to look up \(p.airline)\(p.number). Each lookup uses one API call.", systemImage: "magnifyingglass")
                             .font(.subheadline).foregroundStyle(.secondary).glassCard()
                     } else if !loading && error == nil && results.isEmpty {
-                        Text("Hmm, no flights found on this date. Try another day?").foregroundStyle(.secondary).glassCard()
+                        Text("No flights found on this date.").foregroundStyle(.secondary).glassCard()
                     }
                     ForEach(results) { f in
                         Button { picked = f } label: {
-                            HStack(spacing: 12) {
-                                AirlineBadge(code: f.airline, size: 38)
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text("\(f.dep.iata)  →  \(f.arr.iata)").font(.system(size: 18, weight: .semibold, design: .rounded))
-                                    Text("\(Fmt.relativeDay(f.depSched, f.dep.timeZone)) · \(Fmt.time(f.depSched, f.dep.timeZone)) → \(Fmt.time(f.arrSched, f.arr.timeZone))")
-                                        .font(.footnote).foregroundStyle(.secondary)
-                                }
-                                Spacer()
-                                Image(systemName: "plus.circle.fill").font(.title2).foregroundStyle(.blue)
-                            }
-                            .glassButtonCard(radius: 26, padding: 16)
+                            FlightCard(flight: f, now: .now, divider: false)
+                                .glassButtonCard(radius: 26, padding: 12)
                         }
                         .buttonStyle(.plain)
                     }
@@ -143,8 +134,12 @@ struct AnyPrimitiveButtonStyle: PrimitiveButtonStyle {
 }
 
 struct ConfirmAddView: View {
+    @EnvironmentObject private var store: FlightStore
+    @Environment(\.dismiss) private var dismiss
     let flight: Flight
     let onAdd: (Flight) -> Void
+    @State private var forFriend = false
+    @State private var friendName = ""
     @State private var seat = ""
     @State private var booking = ""
     @State private var notify = true
@@ -156,6 +151,18 @@ struct ConfirmAddView: View {
                      subtitle: "\(flight.airlineName) · \(Fmt.date(flight.depSched, flight.dep.timeZone, "EEEE d MMMM"))")
             FlightCard(flight: flight, now: .now, divider: false)
                 .glassCard(padding: 12)
+            Picker("Whose flight", selection: $forFriend) {
+                Text("My Flight").tag(false)
+                Text("Friend's Flight").tag(true)
+            }
+            .pickerStyle(.segmented)
+            .padding(.vertical, 4)
+            if forFriend {
+                HStack { Text("Friend"); TextField("Name", text: $friendName).multilineTextAlignment(.trailing).textInputAutocapitalization(.words) }
+                    .glassCard()
+                Text("Friends' flights appear under Friends and don't count in your Passport.")
+                    .font(.footnote).foregroundStyle(.secondary)
+            } else {
             AirHeader("Your trip")
             VStack(spacing: 12) {
                 HStack { Text("Seat"); TextField("Add", text: $seat).multilineTextAlignment(.trailing) }
@@ -167,7 +174,16 @@ struct ConfirmAddView: View {
                 Toggle("Live Activity", isOn: $liveActivity)
             }
             .glassCard()
+            }
             Button {
+                if forFriend {
+                    let palette = ["#FF9F0A", "#BF5AF2", "#64D2FF", "#FF375F", "#30D158", "#5E5CE6"]
+                    let name = friendName.trimmingCharacters(in: .whitespaces)
+                    store.addFriend(Friend(id: UUID().uuidString, name: name.isEmpty ? "Friend" : name,
+                                           colorHex: palette[store.friends.count % palette.count], flight: flight))
+                    dismiss()
+                    return
+                }
                 var f = flight
                 f.seat = seat.nilIfEmpty
                 f.booking = booking.uppercased().nilIfEmpty

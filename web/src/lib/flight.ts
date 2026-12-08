@@ -91,7 +91,7 @@ export function headline(f: Flight, now: number): { title: string; countdown: st
       return { title: "Boarding now", countdown: fmtDuration(Math.max(0, depTime(f) - now)), label: "until departure", tone: delayTone(dd) };
     default: {
       const until = depTime(f) - now;
-      return { title: `Departs in ${fmtDuration(until)}`, countdown: fmtDuration(until), label: "until departure", tone: dd >= 15 ? delayTone(dd) : "neutral" };
+      return { title: `Gate Departure in ${fmtDuration(until)}`, countdown: fmtDuration(until), label: "until departure", tone: dd >= 15 ? delayTone(dd) : "neutral" };
     }
   }
 }
