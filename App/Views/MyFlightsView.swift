@@ -25,9 +25,10 @@ struct MyFlightsView: View {
 
                 if active.isEmpty {
                     VStack(spacing: 8) {
-                        Image(systemName: "airplane.departure").font(.largeTitle.weight(.light)).foregroundStyle(.secondary)
-                        Text("No upcoming flights").font(.headline)
-                        Text("Tap Search to add your next flight.").font(.subheadline).foregroundStyle(.secondary)
+                        Image(systemName: "airplane.departure").font(.system(size: 40, weight: .light)).foregroundStyle(.blue)
+                        Text("Ready for your next adventure?").font(.headline)
+                        Text("Tap the search button and type a flight number. We'll keep an eye on it for you.")
+                            .font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
                     }
                     .frame(maxWidth: .infinity)
                     .glassCard(padding: 28)
@@ -50,18 +51,14 @@ struct MyFlightsView: View {
     }
 
     private func header(active: [Flight], now: Date) -> some View {
-        let next = active.first { $0.phase(at: now) == .scheduled }
-        let subtitle: String = {
-            guard !active.isEmpty else { return "Nothing booked yet" }
-            if let n = next {
-                let d = n.daysUntil(now: now)
-                let when = d <= 0 ? "today" : d == 1 ? "tomorrow" : "in \(d) days"
-                return "\(active.count) upcoming · next \(when)"
+        HStack(alignment: .bottom) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(Friendly.greeting(at: now))
+                    .font(.subheadline.weight(.medium))
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 6)
+                AirTitle(title: "My Flights", subtitle: Friendly.summary(store.flights, now: now))
             }
-            return "\(active.count) upcoming"
-        }()
-        return HStack(alignment: .bottom) {
-            AirTitle(title: "My Flights", subtitle: subtitle)
             Button { showSettings = true } label: {
                 Image(systemName: "gearshape").font(.system(size: 17, weight: .medium)).frame(width: 30, height: 30)
             }
@@ -110,6 +107,9 @@ struct AirborneHero: View {
                 Text("Lands \(Fmt.time(f.arrTime, f.arr.timeZone))").foregroundStyle(Tone.forDelay(f.arrDelay).color)
             }
             .font(.footnote.weight(.medium))
+            Text(Friendly.status(f, now: now))
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
         }
         .glassButtonCard(radius: 32, padding: 20)
     }

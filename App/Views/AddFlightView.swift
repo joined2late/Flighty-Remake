@@ -53,13 +53,13 @@ struct SearchFlightsView: View {
                         }
                     }
                 } else if parsed == nil {
-                    Text("Enter an airline code and number, like QF11.").foregroundStyle(.secondary).glassCard()
+                    Text("Try an airline code and a number, like QF11 or VA815.").foregroundStyle(.secondary).glassCard()
                 } else if let p = parsed {
                     AirHeader("\(Airlines.find(p.airline).name) \(p.airline) \(p.number)")
                     if loading { HStack(spacing: 10) { ProgressView(); Text("Searching…").foregroundStyle(.secondary) }.glassCard() }
                     if let error { Text(error).foregroundStyle(.red).glassCard() }
                     if !loading && error == nil && results.isEmpty {
-                        Text("No flights found on this date.").foregroundStyle(.secondary).glassCard()
+                        Text("Hmm, no flights found on this date. Try another day?").foregroundStyle(.secondary).glassCard()
                     }
                     ForEach(results) { f in
                         Button { picked = f } label: {
@@ -83,6 +83,7 @@ struct SearchFlightsView: View {
             .padding(.bottom, 160)
         }
         .scrollDismissesKeyboard(.interactively)
+        .sensoryFeedback(.selection, trigger: dayOffset)
         .searchable(text: $query, prompt: "Flight number, e.g. QF11")
         .textInputAutocapitalization(.characters)
         .autocorrectionDisabled()

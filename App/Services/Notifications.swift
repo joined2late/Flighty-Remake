@@ -14,9 +14,9 @@ enum Notifications {
         for f in flights where f.notify && f.arrTime > now {
             guard f.phase(at: now) != .cancelled else { continue }
             let items: [(Date, String, String)] = [
-                (f.depTime.addingTimeInterval(-3 * 3600), "\(f.code) to \(f.arr.city)", "Departs in 3 hours from \(gate(f.depTerminal, f.depGate)) at \(Fmt.time(f.depTime, f.dep.timeZone))."),
-                (f.depTime.addingTimeInterval(-40 * 60), "\(f.code) is boarding soon", "Boarding around now\(f.depGate.map { " at gate \($0)" } ?? "")."),
-                (f.arrTime.addingTimeInterval(-30 * 60), "\(f.code) landing in 30 minutes", "Arriving \(f.arr.city) at \(Fmt.time(f.arrTime, f.arr.timeZone))\(f.baggage.map { ", baggage belt \($0)" } ?? "")."),
+                (f.depTime.addingTimeInterval(-3 * 3600), "Time to get going ✈︎", "\(f.code) to \(f.arr.city) leaves in 3 hours from \(gate(f.depTerminal, f.depGate)) at \(Fmt.time(f.depTime, f.dep.timeZone)). Safe travels!"),
+                (f.depTime.addingTimeInterval(-40 * 60), "Boarding soon", "\(f.code) should be boarding around now\(f.depGate.map { " at gate \($0)" } ?? ""). Have a great flight!"),
+                (f.arrTime.addingTimeInterval(-30 * 60), "Almost there!", "\(f.code) lands in \(f.arr.city) in about 30 minutes, at \(Fmt.time(f.arrTime, f.arr.timeZone))\(f.baggage.map { ". Bags on belt \($0)" } ?? "")."),
             ]
             for (i, item) in items.enumerated() where item.0 > now {
                 let content = UNMutableNotificationContent()

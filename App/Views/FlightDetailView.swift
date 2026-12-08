@@ -63,6 +63,9 @@ struct FlightDetailView: View {
                     .font(.system(size: 30, weight: .semibold, design: .rounded))
                     .foregroundStyle(tint).monospacedDigit()
                 Text(statusLine(f, now)).font(.subheadline).foregroundStyle(.secondary)
+                Text(Friendly.status(f, now: now))
+                    .font(.subheadline.weight(.medium))
+                    .padding(.top, 4)
             }
             HStack(spacing: 10) {
                 Text(f.dep.iata).font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
@@ -93,6 +96,15 @@ struct FlightDetailView: View {
             } else {
                 Tile(label: "Flight time", value: Fmt.duration(f.duration), symbol: "clock")
             }
+        }
+
+        if p == .landed && now.timeIntervalSince(f.arrTime) < 6 * 3600 {
+            VStack(alignment: .leading, spacing: 6) {
+                Text("🎉 Welcome to \(f.arr.city)!").font(.title3.weight(.semibold))
+                Text("It's \(Fmt.time(now, f.arr.timeZone)) local time\(weather.map { " and \($0.temperature(SharedStore.unit)) outside" } ?? ""). \(f.baggage.map { "Your bags will be on belt \($0)." } ?? "Enjoy your stay!")")
+                    .font(.subheadline).foregroundStyle(.secondary)
+            }
+            .glassCard(tint: .green)
         }
 
         // Arrival: weather + time zone

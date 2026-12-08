@@ -19,6 +19,7 @@ struct RootView: View {
     @State private var showSettings = false
     @State private var passportRange: PassportRange = .thisYear
     @State private var banner: String?
+    @State private var addedCount = 0
 
     var body: some View {
         TabView(selection: $tab) {
@@ -47,13 +48,16 @@ struct RootView: View {
                         searchPath = []
                         tab = .flights
                         flightsPath = [.flight(f.id)]
-                        show("\(f.code) added")
+                        addedCount += 1
+                        show("\(f.code) added. We'll keep you posted!")
                     }
                     .navigationDestination(for: Route.self, destination: destination)
                 }
             }
         }
         .tabBarMinimizeBehavior(.onScrollDown)
+        .sensoryFeedback(.success, trigger: addedCount)
+        .sensoryFeedback(.selection, trigger: tab)
         .tabViewBottomAccessory {
             NowFlyingAccessory { id in
                 tab = .flights
