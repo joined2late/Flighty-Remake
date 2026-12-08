@@ -18,11 +18,12 @@ enum FlightStatus: String, Codable, Hashable {
 }
 
 enum DataSource: String, Codable, Hashable, CaseIterable, Identifiable {
-    case demo, aviationstack, aerodatabox
+    case demo, aviationstack, aerodatabox, manual
     var id: String { rawValue }
     var label: String {
         switch self {
         case .demo: "Demo"
+        case .manual: "Entered by hand"
         case .aviationstack: "AviationStack"
         case .aerodatabox: "AeroDataBox"
         }

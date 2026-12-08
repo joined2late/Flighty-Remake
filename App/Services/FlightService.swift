@@ -16,11 +16,12 @@ enum FlightService {
         set { UserDefaults.standard.set(newValue.rawValue, forKey: "source") }
     }
 
-    static var isLive: Bool { preferred != .demo }
+    static var isLive: Bool { preferred != .demo && preferred != .manual }
 
     static func hasKey(_ s: DataSource) -> Bool {
         switch s {
         case .demo: true
+        case .manual: false
         case .aviationstack: Keychain.get(APIKey.aviationstack) != nil
         case .aerodatabox: Keychain.get(APIKey.aerodatabox) != nil
         }
@@ -30,7 +31,7 @@ enum FlightService {
     static func search(airline: String, number: String, date: String, manual: Bool = true) async throws -> [Flight] {
         let source = preferred
         switch source {
-        case .demo:
+        case .demo, .manual:
             return Demo.search(airline: airline, number: number, date: date)
         case .aerodatabox:
             guard Quota.canSpend(.aerodatabox, manual: manual) else { throw FlightAPIError.quota(.aerodatabox) }
@@ -62,7 +63,7 @@ enum FlightService {
         if phase == .landed || phase == .cancelled { return nil }
         let untilDep = f.depTime.timeIntervalSince(now)
         switch f.source {
-        case .demo:
+        case .demo, .manual:
             return nil
         case .aerodatabox:
             if phase.isAirborne { return 30 * 60 }
@@ -85,7 +86,7 @@ enum FlightService {
     /// Latest data for a tracked flight, keeping the user's own details.
     static func refresh(_ f: Flight, manual: Bool) async throws -> Flight {
         var next = f
-        if f.source != .demo, manual || isDue(f) {
+        if f.source != .demo, f.source != .manual, manual || isDue(f) {
             guard Quota.canSpend(f.source, manual: manual) else { throw FlightAPIError.quota(f.source) }
             let date = Fmt.localDay(f.depSched, f.dep.timeZone)
             let legs: [Flight] = f.source == .aerodatabox

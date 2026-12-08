@@ -97,7 +97,7 @@ final class FlightStore: ObservableObject {
         let now = Date.now
         let targets = flights.filter { f in
             if let id { return f.id == id }
-            if isManual { return f.source != .demo && f.isActive(at: now) && f.depTime.timeIntervalSince(now) < 24 * 3600 }
+            if isManual { return f.source != .demo && f.source != .manual && f.isActive(at: now) && f.depTime.timeIntervalSince(now) < 24 * 3600 }
             return FlightService.isDue(f, now: now) || f.phase(at: now).isAirborne
         }
         var changed = 0
@@ -122,7 +122,7 @@ final class FlightStore: ObservableObject {
         }
         // Friends' flights: same budget rules, but only while they're near departure or in the air.
         let friendTargets = friends.compactMap(\.flight).filter { f in
-            guard f.source != .demo else { return false }
+            guard f.source != .demo, f.source != .manual else { return false }
             if let id { return f.id == id }
             if isManual { return f.isActive(at: now) && f.depTime.timeIntervalSince(now) < 24 * 3600 }
             return FlightService.isDue(f, now: now) || f.phase(at: now).isAirborne

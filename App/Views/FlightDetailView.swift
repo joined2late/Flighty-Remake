@@ -263,7 +263,7 @@ struct FlightDetailView: View {
                 .controlSize(.large)
             }
             .padding(.top, 8)
-            if f.source != .demo {
+            if f.source != .demo && f.source != .manual {
                 Text("\(Quota.remaining(f.source)) \(f.source.label) calls left this month")
                     .font(.caption).foregroundStyle(.secondary).frame(maxWidth: .infinity)
             }
@@ -288,7 +288,7 @@ struct FlightDetailView: View {
                     ShareLink(item: FlightLink.url(for: f), subject: Text(f.code), message: Text(shareText(f, .now))) {
                         Label("Share", systemImage: "square.and.arrow.up")
                     }
-                    if f.source != .demo {
+                    if f.source != .demo && f.source != .manual {
                         Button {
                             Task { refreshing = true; await store.refresh(only: f.id); refreshing = false }
                         } label: {

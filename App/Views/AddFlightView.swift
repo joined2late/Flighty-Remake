@@ -11,6 +11,7 @@ struct SearchFlightsView: View {
     @State private var error: String?
     @State private var loading = false
     @State private var picked: Flight?
+    @State private var showManual = false
     /// With real data, look up only when the user presses Search (each lookup is one API call).
     @State private var submitted = ""
     /// Last lookup, so coming back to this screen doesn't spend another API call.
@@ -76,6 +77,14 @@ struct SearchFlightsView: View {
                         .buttonStyle(.plain)
                     }
                 }
+
+                Button { showManual = true } label: {
+                    Label("Can't find it? Add manually", systemImage: "square.and.pencil")
+                        .font(.subheadline.weight(.medium))
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.glass)
+                .padding(.top, 8)
             }
             .padding(.horizontal, 18)
             .padding(.bottom, 160)
@@ -87,6 +96,7 @@ struct SearchFlightsView: View {
         .autocorrectionDisabled()
         .onSubmit(of: .search) { submitted = query }
         .task(id: "\(FlightService.isLive ? submitted : query)|\(dateString)") { await search() }
+        .sheet(isPresented: $showManual) { ManualFlightView(prefill: parsed.map { "\($0.airline)\($0.number)" } ?? "") }
         .navigationDestination(item: $picked) { f in
             ConfirmAddView(flight: f, onAdd: onAdd)
         }
@@ -94,7 +104,7 @@ struct SearchFlightsView: View {
 
     private var sourceNote: String {
         switch FlightService.preferred {
-        case .demo: "Search any flight number"
+        case .demo, .manual: "Search any flight number"
         case .aviationstack: "AviationStack · today's flights · \(Quota.remaining(.aviationstack)) calls left"
         case .aerodatabox: "AeroDataBox · any date · \(Quota.remaining(.aerodatabox)) calls left"
         }

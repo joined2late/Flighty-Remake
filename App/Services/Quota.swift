@@ -7,7 +7,7 @@ enum Quota {
         switch source {
         case .aviationstack: 100
         case .aerodatabox: 600
-        case .demo: .max
+        case .demo, .manual: .max
         }
     }
 
@@ -15,7 +15,7 @@ enum Quota {
         switch source {
         case .aviationstack: 5
         case .aerodatabox: 20
-        case .demo: 0
+        case .demo, .manual: 0
         }
     }
 

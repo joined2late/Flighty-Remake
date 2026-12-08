@@ -140,7 +140,7 @@ struct DeveloperView: View {
         Form {
             Section {
                 Picker("Flight data", selection: $source) {
-                    ForEach(DataSource.allCases) { s in
+                    ForEach(DataSource.allCases.filter { $0 != .manual }) { s in
                         Text(s.label + (FlightService.hasKey(s) ? "" : " (no key)")).tag(s)
                     }
                 }
