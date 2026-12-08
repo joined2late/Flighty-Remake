@@ -190,11 +190,22 @@ struct MapScaffold<Content: View>: View {
                         .padding(.bottom, 150)
                         .frame(maxWidth: .infinity, minHeight: geo.size.height - mapHeight + geo.safeAreaInsets.top + geo.safeAreaInsets.bottom + 40,
                                alignment: .top)
-                        .glassEffect(.regular.tint(Color(.systemBackground).opacity(0.72)), in: panelShape)
+                        // Frosted, neutral panel: a solid wash under the glass stops the map's colours tinting it.
+                        .background(Color(.systemBackground).opacity(0.82), in: panelShape)
+                        .glassEffect(.regular, in: panelShape)
                     }
                 }
                 .scrollIndicators(.hidden)
                 .ignoresSafeArea(edges: .bottom)
+
+                // Soft fade behind the status bar so map labels don't run under the clock and battery.
+                LinearGradient(stops: [.init(color: Color(.systemBackground).opacity(0.9), location: 0),
+                                       .init(color: Color(.systemBackground).opacity(0.55), location: 0.55),
+                                       .init(color: .clear, location: 1)],
+                               startPoint: .top, endPoint: .bottom)
+                    .frame(height: geo.safeAreaInsets.top + 36)
+                    .ignoresSafeArea(edges: .top)
+                    .allowsHitTesting(false)
             }
         }
         .fullScreenCover(isPresented: $fullMap) {
