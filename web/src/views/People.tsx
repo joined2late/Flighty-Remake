@@ -6,6 +6,7 @@ import { demoSearch, localDate } from "../lib/demo";
 import { actions } from "../lib/store";
 import { AirlineBadge } from "../components/AirlineBadge";
 import { Scaffold, SectionTitle, Track } from "../components/UI";
+import { AircraftArt } from "../components/AircraftArt";
 import { Icon, Plane } from "../components/Icons";
 
 const initials = (n: string) => n.split(/\s+/).map((w) => w[0]).join("").slice(0, 2).toUpperCase();
@@ -157,6 +158,7 @@ export function Passport({ flights, now, settings, theme, onOpen, onExpand }: {
                   <div className="sec" style={{ fontSize: 13, fontWeight: 600 }}>Most flown aircraft</div>
                   <div style={{ font: "700 22px var(--rounded)" }}>{topType ? topType[0] : "No aircraft yet"}</div>
                   <div className="sec" style={{ fontSize: 13 }}>{topType ? `${topType[1].length} flight${topType[1].length > 1 ? "s" : ""} • ${Math.round(topType[1].reduce((a, f) => a + arrTime(f) - depTime(f), 0) / 3.6e6)} hours` : "Aircraft types appear once flights report them."}</div>
+                  {topType && <div style={{ marginTop: 8, display: "grid", placeItems: "center" }}><AircraftArt model={topType[0]} tail={airlineFor(topType[1][0].airline).color} width={280} /></div>}
                 </div>
               </div>
             );

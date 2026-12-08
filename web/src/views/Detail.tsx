@@ -9,6 +9,8 @@ import { appleMapsAirport, appleMapsDirections, appleMapsPoint } from "../lib/ap
 import { actions } from "../lib/store";
 import { AirlineBadge } from "../components/AirlineBadge";
 import { Pill, Scaffold, SectionTitle, Switch, Track, tint } from "../components/UI";
+import { AircraftArt } from "../components/AircraftArt";
+import { airlineFor as airlineInfo } from "../data/airlines";
 import { Icon, MapPin, Share } from "../components/Icons";
 
 interface Weather { temp: number; code: number }
@@ -181,6 +183,11 @@ export function Detail({ f, now, settings, theme, readOnly, onBack, onExpand, to
 
         <SectionTitle>Where's My Plane?</SectionTitle>
         <div className="tile">
+          <div className="plane-hero">
+            <AircraftArt model={f.aircraftModel} tail={airlineInfo(f.airline).color} width={300} />
+          </div>
+          <div style={{ fontWeight: 600, marginTop: 6 }}>{f.aircraftModel ?? "Aircraft not assigned yet"}</div>
+          <div className="sec" style={{ fontSize: 13, marginBottom: 10 }}>{f.aircraftReg ? `Registration ${f.aircraftReg}` : "Registration not known yet"}</div>
           {inbound === undefined ? (
             <button style={{ color: "var(--blue)", fontWeight: 500 }} onClick={() => setInbound(demoInbound(f))}><span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}><Icon name="radar" size={17} /> Find the plane flying in for this flight</span></button>
           ) : inbound ? (

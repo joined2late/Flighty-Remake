@@ -123,13 +123,14 @@ struct PassportCards: View {
                 let hours = top.value.reduce(0) { $0 + max(0, $1.duration) } / 3600
                 Text("\(top.value.count) flight\(top.value.count == 1 ? "" : "s") • \(Int(hours.rounded())) hours")
                     .font(.footnote).foregroundStyle(.secondary)
+                AircraftArt(model: top.key, tail: Color(hex: Airlines.find(top.value[0].airline).color))
+                    .frame(maxWidth: 280)
+                    .frame(maxWidth: .infinity)
+                    .padding(.top, 8)
             } else {
                 Text("No aircraft yet").font(.title2.weight(.bold))
                 Text("Aircraft types appear once flights report them.").font(.footnote).foregroundStyle(.secondary)
             }
-        }
-        .overlay(alignment: .trailing) {
-            Image(systemName: "airplane").font(.system(size: 44, weight: .light)).foregroundStyle(.purple.opacity(0.5))
         }
         .glassCard(tint: .purple)
     }

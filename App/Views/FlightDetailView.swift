@@ -152,11 +152,13 @@ struct FlightDetailView: View {
         // Where's my plane?
         AirHeader("Where's My Plane?")
         VStack(alignment: .leading, spacing: 8) {
+            AircraftArt(model: f.aircraftModel, tail: Color(hex: Airlines.find(f.airline).color))
+                .frame(maxWidth: 300)
+                .padding(.vertical, 12)
+                .frame(maxWidth: .infinity)
+                .background(LinearGradient(colors: [Color(red: 0.24, green: 0.5, blue: 0.88), Color(red: 0.56, green: 0.75, blue: 1)],
+                                           startPoint: .top, endPoint: .bottom), in: .rect(cornerRadius: 16, style: .continuous))
             HStack(spacing: 10) {
-                Image(systemName: "airplane").font(.system(size: 26, weight: .light)).foregroundStyle(.white)
-                    .frame(width: 52, height: 40)
-                    .background(LinearGradient(colors: [Color(red: 0.25, green: 0.5, blue: 0.95), Color(red: 0.55, green: 0.75, blue: 1)],
-                                               startPoint: .top, endPoint: .bottom), in: .rect(cornerRadius: 10, style: .continuous))
                 VStack(alignment: .leading, spacing: 1) {
                     Text(f.aircraftModel ?? "Aircraft not assigned yet").font(.subheadline.weight(.semibold))
                     Text(f.aircraftReg.map { "Registration \($0)" } ?? "Registration not known yet")
