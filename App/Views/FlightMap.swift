@@ -9,6 +9,7 @@ struct FlightMap: View {
     var mode: Mode = .live
     /// How much of the screen the sheet covers, so routes are framed above it.
     var sheetFraction: Double = 0.45
+    var showControls = true
     var onSelect: (String) -> Void = { _ in }
 
     @State private var position: MapCameraPosition = .automatic
@@ -25,19 +26,23 @@ struct FlightMap: View {
             }
             .mapStyle(satellite
                       ? .hybrid(elevation: .realistic, pointsOfInterest: .excludingAll)
-                      : .standard(elevation: .realistic, pointsOfInterest: .excludingAll))
+                      : .standard(elevation: .realistic, emphasis: .muted, pointsOfInterest: .excludingAll))
             .mapControls {
                 MapCompass()
                 MapScaleView()
             }
         }
         .overlay(alignment: .topTrailing) {
+            if showControls {
+            GlassEffectContainer(spacing: 10) {
             VStack(spacing: 10) {
                 mapButton(satellite ? "map" : "globe.americas.fill") { satellite.toggle() }
                 mapButton("location.north.line.fill") { fit(animated: true) }
             }
+            }
             .padding(.trailing, 14)
             .padding(.top, 60)
+            }
         }
         .onAppear { fit(animated: false) }
         .onChange(of: fitKey) { _, _ in fit(animated: true) }
@@ -92,10 +97,10 @@ struct FlightMap: View {
         Button(action: action) {
             Image(systemName: symbol)
                 .font(.system(size: 17, weight: .medium))
-                .frame(width: 44, height: 44)
-                .background(.regularMaterial, in: Circle())
+                .frame(width: 30, height: 30)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.glass)
+        .buttonBorderShape(.circle)
     }
 
     /// Frame every route above the sheet. Longitudes are unwrapped so Pacific routes don't span the globe.
@@ -130,6 +135,65 @@ struct FlightMap: View {
             withAnimation(.easeInOut(duration: 0.8)) { position = .region(region) }
         } else {
             position = .region(region)
+        }
+    }
+}
+
+
+/// Map across the top of the screen with glass content scrolling over it.
+/// The map stays visible behind the cards; the expand button opens it full screen.
+struct MapScaffold<Content: View>: View {
+    let flights: [Flight]
+    var mode: FlightMap.Mode = .live
+    var mapHeight: CGFloat = 340
+    var onSelect: (String) -> Void = { _ in }
+    @ViewBuilder var content: () -> Content
+    @State private var fullMap = false
+
+    var body: some View {
+        ZStack(alignment: .top) {
+            FlightMap(flights: flights, mode: mode, sheetFraction: 0.6, showControls: false, onSelect: onSelect)
+                .ignoresSafeArea()
+
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    Color.clear.frame(height: mapHeight)
+                        .overlay(alignment: .bottomTrailing) {
+                            Button { fullMap = true } label: {
+                                Image(systemName: "arrow.up.left.and.arrow.down.right")
+                                    .font(.system(size: 15, weight: .semibold))
+                                    .frame(width: 28, height: 28)
+                            }
+                            .buttonStyle(.glass)
+                            .buttonBorderShape(.circle)
+                            .padding(.bottom, 8)
+                        }
+                    content()
+                }
+                .padding(.horizontal, 16)
+                .padding(.bottom, 40)
+            }
+            .scrollIndicators(.hidden)
+            .background(alignment: .bottom) {
+                // Soft fade so text below the map stays readable in light and dark mode.
+                LinearGradient(colors: [.clear, Color(.systemBackground).opacity(0.85)], startPoint: .top, endPoint: .bottom)
+                    .frame(height: 420)
+                    .ignoresSafeArea()
+                    .allowsHitTesting(false)
+            }
+        }
+        .fullScreenCover(isPresented: $fullMap) {
+            FlightMap(flights: flights, mode: mode, sheetFraction: 0.05, onSelect: { id in fullMap = false; onSelect(id) })
+                .ignoresSafeArea()
+                .overlay(alignment: .topLeading) {
+                    Button { fullMap = false } label: {
+                        Image(systemName: "xmark").font(.system(size: 15, weight: .semibold)).frame(width: 30, height: 30)
+                    }
+                    .buttonStyle(.glass)
+                    .buttonBorderShape(.circle)
+                    .padding(.leading, 16)
+                    .padding(.top, 60)
+                }
         }
     }
 }

@@ -1,7 +1,7 @@
 import SwiftUI
 
-struct AddFlightView: View {
-    @Environment(\.dismiss) private var dismiss
+/// The Search tab: type a flight number in the glass search field at the bottom.
+struct SearchFlightsView: View {
     let onAdd: (Flight) -> Void
 
     @State private var query = ""
@@ -17,17 +17,13 @@ struct AddFlightView: View {
     private var parsed: (airline: String, number: String)? { Airlines.parseFlightNumber(query) }
 
     var body: some View {
-        NavigationStack {
-            List {
-                Section {
-                    HStack {
-                        Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-                        TextField("Flight number, e.g. QF11", text: $query)
-                            .textInputAutocapitalization(.characters)
-                            .autocorrectionDisabled()
-                            .submitLabel(.search)
-                    }
-                    ScrollView(.horizontal, showsIndicators: false) {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 12) {
+                AirTitle(title: "Add a flight", subtitle: sourceNote)
+                    .padding(.top, 8)
+
+                ScrollView(.horizontal, showsIndicators: false) {
+                    GlassEffectContainer(spacing: 8) {
                         HStack(spacing: 8) {
                             ForEach(0..<7, id: \.self) { i in
                                 chip(i == 0 ? "Today" : i == 1 ? "Tomorrow" : Fmt.date(Calendar.current.date(byAdding: .day, value: i, to: .now)!, .current, "EEE d"),
@@ -37,69 +33,78 @@ struct AddFlightView: View {
                                 .labelsHidden()
                                 .onChange(of: customDate) { _, _ in dayOffset = 99 }
                         }
+                        .padding(.vertical, 4)
                     }
-                    .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 16))
-                } footer: {
-                    Text(sourceNote)
                 }
 
                 if query.isEmpty {
-                    Section("Try") {
+                    AirHeader("Popular from Australia")
+                    LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
                         ForEach(["QF1", "QF11", "VA815", "NZ104", "EK413", "SQ222"], id: \.self) { s in
-                            Button(s) { query = s }
+                            Button { query = s } label: {
+                                HStack(spacing: 10) {
+                                    AirlineBadge(code: String(s.prefix(2)), size: 30)
+                                    Text(s).font(.subheadline.weight(.semibold))
+                                    Spacer()
+                                }
+                                .glassButtonCard(radius: 20, padding: 12)
+                            }
+                            .buttonStyle(.plain)
                         }
                     }
                 } else if parsed == nil {
-                    Section { Text("Enter an airline code and number, like QF11.").foregroundStyle(.secondary) }
-                } else {
-                    Section(parsed.map { "\(Airlines.find($0.airline).name) \($0.airline) \($0.number)" } ?? "") {
-                        if loading { HStack { ProgressView(); Text("Searching…").foregroundStyle(.secondary) } }
-                        if let error { Text(error).foregroundStyle(.red) }
-                        if !loading && error == nil && results.isEmpty { Text("No flights found on this date.").foregroundStyle(.secondary) }
-                        ForEach(results) { f in
-                            Button { picked = f } label: {
-                                HStack(spacing: 12) {
-                                    AirlineBadge(code: f.airline, size: 36)
-                                    VStack(alignment: .leading, spacing: 2) {
-                                        Text("\(f.dep.iata) → \(f.arr.iata) · \(Fmt.relativeDay(f.depSched, f.dep.timeZone))").font(.headline)
-                                        Text("\(Fmt.time(f.depSched, f.dep.timeZone)) \(f.dep.city) → \(Fmt.time(f.arrSched, f.arr.timeZone)) \(f.arr.city)")
-                                            .font(.footnote).foregroundStyle(.secondary)
-                                    }
-                                    Spacer()
-                                    Image(systemName: "chevron.right").font(.footnote).foregroundStyle(.tertiary)
+                    Text("Enter an airline code and number, like QF11.").foregroundStyle(.secondary).glassCard()
+                } else if let p = parsed {
+                    AirHeader("\(Airlines.find(p.airline).name) \(p.airline) \(p.number)")
+                    if loading { HStack(spacing: 10) { ProgressView(); Text("Searching…").foregroundStyle(.secondary) }.glassCard() }
+                    if let error { Text(error).foregroundStyle(.red).glassCard() }
+                    if !loading && error == nil && results.isEmpty {
+                        Text("No flights found on this date.").foregroundStyle(.secondary).glassCard()
+                    }
+                    ForEach(results) { f in
+                        Button { picked = f } label: {
+                            HStack(spacing: 12) {
+                                AirlineBadge(code: f.airline, size: 38)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text("\(f.dep.iata)  →  \(f.arr.iata)").font(.system(size: 18, weight: .semibold, design: .rounded))
+                                    Text("\(Fmt.relativeDay(f.depSched, f.dep.timeZone)) · \(Fmt.time(f.depSched, f.dep.timeZone)) → \(Fmt.time(f.arrSched, f.arr.timeZone))")
+                                        .font(.footnote).foregroundStyle(.secondary)
                                 }
+                                Spacer()
+                                Image(systemName: "plus.circle.fill").font(.title2).foregroundStyle(.blue)
                             }
-                            .foregroundStyle(.primary)
+                            .glassButtonCard(radius: 26, padding: 16)
                         }
+                        .buttonStyle(.plain)
                     }
                 }
             }
-            .navigationTitle("Add Flight")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
-            .task(id: "\(query)|\(dateString)") { await search() }
-            .navigationDestination(item: $picked) { f in
-                ConfirmAddView(flight: f, onAdd: onAdd)
-            }
+            .padding(.horizontal, 16)
+            .padding(.bottom, 40)
+        }
+        .scrollDismissesKeyboard(.interactively)
+        .searchable(text: $query, prompt: "Flight number, e.g. QF11")
+        .textInputAutocapitalization(.characters)
+        .autocorrectionDisabled()
+        .task(id: "\(query)|\(dateString)") { await search() }
+        .navigationDestination(item: $picked) { f in
+            ConfirmAddView(flight: f, onAdd: onAdd)
         }
     }
 
     private var sourceNote: String {
         switch FlightService.preferred {
-        case .demo: "Demo data: any flight number gives a realistic flight. Add an API key in Settings for real flights."
-        case .aviationstack: "AviationStack free plan: today's flights only. \(Quota.remaining(.aviationstack)) calls left this month."
-        case .aerodatabox: "AeroDataBox: any date. \(Quota.remaining(.aerodatabox)) calls left this month."
+        case .demo: "Demo data · add an API key in Settings for real flights"
+        case .aviationstack: "AviationStack · today's flights · \(Quota.remaining(.aviationstack)) calls left"
+        case .aerodatabox: "AeroDataBox · any date · \(Quota.remaining(.aerodatabox)) calls left"
         }
     }
 
     private func chip(_ title: String, on: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Text(title).font(.subheadline.weight(.medium))
-                .padding(.horizontal, 12).padding(.vertical, 7)
-                .background(on ? AnyShapeStyle(Color.accentColor) : AnyShapeStyle(.quaternary), in: Capsule())
-                .foregroundStyle(on ? Color.white : Color.primary)
+            Text(title).font(.subheadline.weight(.medium)).padding(.horizontal, 4)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(on ? AnyPrimitiveButtonStyle(.glassProminent) : AnyPrimitiveButtonStyle(.glass))
     }
 
     private func search() async {
@@ -119,6 +124,13 @@ struct AddFlightView: View {
     }
 }
 
+/// Type-erased primitive button style, so a button can switch between glass styles.
+struct AnyPrimitiveButtonStyle: PrimitiveButtonStyle {
+    private let make: (Configuration) -> AnyView
+    init<S: PrimitiveButtonStyle>(_ style: S) { make = { AnyView(style.makeBody(configuration: $0)) } }
+    func makeBody(configuration: Configuration) -> some View { make(configuration) }
+}
+
 struct ConfirmAddView: View {
     let flight: Flight
     let onAdd: (Flight) -> Void
@@ -128,38 +140,37 @@ struct ConfirmAddView: View {
     @State private var liveActivity = true
 
     var body: some View {
-        Form {
-            Section {
-                FlightRow(flight: flight, now: .now, subtitle: "\(flight.dep.city) → \(flight.arr.city)")
-                    .listRowInsets(EdgeInsets())
-                    .listRowBackground(Color.clear)
-            }
-            Section("Your trip") {
-                TextField("Seat", text: $seat)
-                TextField("Booking reference", text: $booking).textInputAutocapitalization(.characters)
+        MapScaffold(flights: [flight], mapHeight: 260) {
+            AirTitle(title: "Add \(flight.code)",
+                     subtitle: "\(flight.airlineName) · \(Fmt.date(flight.depSched, flight.dep.timeZone, "EEEE d MMMM"))")
+            FlightRow(flight: flight, now: .now, subtitle: "\(flight.dep.city) → \(flight.arr.city)")
+            AirHeader("Your trip")
+            VStack(spacing: 12) {
+                HStack { Text("Seat"); TextField("Add", text: $seat).multilineTextAlignment(.trailing) }
+                Divider().opacity(0.5)
+                HStack { Text("Booking"); TextField("Add", text: $booking).multilineTextAlignment(.trailing).textInputAutocapitalization(.characters) }
+                Divider().opacity(0.5)
                 Toggle("Notifications", isOn: $notify)
+                Divider().opacity(0.5)
                 Toggle("Live Activity", isOn: $liveActivity)
             }
-            Section {
-                Button {
-                    var f = flight
-                    f.seat = seat.nilIfEmpty
-                    f.booking = booking.uppercased().nilIfEmpty
-                    f.notify = notify
-                    f.liveActivity = liveActivity
-                    onAdd(f)
-                } label: {
-                    Text("Add Flight").font(.headline).frame(maxWidth: .infinity)
-                }
-                .buttonStyle(.borderedProminent)
-                .controlSize(.large)
-                .listRowInsets(EdgeInsets())
-                .listRowBackground(Color.clear)
-            } footer: {
-                Text(flight.source == .demo ? "Demo flight: it boards, takes off and lands on schedule." : "Updates refresh automatically within your free-plan budget.")
+            .glassCard()
+            Button {
+                var f = flight
+                f.seat = seat.nilIfEmpty
+                f.booking = booking.uppercased().nilIfEmpty
+                f.notify = notify
+                f.liveActivity = liveActivity
+                onAdd(f)
+            } label: {
+                Text("Add Flight").font(.headline).frame(maxWidth: .infinity)
             }
+            .buttonStyle(.glassProminent)
+            .controlSize(.large)
+            .padding(.top, 6)
+            Text(flight.source == .demo ? "Demo flight: it boards, takes off and lands on schedule." : "Updates refresh automatically within your free-plan budget.")
+                .font(.footnote).foregroundStyle(.secondary).frame(maxWidth: .infinity)
         }
-        .navigationTitle("Add \(flight.code)")
         .navigationBarTitleDisplayMode(.inline)
     }
 }

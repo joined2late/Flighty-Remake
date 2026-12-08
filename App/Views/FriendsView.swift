@@ -2,7 +2,6 @@ import SwiftUI
 
 struct FriendsView: View {
     @EnvironmentObject private var store: FlightStore
-    @Environment(\.dismiss) private var dismiss
     @Binding var path: [Route]
     @State private var adding = false
 
@@ -12,24 +11,29 @@ struct FriendsView: View {
             let flying = store.friends.filter { $0.flight.map { [.boarding, .departed, .enroute].contains($0.phase(at: now)) } ?? false }
             let upcoming = store.friends.filter { fr in !flying.contains(fr) && (fr.flight.map { $0.arrTime > now } ?? false) }
             let idle = store.friends.filter { fr in !flying.contains(fr) && !upcoming.contains(fr) }
-            ScrollView {
-                VStack(alignment: .leading, spacing: 10) {
-                    HStack {
-                        Text("Friends").font(.system(size: 32, weight: .bold, design: .rounded))
-                        Spacer()
-                        CircleButton("plus", prominent: true) { adding = true }
-                        CircleButton("xmark") { dismiss() }
+
+            MapScaffold(flights: store.friends.compactMap(\.flight).filter { $0.isActive(at: now) },
+                        onSelect: { path = [.flight($0)] }) {
+                HStack(alignment: .bottom) {
+                    AirTitle(title: "Friends", subtitle: flying.isEmpty ? "\(store.friends.count) friends" : "\(flying.count) in the air now")
+                    Button { adding = true } label: {
+                        Image(systemName: "person.badge.plus").font(.system(size: 16, weight: .medium)).frame(width: 30, height: 30)
                     }
-                    .padding(.top, 18)
-                    if store.friends.isEmpty {
-                        ContentUnavailableView("No friends yet", systemImage: "person.2", description: Text("Add a friend and their flight to follow it."))
-                    }
-                    group("In the air", flying, now)
-                    group("Upcoming", upcoming, now)
-                    group("Not flying", idle, now)
+                    .buttonStyle(.glass)
+                    .buttonBorderShape(.circle)
                 }
-                .padding(.horizontal, 16)
-                .padding(.bottom, 40)
+                if store.friends.isEmpty {
+                    VStack(spacing: 8) {
+                        Image(systemName: "person.2").font(.largeTitle.weight(.light)).foregroundStyle(.secondary)
+                        Text("Follow your friends' flights").font(.headline)
+                        Text("Add a friend with their flight number, or open a Window Seat link they share.")
+                            .font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                    }
+                    .frame(maxWidth: .infinity).glassCard(padding: 28)
+                }
+                group("In the air", flying, now)
+                group("Upcoming", upcoming, now)
+                group("Not flying", idle, now)
             }
         }
         .toolbar(.hidden, for: .navigationBar)
@@ -39,35 +43,39 @@ struct FriendsView: View {
     @ViewBuilder
     private func group(_ title: String, _ list: [Friend], _ now: Date) -> some View {
         if !list.isEmpty {
-            SectionTitle(title)
+            AirHeader(title)
             ForEach(list) { fr in
                 Button { if let f = fr.flight { path.append(.flight(f.id)) } } label: {
-                    HStack(spacing: 12) {
+                    HStack(spacing: 14) {
                         Text(initials(fr.name))
                             .font(.system(size: 16, weight: .semibold, design: .rounded))
                             .foregroundStyle(Color(hex: fr.colorHex))
                             .frame(width: 44, height: 44)
-                            .background(Color(hex: fr.colorHex).opacity(0.22), in: Circle())
+                            .glassEffect(.regular.tint(Color(hex: fr.colorHex).opacity(0.25)), in: .circle)
                         VStack(alignment: .leading, spacing: 2) {
                             Text(fr.name).font(.headline)
                             if let f = fr.flight {
                                 let h = f.headline(at: now)
-                                (Text("\(f.code) to \(f.arr.city) · ") + Text(h.title.lowercased()).foregroundColor(h.tone.color))
-                                    .font(.footnote).foregroundStyle(.secondary).lineLimit(1)
+                                Text("\(f.code) to \(f.arr.city)").font(.footnote).foregroundStyle(.secondary)
+                                Text(h.title).font(.footnote.weight(.medium)).foregroundStyle(h.tone.color)
                             } else {
                                 Text("No upcoming flights").font(.footnote).foregroundStyle(.secondary)
                             }
                         }
                         Spacer()
                         if let f = fr.flight {
-                            Text(f.arr.iata).font(.system(size: 17, weight: .bold, design: .rounded))
+                            VStack(alignment: .trailing, spacing: 4) {
+                                Text(f.arr.iata).font(.system(size: 20, weight: .semibold, design: .rounded))
+                                if f.phase(at: now).isAirborne {
+                                    FlightProgressBar(progress: f.progress(at: now), tint: .green, showPlane: false)
+                                        .frame(width: 60, height: 4)
+                                }
+                            }
                         }
                     }
-                    .padding(12)
-                    .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+                    .glassButtonCard(radius: 28, padding: 14)
                 }
-                .buttonStyle(PressableStyle())
-                .foregroundStyle(.primary)
+                .buttonStyle(.plain)
                 .contextMenu {
                     Button(role: .destructive) { store.removeFriend(fr.id) } label: { Label("Remove", systemImage: "trash") }
                 }
@@ -102,12 +110,14 @@ struct AddFriendView: View {
             .navigationTitle("Add Friend")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel", systemImage: "xmark") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button(saving ? "Adding…" : "Add") { Task { await save() } }.disabled(name.isEmpty || saving)
+                    Button(saving ? "Adding…" : "Add", systemImage: "checkmark") { Task { await save() } }
+                        .disabled(name.isEmpty || saving)
                 }
             }
         }
+        .presentationDetents([.medium])
     }
 
     private func save() async {

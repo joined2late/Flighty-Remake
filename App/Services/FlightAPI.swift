@@ -159,6 +159,7 @@ enum AeroDataBox {
     struct Item: Decodable {
         let number: String?
         let status: String?
+        let airline: Al?
         let departure: Side
         let arrival: Side
         let aircraft: Ac?
@@ -175,6 +176,7 @@ enum AeroDataBox {
         let location: LL?; let timeZone: String?
     }
     struct LL: Decodable { let lat: Double?; let lon: Double? }
+    struct Al: Decodable { let iata: String?; let name: String? }
     struct T: Decodable { let utc: String?; let local: String? }
     struct Ac: Decodable { let reg: String?; let modeS: String?; let model: String? }
     struct Loc: Decodable {
@@ -205,6 +207,16 @@ enum AeroDataBox {
         }
         let items = try JSONDecoder().decode([Item].self, from: data)
         return items.compactMap { map($0, airline: airline, number: number) }
+    }
+
+    /// Decodes legs whose airline and number come from the response (e.g. a by-registration search).
+    static func decodeLegs(_ data: Data) -> [Flight] {
+        guard let items = try? JSONDecoder().decode([Item].self, from: data) else { return [] }
+        return items.compactMap { i in
+            let parsed = i.number.flatMap { Airlines.parseFlightNumber($0) }
+            let airline = parsed?.airline ?? i.airline?.iata ?? "??"
+            return map(i, airline: airline, number: parsed?.number ?? "")
+        }
     }
 
     private static func place(_ s: Side) -> Place {

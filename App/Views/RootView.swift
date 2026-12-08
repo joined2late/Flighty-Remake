@@ -2,70 +2,127 @@ import SwiftUI
 
 enum Route: Hashable {
     case flight(String)
-    case friends
-    case passport
 }
 
-/// Apple Maps across the whole screen with a draggable sheet on top, like Maps and flight trackers.
+enum AppTab: Hashable {
+    case flights, friends, passport, search
+}
+
+/// Liquid Glass tab bar with a Search tab, and a "now flying" accessory above it.
 struct RootView: View {
     @EnvironmentObject private var store: FlightStore
-    @State private var path: [Route] = []
-    @State private var detent: PresentationDetent = .fraction(0.45)
+    @State private var tab: AppTab = .flights
+    @State private var flightsPath: [Route] = []
+    @State private var friendsPath: [Route] = []
+    @State private var passportPath: [Route] = []
+    @State private var searchPath: [Route] = []
+    @State private var showSettings = false
     @State private var passportRange: PassportRange = .thisYear
-
-    private var mapFlights: [Flight] {
-        switch path.last {
-        case .flight(let id): return store.flight(id).map { [$0] } ?? []
-        case .friends: return store.friends.compactMap(\.flight).filter { $0.isActive() }
-        case .passport: return passportRange.filter(store.flights)
-        case nil: return store.flights.filter { $0.isActive() }
-        }
-    }
+    @State private var banner: String?
 
     var body: some View {
-        FlightMap(flights: mapFlights,
-                  mode: path.last == .passport ? .history : .live,
-                  sheetFraction: detent == .large ? 0.9 : (detent == .height(110) ? 0.15 : 0.45)) { id in
-            if store.flight(id) != nil { path = [.flight(id)]; detent = .fraction(0.45) }
-        }
-        .ignoresSafeArea()
-        .sheet(isPresented: .constant(true)) {
-            NavigationStack(path: $path) {
-                MyFlightsView(path: $path)
-                    .navigationDestination(for: Route.self) { route in
-                        switch route {
-                        case .flight(let id): FlightDetailView(flightId: id)
-                        case .friends: FriendsView(path: $path)
-                        case .passport: PassportView(range: $passportRange, path: $path)
-                        }
+        TabView(selection: $tab) {
+            Tab("My Flights", systemImage: "airplane", value: AppTab.flights) {
+                NavigationStack(path: $flightsPath) {
+                    MyFlightsView(path: $flightsPath, showSettings: $showSettings)
+                        .navigationDestination(for: Route.self, destination: destination)
+                }
+            }
+            Tab("Friends", systemImage: "person.2.fill", value: AppTab.friends) {
+                NavigationStack(path: $friendsPath) {
+                    FriendsView(path: $friendsPath)
+                        .navigationDestination(for: Route.self, destination: destination)
+                }
+            }
+            Tab("Passport", systemImage: "globe.asia.australia.fill", value: AppTab.passport) {
+                NavigationStack(path: $passportPath) {
+                    PassportView(range: $passportRange, path: $passportPath)
+                        .navigationDestination(for: Route.self, destination: destination)
+                }
+            }
+            Tab(value: AppTab.search, role: .search) {
+                NavigationStack(path: $searchPath) {
+                    SearchFlightsView { f in
+                        store.add(f)
+                        searchPath = []
+                        tab = .flights
+                        flightsPath = [.flight(f.id)]
+                        show("\(f.code) added")
                     }
+                    .navigationDestination(for: Route.self, destination: destination)
+                }
             }
-            .presentationDetents([.height(110), .fraction(0.45), .large], selection: $detent)
-            .presentationBackgroundInteraction(.enabled(upThrough: .fraction(0.45)))
-            .presentationCornerRadius(32)
-            .presentationDragIndicator(.visible)
-            .interactiveDismissDisabled()
-            .environmentObject(store)
-            .onAppear { openScreenFromLaunchArguments() }
-            .alert("Couldn't update", isPresented: Binding(get: { store.lastError != nil }, set: { if !$0 { store.lastError = nil } })) {
-                Button("OK", role: .cancel) {}
-            } message: {
-                Text(store.lastError ?? "")
+        }
+        .tabBarMinimizeBehavior(.onScrollDown)
+        .tabViewBottomAccessory {
+            NowFlyingAccessory { id in
+                tab = .flights
+                flightsPath = [.flight(id)]
             }
+        }
+        .sheet(isPresented: $showSettings) {
+            SettingsView().environmentObject(store)
+        }
+        .overlay(alignment: .top) {
+            if let banner {
+                Text(banner)
+                    .font(.subheadline.weight(.semibold))
+                    .padding(.horizontal, 18).padding(.vertical, 10)
+                    .glassEffect(.regular, in: .capsule)
+                    .padding(.top, 8)
+                    .transition(.move(edge: .top).combined(with: .opacity))
+            }
+        }
+        .alert("Couldn't update", isPresented: Binding(get: { store.lastError != nil }, set: { if !$0 { store.lastError = nil } })) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text(store.lastError ?? "")
+        }
+        .onOpenURL { url in Task { await openLink(url) } }
+        .onAppear(perform: openScreenFromLaunchArguments)
+    }
+
+    @ViewBuilder
+    private func destination(_ route: Route) -> some View {
+        switch route {
+        case .flight(let id): FlightDetailView(flightId: id)
         }
     }
 
-    /// Screenshot mode: `-screen detail|friends|passport` (launch arguments land in UserDefaults).
+    private func show(_ text: String) {
+        withAnimation(.spring) { banner = text }
+        Task {
+            try? await Task.sleep(for: .seconds(2.2))
+            withAnimation(.spring) { banner = nil }
+        }
+    }
+
+    /// windowseat://add?flight=QF11&date=2026-12-10 links shared by friends.
+    private func openLink(_ url: URL) async {
+        guard let link = FlightLink.parse(url) else { return }
+        do {
+            let legs = try await FlightService.search(airline: link.airline, number: link.number, date: link.date)
+            guard let f = legs.first(where: { $0.dep.iata == link.from }) ?? legs.first else { show("Flight not found"); return }
+            store.add(f)
+            tab = .flights
+            flightsPath = [.flight(f.id)]
+            show("\(f.code) added")
+        } catch {
+            show(error.localizedDescription)
+        }
+    }
+
+    /// Screenshot mode: `-screen flights|detail|search|friends|passport|settings`.
     private func openScreenFromLaunchArguments() {
-        let d = UserDefaults.standard
-        if d.string(forKey: "detent") == "large" { detent = .large }
-        switch d.string(forKey: "screen") {
+        switch UserDefaults.standard.string(forKey: "screen") {
         case "detail":
             if let f = store.flights.first(where: { $0.phase().isAirborne }) ?? store.flights.first {
-                path = [.flight(f.id)]
+                flightsPath = [.flight(f.id)]
             }
-        case "friends": path = [.friends]
-        case "passport": path = [.passport]
+        case "search": tab = .search
+        case "friends": tab = .friends
+        case "passport": tab = .passport
+        case "settings": showSettings = true
         default: break
         }
     }
@@ -74,4 +131,39 @@ struct RootView: View {
 enum ScreenshotMode {
     /// True when launched by the screenshot job, so no permission prompts cover the UI.
     static var isOn: Bool { UserDefaults.standard.string(forKey: "screen") != nil }
+}
+
+/// Mini "now playing"-style bar above the tab bar for the flight that matters right now.
+struct NowFlyingAccessory: View {
+    @EnvironmentObject private var store: FlightStore
+    let open: (String) -> Void
+
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 30)) { ctx in
+            if let f = SharedStore.featuredFlight(store.flights, now: ctx.date) {
+                let h = f.headline(at: ctx.date)
+                Button { open(f.id) } label: {
+                    HStack(spacing: 10) {
+                        AirlineBadge(code: f.airline, size: 26)
+                        VStack(alignment: .leading, spacing: 0) {
+                            Text("\(f.code) · \(f.dep.iata) → \(f.arr.iata)").font(.footnote.weight(.semibold))
+                            Text(h.title).font(.caption).foregroundStyle(h.tone == .neutral ? Color.secondary : h.tone.color)
+                        }
+                        Spacer()
+                        if f.phase(at: ctx.date).isAirborne {
+                            Gauge(value: f.progress(at: ctx.date)) { EmptyView() }
+                                .gaugeStyle(.accessoryCircularCapacity)
+                                .tint(h.tone == .neutral ? .blue : h.tone.color)
+                                .scaleEffect(0.5)
+                                .frame(width: 30, height: 30)
+                        }
+                    }
+                    .padding(.horizontal, 14)
+                }
+                .buttonStyle(.plain)
+            } else {
+                Label("No flights coming up", systemImage: "airplane").font(.footnote).foregroundStyle(.secondary)
+            }
+        }
+    }
 }

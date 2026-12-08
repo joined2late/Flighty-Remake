@@ -14,8 +14,14 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Show Xcode version
-        run: xcodebuild -version
+      - name: Select Xcode 26
+        run: |
+          XC=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | grep -v -i beta | sort -V | tail -1)
+          if [ -z "$XC" ]; then XC=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1); fi
+          if [ -z "$XC" ]; then echo "::error::Xcode 26 is not installed on this runner"; ls /Applications | grep Xcode; exit 1; fi
+          sudo xcode-select -s "$XC"
+          xcodebuild -version
+          xcrun simctl list runtimes | grep -i ios || true
 
       - name: Generate Xcode project
         run: |
@@ -74,6 +80,15 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Select Xcode 26
+        run: |
+          XC=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | grep -v -i beta | sort -V | tail -1)
+          if [ -z "$XC" ]; then XC=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1); fi
+          if [ -z "$XC" ]; then echo "::error::Xcode 26 is not installed on this runner"; ls /Applications | grep Xcode; exit 1; fi
+          sudo xcode-select -s "$XC"
+          xcodebuild -version
+          xcrun simctl list runtimes | grep -i ios || true
+
       - name: Generate Xcode project
         run: |
           brew install xcodegen
@@ -99,8 +114,9 @@ jobs:
 
       - name: Boot simulator
         run: |
-          DEVICE=$(xcrun simctl list devices available | grep -E "iPhone 16 Pro \(" | head -1 | grep -oE "[0-9A-F-]{36}")
-          if [ -z "$DEVICE" ]; then DEVICE=$(xcrun simctl create "iPhone 16 Pro" "iPhone 16 Pro"); fi
+          RUNTIME=$(xcrun simctl list runtimes -j | jq -r '[.runtimes[] | select(.isAvailable and (.identifier | contains("iOS-26")))] | last | .identifier')
+          echo "Runtime: $RUNTIME"
+          DEVICE=$(xcrun simctl create "Window Seat iPhone" "com.apple.CoreSimulator.SimDeviceType.iPhone-16-Pro" "$RUNTIME")
           echo "DEVICE=$DEVICE" >> "$GITHUB_ENV"
           xcrun simctl boot "$DEVICE"
           xcrun simctl bootstatus "$DEVICE" -b
@@ -112,19 +128,12 @@ jobs:
           mkdir -p shots
           for look in light dark; do
             xcrun simctl ui "$DEVICE" appearance "$look"
-            for screen in flights detail add friends passport settings; do
-              detent=medium
-              if [ "$screen" = "detail" ] || [ "$screen" = "passport" ]; then detent=large; fi
+            for screen in flights detail search friends passport settings; do
               xcrun simctl terminate "$DEVICE" com.windowseat.app || true
-              xcrun simctl launch "$DEVICE" com.windowseat.app -screen "$screen" -detent "$detent" -appearance "$look"
+              xcrun simctl launch "$DEVICE" com.windowseat.app -screen "$screen" -appearance "$look"
               sleep 12
               xcrun simctl io "$DEVICE" screenshot "shots/${look}-${screen}.png"
             done
-            # The map with the sheet pulled down.
-            xcrun simctl terminate "$DEVICE" com.windowseat.app || true
-            xcrun simctl launch "$DEVICE" com.windowseat.app -screen detail -appearance "$look"
-            sleep 12
-            xcrun simctl io "$DEVICE" screenshot "shots/${look}-detail-map.png"
           done
           ls -la shots
 

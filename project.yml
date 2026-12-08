@@ -3,7 +3,7 @@ name: WindowSeat
 options:
   bundleIdPrefix: com.windowseat
   deploymentTarget:
-    iOS: "17.0"
+    iOS: "26.0"
   createIntermediateGroups: true
 settings:
   base:
@@ -35,6 +35,10 @@ targets:
         UIApplicationSceneManifest:
           UIApplicationSupportsMultipleScenes: false
         UILaunchScreen: {}
+        NSCalendarsWriteOnlyAccessUsageDescription: Window Seat adds your flights to your calendar when you ask it to.
+        CFBundleURLTypes:
+          - CFBundleURLName: com.windowseat.app
+            CFBundleURLSchemes: [windowseat]
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
         NSSupportsLiveActivities: true
         NSSupportsLiveActivitiesFrequentUpdates: true
