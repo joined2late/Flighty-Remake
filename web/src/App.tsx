@@ -44,6 +44,15 @@ export default function App() {
   const theme: "light" | "dark" = (state.settings.theme ?? "system") === "system" ? (systemDark ? "dark" : "light") : (state.settings.theme as "light" | "dark");
 
   const [device, setDevice] = useState<Device>("app");
+  // Scale the 402×874 phone down to fit the window without squashing it.
+  const calcFit = () => Math.min(1, (window.innerHeight - 120) / 874, (window.innerWidth - 40) / 402);
+  const [fit, setFit] = useState(calcFit);
+  useEffect(() => {
+    const onResize = () => setFit(window.innerWidth <= 520 ? 1 : calcFit());
+    onResize();
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
+  }, []);
   const [stage, setStage] = useState<Stage>("mine");
   const [tab, setTab] = useState<Tab>("flights");
   const [openId, setOpenId] = useState<string | null>(null);
@@ -126,7 +135,8 @@ export default function App() {
         )}
       </div>
 
-      <div className="phone">
+      <div className="phone-fit" style={{ width: 402 * fit, height: 874 * fit }}>
+      <div className="phone" style={{ transform: fit === 1 ? undefined : `scale(${fit})` }}>
         <div className="statusbar" style={{ color: device === "app" && !open && tab === "search" && theme === "light" ? "#000" : device === "app" ? (theme === "dark" ? "#fff" : "#000") : "#fff" }}>
           <span className="num">{new Intl.DateTimeFormat("en-AU", { hour: "numeric", minute: "2-digit" }).format(tick).replace(/\s?[ap]m/i, "")}</span>
           <span className="icons"><StatusGlyphs /></span>
@@ -140,7 +150,7 @@ export default function App() {
           <>
             {appScreen()}
 
-            {!open && tab !== "search" && (() => {
+            {!open && tab !== "search" && mine && (() => {
               const f = mine;
               const h = f ? headline(f, now) : null;
               return (
@@ -194,7 +204,8 @@ export default function App() {
         )}
         {toastMsg && <div className="toast glass">{toastMsg}</div>}
       </div>
-      <div className="hint">Demo data in your browser. Switch to Home Screen or Lock Screen to see the widgets, Live Activity and Dynamic Island (tap the island to expand it).</div>
+      </div>
+      <div className="hint">Your flights are saved in this browser. Add flights with Search, or load sample flights in Settings. Switch to Home Screen or Lock Screen to see the widgets, Live Activity and Dynamic Island (tap the island to expand it).</div>
     </div>
   );
 }

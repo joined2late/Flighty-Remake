@@ -35,6 +35,11 @@ export function Prefs({ settings, onClose, onPreview, toast }: { settings: Setti
           <button className="row" style={{ color: "var(--blue)" }} onClick={onPreview}><span style={{ display: "flex", alignItems: "center", gap: 10 }}><Icon name="preview" size={18} /> Preview widgets & Live Activity</span></button>
           <div className="row sec" style={{ fontSize: 14 }}>Use the Home Screen and Lock Screen buttons above the phone to see them in place.</div>
         </div>
+        <SectionTitle>Flights</SectionTitle>
+        <div className="group rows">
+          <button className="row" style={{ color: "var(--blue)", fontWeight: 600, justifyContent: "center" }} onClick={() => { actions.resetDemo(); toast("Sample flights loaded"); onClose(); }}>Load sample flights</button>
+          <button className="row" style={{ color: "var(--red)", fontWeight: 600, justifyContent: "center" }} onClick={() => { if (confirm("Remove all your flights and friends from this browser?")) { actions.clearAll(); toast("All flights and friends removed"); onClose(); } }}>Remove all flights and friends</button>
+        </div>
         <SectionTitle>Developer</SectionTitle>
         <div className="group rows">
           <div className="row"><span className="grow">Developer mode</span><Switch on={!!settings.developer} onChange={(v) => actions.setSettings({ developer: v })} /></div>
@@ -42,7 +47,6 @@ export function Prefs({ settings, onClose, onPreview, toast }: { settings: Setti
             <>
               <div className="row"><span className="grow">Flight data</span><span className="val">Demo (browser)</span></div>
               <div className="row sec" style={{ fontSize: 14 }}>The iPhone app uses your AviationStack / AeroDataBox keys. This browser demo always uses demo data, so it never spends API calls.</div>
-              <button className="row" style={{ color: "var(--red)", fontWeight: 600, justifyContent: "center" }} onClick={() => { actions.resetDemo(); toast("Demo data reset"); onClose(); }}>Reset demo data</button>
             </>
           )}
         </div>

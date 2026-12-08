@@ -36,7 +36,7 @@ export function Home({ flights, now, theme, onOpen, onAdd, onSettings, onExpand 
       </div>
 
       {section === "upcoming" && (
-        <div className="list">
+        <div className="list flush">
           {upcoming.length === 0 && (
             <div className="tile" style={{ textAlign: "center", padding: 26 }}>
               <div style={{ display: "grid", placeItems: "center", color: "var(--blue)" }}><Icon name="takeoff" size={36} /></div>
@@ -49,7 +49,7 @@ export function Home({ flights, now, theme, onOpen, onAdd, onSettings, onExpand 
             trip.flights.length === 1 ? (
               <FlightCard key={trip.id} f={trip.flights[0]} now={now} onClick={() => onOpen(trip.flights[0].id)} />
             ) : (
-              <div key={trip.id} className="list">
+              <div key={trip.id} className="list flush">
                 <div style={{ display: "flex", justifyContent: "space-between", padding: "0 6px", fontSize: 15 }}>
                   <b>{trip.flights[0].dep.city} to {trip.flights[trip.flights.length - 1].arr.city}</b>
                   <span className="sec">{trip.flights.length} flights · {fmtDuration(arrTime(trip.flights[trip.flights.length - 1]) - depTime(trip.flights[0]))}</span>
@@ -82,7 +82,7 @@ export function Home({ flights, now, theme, onOpen, onAdd, onSettings, onExpand 
           {[...months.entries()].map(([month, list]) => (
             <div key={month}>
               <SectionTitle trailing={String(list.length)}>{month}</SectionTitle>
-              <div className="list">{list.map((f) => <FlightCard key={f.id} f={f} now={now} onClick={() => onOpen(f.id)} />)}</div>
+              <div className="list flush">{list.map((f) => <FlightCard key={f.id} f={f} now={now} onClick={() => onOpen(f.id)} />)}</div>
             </div>
           ))}
         </>

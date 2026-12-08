@@ -4,8 +4,8 @@ import { seed } from "./demo";
 import { refreshLive } from "./api";
 import { arrTime, depTime } from "./flight";
 
-const KEY = "window-seat:v2";
-const VERSION = 2;
+const KEY = "window-seat:v3";
+const VERSION = 3;
 
 function initial(): AppState {
   try {
@@ -14,8 +14,8 @@ function initial(): AppState {
   } catch {
     /* fall through to a fresh seed */
   }
-  const s = seed(Date.now());
-  return { ...s, settings: { mode: "demo", units: "km", theme: "system" }, version: VERSION };
+  // Start empty so people add their own flights; sample data is one tap away in Settings.
+  return { flights: [], friends: [], settings: { mode: "demo", units: "km", theme: "system" }, version: VERSION };
 }
 
 let state: AppState = initial();
@@ -59,6 +59,9 @@ export const actions = {
   resetDemo() {
     const s = seed(Date.now());
     set({ ...state, ...s });
+  },
+  clearAll() {
+    set({ ...state, flights: [], friends: [] });
   },
 };
 

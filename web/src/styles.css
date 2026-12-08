@@ -65,7 +65,7 @@ a { color: inherit; text-decoration: none; }
 .seg button { padding: 7px 14px; border-radius: 999px; font-size: 13px; font-weight: 600; color: rgba(255, 255, 255, 0.7); }
 .seg button.on { background: rgba(255, 255, 255, 0.92); color: #000; }
 .phone {
-  position: relative; width: 402px; height: min(874px, calc(100vh - 110px));
+  position: relative; width: 402px; height: 874px; transform-origin: top left;
   border-radius: 54px; overflow: hidden; background: var(--bg);
   box-shadow: 0 0 0 11px #1c1c1f, 0 0 0 13px #3a3a3f, 0 40px 90px rgba(0, 0, 0, 0.6);
   transform: translateZ(0); isolation: isolate;
@@ -74,7 +74,8 @@ a { color: inherit; text-decoration: none; }
 @media (max-width: 520px) {
   .shell { padding: 0; gap: 0; justify-content: flex-start; }
   .controls { position: fixed; z-index: 100; top: 6px; left: 0; right: 0; transform: scale(0.85); }
-  .phone { width: 100vw; height: 100vh; border-radius: 0; box-shadow: none; }
+  .phone-fit { width: 100vw !important; height: 100vh !important; }
+  .phone { width: 100vw; height: 100vh; border-radius: 0; box-shadow: none; transform: none !important; }
   .hint { display: none; }
 }
 
@@ -132,7 +133,8 @@ a { color: inherit; text-decoration: none; }
 
 /* ---------- Tiles / cards ---------- */
 .tile { background: var(--tile); border-radius: 24px; padding: 16px; }
-.list { display: flex; flex-direction: column; gap: 0; }
+.list { display: flex; flex-direction: column; gap: 10px; }
+.list.flush { gap: 0; }
 .press { transition: transform 0.12s, filter 0.12s; display: block; width: 100%; text-align: left; }
 .press:hover { filter: brightness(0.98); }
 .segctl { display: flex; background: var(--tile); border-radius: 10px; padding: 2px; margin: 2px 0 6px; }

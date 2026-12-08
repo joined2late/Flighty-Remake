@@ -184,18 +184,11 @@ export function MapView({ flights, now, selectedId, bottomInset, style = "active
       allPts.forEach((p) => b.extend(p));
       const top = 70;
       const bottom = Math.min(bottomInset + 30, m.getContainer().clientHeight - top - 80);
-      const wide = b.getEast() - b.getWest() > 150 || b.getNorth() - b.getSouth() > 80;
-      const world = () => m.easeTo({ center: b.getCenter(), zoom: 1.3, padding: { top, bottom, left: 0, right: 0 }, duration: 900 });
-      if (wide) {
-        // Routes all over the world: show the whole flat map centred on them.
-        world();
-      } else {
-        try {
-          m.fitBounds(b, { padding: { top, bottom, left: 40, right: 40 }, maxZoom: 6.5, duration: 900 });
-          if (m.getZoom() < 1.3) world();
-        } catch {
-          world();
-        }
+      // Always fit the routes themselves, so long-haul flights (e.g. Sydney to London) are fully in view.
+      try {
+        m.fitBounds(b, { padding: { top, bottom, left: 36, right: 36 }, maxZoom: 6.5, duration: 900 });
+      } catch {
+        m.easeTo({ center: b.getCenter(), zoom: 0.8, padding: { top, bottom, left: 0, right: 0 }, duration: 900 });
       }
     }
   }
