@@ -187,11 +187,15 @@ struct DeveloperView: View {
             Section("Diagnostics") {
                 LabeledContent("Widget data sharing", value: SharedStore.isSharedContainerAvailable ? "Working" : "Unavailable")
                 LabeledContent("Tracked flights", value: "\(store.flights.count)")
-                Button("Refresh all flights now") { Task { await store.refresh() } }
+                Button("Refresh all flights now") { Task { await store.refresh(manual: true) } }
             }
 
             Section {
+                Button("Remove demo flights", role: .destructive) { store.removeDemo() }
+                    .disabled(!store.flights.contains { $0.source == .demo } && !store.friends.contains { $0.flight?.source == .demo })
                 Button("Reset demo data", role: .destructive) { confirmReset = true }
+            } footer: {
+                Text("Remove the sample flights and friends once you're tracking real flights.")
             }
         }
         .navigationTitle("Developer")

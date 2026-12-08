@@ -2,11 +2,21 @@ import Foundation
 
 /// Chooses a data source, applies the free-plan budgets and merges live positions.
 enum FlightService {
-    /// User preference stored in Settings.
+    /// The source used for new searches. Unless the user picked one on the Developer page, real data is
+    /// used automatically as soon as a key exists: AeroDataBox (any date) first, then AviationStack.
     static var preferred: DataSource {
-        get { DataSource(rawValue: UserDefaults.standard.string(forKey: "source") ?? "") ?? .demo }
+        get {
+            if let chosen = DataSource(rawValue: UserDefaults.standard.string(forKey: "source") ?? ""), hasKey(chosen) {
+                return chosen
+            }
+            if hasKey(.aerodatabox) { return .aerodatabox }
+            if hasKey(.aviationstack) { return .aviationstack }
+            return .demo
+        }
         set { UserDefaults.standard.set(newValue.rawValue, forKey: "source") }
     }
+
+    static var isLive: Bool { preferred != .demo }
 
     static func hasKey(_ s: DataSource) -> Bool {
         switch s {
@@ -24,14 +34,25 @@ enum FlightService {
             return Demo.search(airline: airline, number: number, date: date)
         case .aerodatabox:
             guard Quota.canSpend(.aerodatabox, manual: manual) else { throw FlightAPIError.quota(.aerodatabox) }
-            return try await AeroDataBox.search(airline: airline, number: number, date: date)
+            let legs = try await AeroDataBox.search(airline: airline, number: number, date: date)
+            return await completeAirports(legs)
         case .aviationstack:
             guard Quota.canSpend(.aviationstack, manual: manual) else { throw FlightAPIError.quota(.aviationstack) }
             // The free plan only returns current flights, so filter to the requested date where possible.
             let all = try await AviationStack.search(airline: airline, number: number)
             let onDate = all.filter { Fmt.localDay($0.depSched, $0.dep.timeZone) == date }
-            return onDate.isEmpty ? all : onDate
+            if onDate.isEmpty && !all.isEmpty {
+                throw FlightAPIError.provider("AviationStack's free plan only covers today's flights. Pick Today, or add an AeroDataBox key for other dates.")
+            }
+            return await completeAirports(onDate)
         }
+    }
+
+    /// Adds map positions and time zones for airports the built-in list doesn't cover.
+    static func completeAirports(_ flights: [Flight]) async -> [Flight] {
+        var out: [Flight] = []
+        for f in flights { out.append(await AirportDirectory.complete(f)) }
+        return out
     }
 
     /// How long to wait between automatic refreshes for a flight, per source.
@@ -76,6 +97,13 @@ enum FlightService {
                 next.seat = f.seat; next.booking = f.booking; next.notes = f.notes
                 next.notify = f.notify; next.liveActivity = f.liveActivity
                 if next.icao24 == nil { next.icao24 = f.icao24 }
+                // Keep airport details already resolved (the APIs don't always include coordinates).
+                if next.dep.lat == 0 && next.dep.lon == 0 { next.dep = f.dep }
+                if next.arr.lat == 0 && next.arr.lon == 0 { next.arr = f.arr }
+                if next.distanceKm == nil { next.distanceKm = f.distanceKm }
+            } else {
+                // No matching leg: still count the attempt so it isn't retried until the next interval.
+                next.updatedAt = .now
             }
         }
         // Free live position while airborne.

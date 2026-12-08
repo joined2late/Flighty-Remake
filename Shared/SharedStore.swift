@@ -18,6 +18,13 @@ enum SharedStore {
     private static let encoder = JSONEncoder()
     private static let decoder = JSONDecoder()
 
+    static var hasSavedFlights: Bool { defaults.data(forKey: flightsKey) != nil }
+
+    /// Keeps unreadable saved data aside instead of losing it.
+    static func backUpUnreadableData() {
+        if let data = defaults.data(forKey: flightsKey) { defaults.set(data, forKey: flightsKey + ".backup") }
+    }
+
     static func loadFlights() -> [Flight]? {
         guard let data = defaults.data(forKey: flightsKey) else { return nil }
         return try? decoder.decode([Flight].self, from: data)

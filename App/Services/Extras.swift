@@ -62,13 +62,23 @@ enum WeatherService {
 // MARK: - Inbound plane ("where's my plane?")
 
 enum InboundService {
-    /// The flight the same aircraft operates before yours. Uses one AeroDataBox call when a key is set.
+    private static var cache: [String: Flight?] = [:]
+
+    /// The flight the same aircraft operates before yours. Uses one AeroDataBox call when a key is set
+    /// (cached per flight, so reopening the page doesn't spend another call).
     static func find(for f: Flight) async -> Flight? {
+        if let cached = cache[f.id] { return cached }
+        let result = await lookup(f)
+        cache[f.id] = result
+        return result
+    }
+
+    private static func lookup(_ f: Flight) async -> Flight? {
         if f.source == .demo { return demo(for: f) }
         guard let reg = f.aircraftReg?.replacingOccurrences(of: " ", with: ""), !reg.isEmpty,
               let key = Keychain.get(APIKey.aerodatabox), Quota.canSpend(.aerodatabox, manual: true) else { return nil }
         let date = Fmt.localDay(f.depSched, f.dep.timeZone)
-        var req = URLRequest(url: URL(string: "https://\(AeroDataBox.host)/flights/reg/\(reg)/\(date)?withLocation=true")!)
+        var req = URLRequest(url: URL(string: "https://\(AeroDataBox.host)/flights/reg/\(reg)/\(date)?withLocation=true&dateLocalRole=Departure")!)
         req.setValue(key, forHTTPHeaderField: "X-RapidAPI-Key")
         req.setValue(AeroDataBox.host, forHTTPHeaderField: "X-RapidAPI-Host")
         guard let (data, resp) = try? await URLSession.shared.data(for: req) else { return nil }

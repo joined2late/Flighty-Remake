@@ -99,6 +99,10 @@ enum Demo {
         va.depEst = va.depSched.addingTimeInterval(25 * M); va.arrEst = va.arrSched.addingTimeInterval(25 * M); va.seat = "12F"
         var nz = build("NZ", "124", ap("MEL"), ap("AKL"), dep: now.addingTimeInterval(8 * 24 * H + 3 * H))
         nz.depEst = nz.depSched; nz.arrEst = nz.arrSched; nz.seat = "3A"
+        // Sample flights stay quiet on a real phone: no alerts or Live Activities.
+        qf11.notify = false; qf11.liveActivity = false
+        va.notify = false; va.liveActivity = false
+        nz.notify = false; nz.liveActivity = false
 
         let past: [(String, String, String, String, Double)] = [
             ("VA", "815", "SYD", "MEL", 20), ("VA", "816", "MEL", "SYD", 22), ("QF", "11", "SYD", "LAX", 41),

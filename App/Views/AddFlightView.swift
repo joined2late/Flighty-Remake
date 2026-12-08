@@ -11,6 +11,10 @@ struct SearchFlightsView: View {
     @State private var error: String?
     @State private var loading = false
     @State private var picked: Flight?
+    /// With real data, look up only when the user presses Search (each lookup is one API call).
+    @State private var submitted = ""
+    /// Last lookup, so coming back to this screen doesn't spend another API call.
+    @State private var lastKey = ""
 
     private var date: Date { dayOffset == 99 ? customDate : Calendar.current.date(byAdding: .day, value: dayOffset, to: .now)! }
     private var dateString: String { Fmt.localDay(date, .current) }
@@ -58,7 +62,10 @@ struct SearchFlightsView: View {
                     AirHeader("\(Airlines.find(p.airline).name) \(p.airline) \(p.number)")
                     if loading { HStack(spacing: 10) { ProgressView(); Text("Searching…").foregroundStyle(.secondary) }.glassCard() }
                     if let error { Text(error).foregroundStyle(.red).glassCard() }
-                    if !loading && error == nil && results.isEmpty {
+                    if FlightService.isLive && submitted != query {
+                        Label("Press Search to look up \(p.airline)\(p.number). Each lookup uses one API call.", systemImage: "magnifyingglass")
+                            .font(.subheadline).foregroundStyle(.secondary).glassCard()
+                    } else if !loading && error == nil && results.isEmpty {
                         Text("Hmm, no flights found on this date. Try another day?").foregroundStyle(.secondary).glassCard()
                     }
                     ForEach(results) { f in
@@ -87,7 +94,8 @@ struct SearchFlightsView: View {
         .searchable(text: $query, prompt: "Flight number, e.g. QF11")
         .textInputAutocapitalization(.characters)
         .autocorrectionDisabled()
-        .task(id: "\(query)|\(dateString)") { await search() }
+        .onSubmit(of: .search) { submitted = query }
+        .task(id: "\(FlightService.isLive ? submitted : query)|\(dateString)") { await search() }
         .navigationDestination(item: $picked) { f in
             ConfirmAddView(flight: f, onAdd: onAdd)
         }
@@ -110,15 +118,17 @@ struct SearchFlightsView: View {
 
     private func search() async {
         error = nil
-        guard let p = parsed else { results = []; return }
-        // Wait for typing to pause; API calls are precious on the free plans.
-        try? await Task.sleep(for: .milliseconds(FlightService.preferred == .demo ? 150 : 900))
+        let text = FlightService.isLive ? submitted : query
+        guard !text.isEmpty, let p = Airlines.parseFlightNumber(text) else { results = []; return }
+        let key = "\(FlightService.preferred.rawValue)|\(p.airline)\(p.number)|\(dateString)"
+        if key == lastKey && (!results.isEmpty || error != nil) { return }
+        try? await Task.sleep(for: .milliseconds(150))
         if Task.isCancelled { return }
         loading = true
         defer { loading = false }
         do {
             let r = try await FlightService.search(airline: p.airline, number: p.number, date: dateString)
-            if !Task.isCancelled { results = r }
+            if !Task.isCancelled { results = r; lastKey = key }
         } catch {
             if !Task.isCancelled { results = []; self.error = error.localizedDescription }
         }
@@ -144,7 +154,7 @@ struct ConfirmAddView: View {
         MapScaffold(flights: [flight], mapHeight: 260) {
             AirTitle(title: "Add \(flight.code)",
                      subtitle: "\(flight.airlineName) · \(Fmt.date(flight.depSched, flight.dep.timeZone, "EEEE d MMMM"))")
-            FlightRow(flight: flight, now: .now, subtitle: "\(flight.dep.city) → \(flight.arr.city)")
+            FlightCard(flight: flight, now: .now)
             AirHeader("Your trip")
             VStack(spacing: 12) {
                 HStack { Text("Seat"); TextField("Add", text: $seat).multilineTextAlignment(.trailing) }

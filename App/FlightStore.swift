@@ -9,6 +9,8 @@ final class FlightStore: ObservableObject {
     @Published private(set) var friends: [Friend] = []
     @Published var lastError: String?
     @Published var isRefreshing = false
+    /// Short result of a manual refresh, shown as a banner ("2 flights updated").
+    @Published var statusMessage: String?
 
     static let refreshTaskId = "com.windowseat.refresh"
 
@@ -26,18 +28,26 @@ final class FlightStore: ObservableObject {
         default:
             break
         }
-        if let f = SharedStore.loadFlights(), let fr = SharedStore.loadFriends() {
-            flights = f; friends = fr
-        } else {
+        // Seed sample data only on a true first launch. If saved data can't be read, keep a backup
+        // and start empty rather than replacing the user's flights with demo data.
+        if !SharedStore.hasSavedFlights {
             let seed = Demo.seed()
             flights = seed.flights; friends = seed.friends
             persist()
+        } else {
+            if let f = SharedStore.loadFlights() { flights = f } else { SharedStore.backUpUnreadableData() }
+            friends = SharedStore.loadFriends() ?? []
         }
     }
 
     // MARK: Editing
 
     func add(_ f: Flight) {
+        var f = f
+        // Adding a flight you already track keeps your seat, booking and notes.
+        if let old = flights.first(where: { $0.id == f.id }) {
+            f.seat = f.seat ?? old.seat; f.booking = f.booking ?? old.booking; f.notes = f.notes ?? old.notes
+        }
         flights.removeAll { $0.id == f.id }
         flights.insert(f, at: 0)
         persist()
@@ -58,6 +68,13 @@ final class FlightStore: ObservableObject {
     func addFriend(_ f: Friend) { friends.append(f); persist() }
     func removeFriend(_ id: String) { friends.removeAll { $0.id == id }; persist() }
 
+    /// Removes the sample flights and friends so only real flights remain.
+    func removeDemo() {
+        flights.removeAll { $0.source == .demo }
+        friends.removeAll { $0.flight?.source == .demo || $0.flight == nil && ["f1", "f2", "f3", "f4"].contains($0.id) }
+        persist()
+    }
+
     func resetDemo() {
         let seed = Demo.seed()
         flights = seed.flights; friends = seed.friends
@@ -70,21 +87,41 @@ final class FlightStore: ObservableObject {
 
     // MARK: Refreshing
 
-    /// Refresh flights that are due under the free-plan budgets (or one flight now, when asked).
-    func refresh(only id: String? = nil) async {
+    /// Refresh flights. Automatic refreshes only touch flights that are due under the free-plan budgets;
+    /// manual ones (pull to refresh, Refresh buttons) update real flights within a day of departure or in the air.
+    func refresh(only id: String? = nil, manual: Bool = false) async {
+        guard !isRefreshing else { return }   // never run two refreshes at once (double-spending calls)
         isRefreshing = true
         defer { isRefreshing = false }
-        let manual = id != nil
-        for f in flights where (id == nil ? FlightService.isDue(f) || f.phase().isAirborne : f.id == id) {
+        let isManual = manual || id != nil
+        let now = Date.now
+        let targets = flights.filter { f in
+            if let id { return f.id == id }
+            if isManual { return f.source != .demo && f.isActive(at: now) && f.depTime.timeIntervalSince(now) < 24 * 3600 }
+            return FlightService.isDue(f, now: now) || f.phase(at: now).isAirborne
+        }
+        var changed = 0
+        for f in targets {
             do {
-                let next = try await FlightService.refresh(f, manual: manual)
-                if next != f, let i = flights.firstIndex(where: { $0.id == f.id }) {
-                    Notifications.notifyChanges(old: f, new: next)
+                var next = try await FlightService.refresh(f, manual: isManual)
+                guard let i = flights.firstIndex(where: { $0.id == f.id }) else { continue }
+                // Keep edits the user made while the request was running.
+                let current = flights[i]
+                next.seat = current.seat; next.booking = current.booking; next.notes = current.notes
+                next.notify = current.notify; next.liveActivity = current.liveActivity
+                if next != current {
+                    Notifications.notifyChanges(old: current, new: next)
                     flights[i] = next
+                    changed += 1
                 }
             } catch {
-                if manual { lastError = error.localizedDescription }
+                // Count the attempt, so a failing source isn't retried (and charged) on every app open.
+                if let i = flights.firstIndex(where: { $0.id == f.id }) { flights[i].updatedAt = .now }
+                if isManual { lastError = error.localizedDescription }
             }
+        }
+        if isManual && id == nil && lastError == nil {
+            statusMessage = targets.isEmpty ? "No real flights due for an update" : changed == 0 ? "Everything is up to date" : "\(changed) flight\(changed == 1 ? "" : "s") updated"
         }
         persist()
         scheduleBackgroundRefresh()

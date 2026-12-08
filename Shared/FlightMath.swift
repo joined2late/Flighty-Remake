@@ -50,9 +50,10 @@ extension Flight {
         case .cancelled: return .cancelled
         case .diverted: return .diverted
         case .landed, .arrived: return .landed
-        case .enroute, .approaching: return now < arrTime ? .enroute : .landed
-        case .departed: return .departed
-        case .boarding, .gateClosed: return .boarding
+        // Saved API statuses age: once the clock passes the next milestone, trust the clock.
+        case .enroute, .approaching, .departed: return now < arrTime ? .enroute : .landed
+        case .boarding, .gateClosed:
+            if now < depTime.addingTimeInterval(15 * 60) { return .boarding }
         default: break
         }
         if arrActual != nil || now >= arrTime { return .landed }
@@ -66,7 +67,7 @@ extension Flight {
         let p = phase(at: now)
         if p == .landed { return 1 }
         if !p.isAirborne { return 0 }
-        if let live, live.source != "estimate" {
+        if let live, live.source != "estimate", now.timeIntervalSince(live.updated) < 20 * 60 {
             let total = Geo.distanceKm(dep, arr)
             let left = Geo.distanceKm((live.lat, live.lon), (arr.lat, arr.lon))
             if total > 0 { return min(1, max(0, 1 - left / total)) }

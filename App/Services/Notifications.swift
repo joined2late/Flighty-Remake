@@ -1,6 +1,14 @@
 import Foundation
 import UserNotifications
 
+/// Shows alerts as banners even while Window Seat is open (most refreshes happen in the foreground).
+final class NotificationPresenter: NSObject, UNUserNotificationCenterDelegate {
+    static let shared = NotificationPresenter()
+    func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
+        [.banner, .sound, .list]
+    }
+}
+
 /// Local notifications: reminders at known times, plus alerts when a refresh finds a change.
 enum Notifications {
     static func requestPermission() async {
@@ -11,12 +19,13 @@ enum Notifications {
     static func schedule(_ flights: [Flight], now: Date = .now) {
         let center = UNUserNotificationCenter.current()
         center.removeAllPendingNotificationRequests()
-        for f in flights where f.notify && f.arrTime > now {
+        // iOS keeps at most 64 pending notifications; 3 per flight, soonest flights first.
+        for f in flights.filter({ $0.notify && $0.arrTime > now }).sorted(by: { $0.depTime < $1.depTime }).prefix(20) {
             guard f.phase(at: now) != .cancelled else { continue }
             let items: [(Date, String, String)] = [
-                (f.depTime.addingTimeInterval(-3 * 3600), "Time to get going ✈︎", "\(f.code) to \(f.arr.city) leaves in 3 hours from \(gate(f.depTerminal, f.depGate)) at \(Fmt.time(f.depTime, f.dep.timeZone)). Safe travels!"),
-                (f.depTime.addingTimeInterval(-40 * 60), "Boarding soon", "\(f.code) should be boarding around now\(f.depGate.map { " at gate \($0)" } ?? ""). Have a great flight!"),
-                (f.arrTime.addingTimeInterval(-30 * 60), "Almost there!", "\(f.code) lands in \(f.arr.city) in about 30 minutes, at \(Fmt.time(f.arrTime, f.arr.timeZone))\(f.baggage.map { ". Bags on belt \($0)" } ?? "")."),
+                (f.depTime.addingTimeInterval(-3 * 3600), "\(f.code) departs in 3 hours", "\(f.code) to \(f.arr.city) leaves from \(gate(f.depTerminal, f.depGate)) at \(Fmt.time(f.depTime, f.dep.timeZone))."),
+                (f.depTime.addingTimeInterval(-40 * 60), "\(f.code) boarding", "Boarding should start now\(f.depGate.map { " at gate \($0)" } ?? "")."),
+                (f.arrTime.addingTimeInterval(-30 * 60), "\(f.code) landing soon", "Lands in \(f.arr.city) in about 30 minutes at \(Fmt.time(f.arrTime, f.arr.timeZone))\(f.baggage.map { ". Bags on belt \($0)" } ?? "")."),
             ]
             for (i, item) in items.enumerated() where item.0 > now {
                 let content = UNMutableNotificationContent()
@@ -38,9 +47,10 @@ enum Notifications {
         if abs(old.depDelay - new.depDelay) >= 10 { lines.append("Departure \(Fmt.delay(new.depDelay).lowercased()): \(Fmt.time(new.depTime, new.dep.timeZone))") }
         if abs(old.arrDelay - new.arrDelay) >= 10 { lines.append("Arrival \(Fmt.delay(new.arrDelay).lowercased()): \(Fmt.time(new.arrTime, new.arr.timeZone))") }
         if old.baggage != new.baggage, let b = new.baggage { lines.append("Baggage belt \(b)") }
-        if old.phase() != new.phase() {
+        if !old.phase().isAirborne && new.phase().isAirborne {
+            lines.append("Took off from \(new.dep.city)")
+        } else if old.phase() != new.phase() {
             switch new.phase() {
-            case .enroute, .departed: lines.append("Took off from \(new.dep.city)")
             case .landed: lines.append("Landed in \(new.arr.city)")
             case .cancelled: lines.append("Flight cancelled")
             case .diverted: lines.append("Flight diverted")

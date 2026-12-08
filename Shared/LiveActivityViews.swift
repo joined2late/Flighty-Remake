@@ -20,12 +20,11 @@ func liveDetailLine(_ f: Flight) -> String {
     return parts.isEmpty ? (f.depTerminal.map(Fmt.terminalShort) ?? "") : parts.joined(separator: " · ")
 }
 
-/// Self-updating countdown text: hours and minutes ("10 hr, 6 min") until the final hour, then a ticking timer.
+/// Self-updating countdown. Timer text stops at zero (relative-date text would start counting up
+/// again after the target, and a Live Activity isn't re-rendered without an app update).
 func liveCountdownText(_ f: Flight) -> Text {
     let target = f.phase().isAirborne || f.phase() == .landed ? f.arrTime : f.depTime
-    if target.timeIntervalSinceNow > 3600 {
-        return Text(target, style: .relative)
-    } else if target > .now {
+    if target > .now {
         return Text(timerInterval: Date.now...target, countsDown: true)
     }
     return Text(f.phase().label)
@@ -64,7 +63,9 @@ struct LiveProgress: View {
     var body: some View {
         HStack(spacing: 8) {
             Image(systemName: "airplane.departure").font(.caption2).foregroundStyle(.secondary)
-            if f.phase().isAirborne, f.arrTime > f.depTime {
+            // Timer-driven from departure to arrival: shows 0% before take-off and fills by itself,
+            // even if the activity was last updated while boarding.
+            if f.phase() != .landed, f.phase() != .cancelled, f.arrTime > f.depTime {
                 ProgressView(timerInterval: f.depTime...f.arrTime, countsDown: false) { EmptyView() } currentValueLabel: { EmptyView() }
                     .tint(liveTint(f))
             } else {

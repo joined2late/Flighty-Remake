@@ -26,7 +26,7 @@ struct RootView: View {
         TabView(selection: $tab) {
             Tab("My Flights", systemImage: "airplane", value: AppTab.flights) {
                 NavigationStack(path: $flightsPath) {
-                    MyFlightsView(path: $flightsPath, showSettings: $showSettings)
+                    MyFlightsView(path: $flightsPath, showSettings: $showSettings, onAdd: { tab = .search })
                         .navigationDestination(for: Route.self, destination: destination)
                 }
             }
@@ -50,7 +50,7 @@ struct RootView: View {
                         tab = .flights
                         flightsPath = [.flight(f.id)]
                         addedCount += 1
-                        show("\(f.code) added. We'll keep you posted!")
+                        show("\(f.code) added")
                     }
                     .navigationDestination(for: Route.self, destination: destination)
                 }
@@ -87,6 +87,9 @@ struct RootView: View {
             Text(store.lastError ?? "")
         }
         .onOpenURL { url in Task { await openLink(url) } }
+        .onChange(of: store.statusMessage) { _, msg in
+            if let msg { show(msg); store.statusMessage = nil }
+        }
         .onAppear(perform: openScreenFromLaunchArguments)
     }
 
@@ -101,7 +104,8 @@ struct RootView: View {
         withAnimation(.spring) { banner = text }
         Task {
             try? await Task.sleep(for: .seconds(2.2))
-            withAnimation(.spring) { banner = nil }
+            // Only clear this banner, not a newer one shown since.
+            if banner == text { withAnimation(.spring) { banner = nil } }
         }
     }
 

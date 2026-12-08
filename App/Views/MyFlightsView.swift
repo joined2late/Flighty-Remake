@@ -1,117 +1,104 @@
 import SwiftUI
 
+/// Home: map on top, flight list below. Upcoming trips (with connections) or past flights.
 struct MyFlightsView: View {
+    enum Section: String, CaseIterable, Identifiable {
+        case upcoming = "Upcoming", past = "Past"
+        var id: String { rawValue }
+    }
+
     @EnvironmentObject private var store: FlightStore
     @Binding var path: [Route]
     @Binding var showSettings: Bool
+    var onAdd: () -> Void = {}
+    @State private var section: Section = .upcoming
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 30)) { ctx in
             let now = ctx.date
-            let active = SharedStore.upcoming(store.flights, now: now)
-            let airborne = active.first { $0.phase(at: now).isAirborne }
-            let trips = Trip.group(active.filter { $0.id != airborne?.id })
-            let recent = store.flights
-                .filter { !$0.isActive(at: now) && $0.arrTime > now.addingTimeInterval(-14 * 86400) }
-                .sorted { $0.arrTime > $1.arrTime }.prefix(3)
+            let upcoming = SharedStore.upcoming(store.flights, now: now)
+            let past = store.flights.filter { !$0.isActive(at: now) }.sorted { $0.depTime > $1.depTime }
 
-            MapScaffold(flights: active, onSelect: { path = [.flight($0)] }) {
-                header(active: active, now: now)
+            MapScaffold(flights: section == .upcoming ? upcoming : Array(past.prefix(30)),
+                        mode: section == .upcoming ? .live : .history,
+                        onSelect: { path = [.flight($0)] }) {
+                header(upcoming: upcoming.count, past: past.count)
 
-                if let f = airborne {
-                    Button { path.append(.flight(f.id)) } label: { AirborneHero(flight: f, now: now) }
-                        .buttonStyle(.plain)
+                Picker("Flights", selection: $section) {
+                    ForEach(Section.allCases) { Text($0.rawValue).tag($0) }
                 }
+                .pickerStyle(.segmented)
+                .padding(.bottom, 4)
 
-                if active.isEmpty {
-                    VStack(spacing: 8) {
-                        Image(systemName: "airplane.departure").font(.system(size: 40, weight: .light)).foregroundStyle(.blue)
-                        Text("Ready for your next adventure?").font(.headline)
-                        Text("Tap the search button and type a flight number. We'll keep an eye on it for you.")
-                            .font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                switch section {
+                case .upcoming:
+                    if upcoming.isEmpty {
+                        EmptyFlights(onAdd: onAdd)
                     }
-                    .frame(maxWidth: .infinity)
-                    .glassCard(padding: 28)
-                }
-
-                if !trips.isEmpty { AirHeader("Upcoming", trailing: "\(trips.count) trip\(trips.count == 1 ? "" : "s")") }
-                ForEach(trips) { trip in
-                    TripCard(trip: trip, now: now) { path.append(.flight($0)) }
-                }
-
-                if !recent.isEmpty { AirHeader("Recently landed") }
-                ForEach(Array(recent)) { f in
-                    Button { path.append(.flight(f.id)) } label: { FlightRow(flight: f, now: now) }
-                        .buttonStyle(.plain)
+                    ForEach(Trip.group(upcoming)) { trip in
+                        TripCard(trip: trip, now: now) { path.append(.flight($0)) }
+                    }
+                case .past:
+                    if past.isEmpty {
+                        Text("Flights you've taken appear here.")
+                            .font(.subheadline).foregroundStyle(.secondary)
+                            .frame(maxWidth: .infinity).glassCard(padding: 28)
+                    }
+                    ForEach(monthGroups(past), id: \.title) { group in
+                        AirHeader(group.title, trailing: "\(group.flights.count)")
+                        ForEach(group.flights) { f in
+                            Button { path.append(.flight(f.id)) } label: { FlightCard(flight: f, now: now) }
+                                .buttonStyle(.plain)
+                        }
+                    }
                 }
             }
-            .refreshable { await store.refresh() }
+            .refreshable { await store.refresh(manual: true) }
         }
         .toolbar(.hidden, for: .navigationBar)
     }
 
-    private func header(active: [Flight], now: Date) -> some View {
-        HStack(alignment: .bottom) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(Friendly.greeting(at: now))
-                    .font(.subheadline.weight(.medium))
-                    .foregroundStyle(.secondary)
-                    .padding(.horizontal, 6)
-                AirTitle(title: "My Flights", subtitle: Friendly.summary(store.flights, now: now))
-            }
+    private func header(upcoming: Int, past: Int) -> some View {
+        HStack(alignment: .center, spacing: 10) {
+            AirTitle(title: "My Flights",
+                     subtitle: upcoming == 0 ? "No upcoming flights" : "\(upcoming) upcoming")
             Button { showSettings = true } label: {
-                Image(systemName: "gearshape").font(.system(size: 17, weight: .medium)).frame(width: 30, height: 30)
+                Image(systemName: "gearshape").font(.system(size: 16, weight: .medium)).frame(width: 28, height: 28)
             }
             .buttonStyle(.glass)
             .buttonBorderShape(.circle)
+            Button(action: onAdd) {
+                Image(systemName: "plus").font(.system(size: 16, weight: .semibold)).frame(width: 28, height: 28)
+            }
+            .buttonStyle(.glassProminent)
+            .buttonBorderShape(.circle)
         }
-        .padding(.bottom, 4)
+        .padding(.bottom, 2)
+    }
+
+    private func monthGroups(_ flights: [Flight]) -> [(title: String, flights: [Flight])] {
+        var groups: [(title: String, flights: [Flight])] = []
+        for f in flights {
+            let title = Fmt.date(f.depTime, f.dep.timeZone, "MMMM yyyy")
+            if let i = groups.firstIndex(where: { $0.title == title }) { groups[i].flights.append(f) } else { groups.append((title, [f])) }
+        }
+        return groups
     }
 }
 
-/// Big glass card for the flight that's in the air right now.
-struct AirborneHero: View {
-    let flight: Flight
-    let now: Date
-
+private struct EmptyFlights: View {
+    let onAdd: () -> Void
     var body: some View {
-        let f = flight
-        let h = f.headline(at: now)
-        let tint: Color = h.tone == .neutral ? .blue : h.tone.color
-        VStack(alignment: .leading, spacing: 14) {
-            HStack {
-                GlassPill(text: "In the air", tone: h.tone, icon: "airplane")
-                Spacer()
-                Text(f.code).font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
-            }
-            HStack(alignment: .firstTextBaseline) {
-                VStack(alignment: .leading, spacing: 0) {
-                    Text(f.dep.iata).font(.system(size: 40, weight: .semibold, design: .rounded))
-                    Text(f.dep.city).font(.footnote).foregroundStyle(.secondary)
-                }
-                Spacer()
-                VStack(spacing: 2) {
-                    Text(h.countdown).font(.system(size: 22, weight: .semibold, design: .rounded)).foregroundStyle(tint).monospacedDigit()
-                    Text("to landing").font(.caption).foregroundStyle(.secondary)
-                }
-                Spacer()
-                VStack(alignment: .trailing, spacing: 0) {
-                    Text(f.arr.iata).font(.system(size: 40, weight: .semibold, design: .rounded))
-                    Text(f.arr.city).font(.footnote).foregroundStyle(.secondary)
-                }
-            }
-            FlightProgressBar(progress: f.progress(at: now), tint: tint)
-            HStack {
-                Text("Departed \(Fmt.time(f.depTime, f.dep.timeZone))")
-                Spacer()
-                Text("Lands \(Fmt.time(f.arrTime, f.arr.timeZone))").foregroundStyle(Tone.forDelay(f.arrDelay).color)
-            }
-            .font(.footnote.weight(.medium))
-            Text(Friendly.status(f, now: now))
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
+        VStack(spacing: 10) {
+            Image(systemName: "airplane.departure").font(.system(size: 34, weight: .light)).foregroundStyle(.blue)
+            Text("No upcoming flights").font(.headline)
+            Text("Add a flight number to start tracking it.").font(.subheadline).foregroundStyle(.secondary)
+            Button("Add Flight", systemImage: "plus", action: onAdd)
+                .buttonStyle(.glassProminent)
+                .padding(.top, 4)
         }
-        .glassButtonCard(radius: 32, padding: 20)
+        .frame(maxWidth: .infinity)
+        .glassCard(padding: 26)
     }
 }
 
@@ -123,28 +110,24 @@ struct TripCard: View {
 
     var body: some View {
         if trip.isMultiLeg {
-            VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: 8) {
                 HStack {
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text(trip.title).font(.headline)
-                        Text("\(trip.flights.count) flights · \(Fmt.duration(trip.totalTime)) door to door")
-                            .font(.footnote).foregroundStyle(.secondary)
-                    }
+                    Text(trip.title).font(.subheadline.weight(.semibold))
                     Spacer()
-                    let d = trip.first.daysUntil(now: now)
-                    if d > 0 { GlassPill(text: d == 1 ? "Tomorrow" : "\(d) days") }
+                    Text("\(trip.flights.count) flights · \(Fmt.duration(trip.totalTime))")
+                        .font(.footnote).foregroundStyle(.secondary)
                 }
+                .padding(.horizontal, 6)
                 ForEach(Array(trip.flights.enumerated()), id: \.element.id) { i, f in
-                    Button { open(f.id) } label: { FlightRow(flight: f, now: now, compact: true) }
+                    Button { open(f.id) } label: { FlightCard(flight: f, now: now) }
                         .buttonStyle(.plain)
                     if i < trip.connections.count {
                         ConnectionRow(connection: trip.connections[i])
                     }
                 }
             }
-            .glassCard(radius: 32, padding: 14)
         } else {
-            Button { open(trip.first.id) } label: { FlightRow(flight: trip.first, now: now) }
+            Button { open(trip.first.id) } label: { FlightCard(flight: trip.first, now: now) }
                 .buttonStyle(.plain)
         }
     }
@@ -158,7 +141,7 @@ struct ConnectionRow: View {
                 .foregroundStyle(connection.tone.color)
                 .frame(width: 34)
             VStack(alignment: .leading, spacing: 0) {
-                Text("\(Fmt.duration(connection.time)) in \(connection.airport.city)").font(.subheadline.weight(.semibold))
+                Text("\(Fmt.duration(connection.time)) connection in \(connection.airport.city)").font(.subheadline.weight(.semibold))
                 Text(connection.verdict).font(.caption).foregroundStyle(connection.tone.color)
             }
             Spacer()
@@ -168,47 +151,91 @@ struct ConnectionRow: View {
     }
 }
 
-struct FlightRow: View {
+/// Flight card: route with big times, duration and progress, then a status strip.
+struct FlightCard: View {
     let flight: Flight
     let now: Date
-    var subtitle: String?
-    /// Inside a trip card: no glass of its own.
-    var compact = false
 
     var body: some View {
-        let h = flight.headline(at: now)
-        let p = flight.phase(at: now)
-        let row = VStack(spacing: 12) {
-            HStack(spacing: 14) {
-                AirlineBadge(code: flight.airline, size: 40)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("\(flight.dep.iata)  →  \(flight.arr.iata)")
-                        .font(.system(size: 19, weight: .semibold, design: .rounded))
-                    Text(subtitle ?? "\(flight.code) · \(Fmt.relativeDay(flight.depSched, flight.dep.timeZone, now: now)) \(Fmt.time(flight.depTime, flight.dep.timeZone))")
-                        .font(.footnote).foregroundStyle(.secondary).lineLimit(1)
-                }
+        let f = flight
+        let p = f.phase(at: now)
+        let h = f.headline(at: now)
+        let tone = statusTone(f, p)
+        VStack(spacing: 14) {
+            HStack(spacing: 8) {
+                AirlineBadge(code: f.airline, size: 26)
+                Text(f.code).font(.subheadline.weight(.semibold))
+                Text(f.airlineName).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
                 Spacer(minLength: 4)
-                VStack(alignment: .trailing, spacing: 2) {
-                    Text(h.countdown)
-                        .font(.system(size: 18, weight: .semibold, design: .rounded))
-                        .foregroundStyle(h.tone.color)
-                        .monospacedDigit()
-                    Text(flight.depDelay >= 15 && p == .scheduled ? Fmt.delay(flight.depDelay) : h.label)
-                        .font(.caption)
-                        .foregroundStyle(flight.depDelay >= 15 && p == .scheduled ? Tone.forDelay(flight.depDelay).color : Color.secondary)
+                Text(Fmt.relativeDay(f.depTime, f.dep.timeZone, now: now))
+                    .font(.subheadline).foregroundStyle(.secondary)
+            }
+
+            HStack(alignment: .top, spacing: 8) {
+                endpoint(f.dep, time: f.depTime, delay: f.depDelay, alignment: .leading)
+                VStack(spacing: 6) {
+                    Text(Fmt.duration(f.duration)).font(.caption).foregroundStyle(.secondary)
+                    FlightProgressBar(progress: f.progress(at: now), tint: tone == .neutral ? .blue : tone.color,
+                                      showPlane: p.isAirborne)
                 }
+                .padding(.top, 10)
+                endpoint(f.arr, time: f.arrTime, delay: f.arrDelay, alignment: .trailing)
             }
-            if p.isAirborne {
-                FlightProgressBar(progress: flight.progress(at: now), tint: h.tone == .neutral ? .blue : h.tone.color, showPlane: false)
-                    .frame(height: 4)
+
+            HStack(spacing: 8) {
+                Circle().fill(tone == .neutral ? Color.secondary : tone.color).frame(width: 8, height: 8)
+                Text(statusText(f, p, h)).font(.subheadline.weight(.medium)).lineLimit(1)
+                Spacer(minLength: 4)
+                Text(placeText(f, p)).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
             }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 9)
+            .background((tone == .neutral ? Color.secondary : tone.color).opacity(0.12), in: .rect(cornerRadius: 14, style: .continuous))
         }
         .foregroundStyle(.primary)
+        .glassButtonCard(radius: 26, padding: 16)
+    }
 
-        if compact {
-            row.padding(.vertical, 6).padding(.horizontal, 4).contentShape(.rect)
-        } else {
-            row.glassButtonCard(radius: 28, padding: 16)
+    private func endpoint(_ place: Place, time: Date, delay: Int, alignment: HorizontalAlignment) -> some View {
+        VStack(alignment: alignment, spacing: 1) {
+            Text(place.iata).font(.system(size: 30, weight: .semibold, design: .rounded))
+            Text(Fmt.time(time, place.timeZone))
+                .font(.subheadline.weight(.semibold)).monospacedDigit()
+                .foregroundStyle(abs(delay) >= 15 ? Tone.forDelay(delay).color : Color.primary)
+            Text(place.city).font(.caption).foregroundStyle(.secondary).lineLimit(1)
         }
+        .frame(minWidth: 84, alignment: alignment == .leading ? .leading : .trailing)
+    }
+
+    private func statusTone(_ f: Flight, _ p: Phase) -> Tone {
+        switch p {
+        case .cancelled, .diverted: return .red
+        case .landed: return Tone.forDelay(f.arrDelay)
+        case .enroute, .departed: return Tone.forDelay(f.arrDelay)
+        case .boarding: return Tone.forDelay(f.depDelay)
+        case .scheduled: return f.depDelay >= 15 ? Tone.forDelay(f.depDelay) : .neutral
+        }
+    }
+
+    private func statusText(_ f: Flight, _ p: Phase, _ h: Headline) -> String {
+        switch p {
+        case .cancelled: return "Cancelled"
+        case .diverted: return "Diverted"
+        case .landed: return "Landed \(f.arrDelay >= 15 ? Fmt.delay(f.arrDelay).lowercased() : "on time")"
+        case .enroute, .departed: return "In the air · lands in \(h.countdown)"
+        case .boarding: return "Boarding"
+        case .scheduled:
+            return f.depDelay >= 15 ? "Delayed \(Fmt.duration(Double(f.depDelay) * 60)) · departs in \(h.countdown)" : "Departs in \(h.countdown)"
+        }
+    }
+
+    private func placeText(_ f: Flight, _ p: Phase) -> String {
+        if p == .landed || p.isAirborne {
+            if let b = f.baggage { return "Belt \(b)" }
+            if let g = f.arrGate { return "Gate \(g)" }
+            return f.arrTerminal.map(Fmt.terminalShort) ?? ""
+        }
+        if let g = f.depGate { return [f.depTerminal.map(Fmt.terminalShort), "Gate \(g)"].compactMap { $0 }.joined(separator: " · ") }
+        return f.depTerminal.map(Fmt.terminalShort) ?? ""
     }
 }

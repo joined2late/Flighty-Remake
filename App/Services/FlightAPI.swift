@@ -114,6 +114,13 @@ enum AviationStack {
         return items.compactMap { map($0, airline: airline, number: number) }
     }
 
+    private static func latest(_ a: Date?, _ b: Date?) -> Date? {
+        switch (a, b) {
+        case let (x?, y?): return max(x, y)
+        default: return a ?? b
+        }
+    }
+
     private static func map(_ i: Item, airline: String, number: String) -> Flight? {
         let dep = makePlace(iata: i.departure.iata, name: i.departure.airport, city: nil, lat: nil, lon: nil, tz: i.departure.timezone)
         let arr = makePlace(iata: i.arrival.iata, name: i.arrival.airport, city: nil, lat: nil, lon: nil, tz: i.arrival.timezone)
@@ -133,15 +140,16 @@ enum AviationStack {
                                 speedKt: l.speed_horizontal.map { $0 * 0.539957 }, heading: l.direction,
                                 updated: APIDate.utc(l.updated) ?? .now, source: "aviationstack")
         }
-        let depEst = APIDate.wallClock(i.departure.estimated, tz: dep.timeZone)
-            ?? i.departure.delay.map { depSched.addingTimeInterval(Double($0) * 60) }
+        // AviationStack often fills "estimated" with the scheduled time; the reported delay is more reliable.
+        let depEst = latest(APIDate.wallClock(i.departure.estimated, tz: dep.timeZone),
+                            i.departure.delay.map { depSched.addingTimeInterval(Double($0) * 60) })
         return Flight(
             id: flightId(airline, number, dep, depSched), airline: airline, number: number, dep: dep, arr: arr,
             depSched: depSched, depEst: depEst,
             depActual: APIDate.wallClock(i.departure.actual ?? i.departure.actual_runway, tz: dep.timeZone),
             arrSched: arrSched,
-            arrEst: APIDate.wallClock(i.arrival.estimated ?? i.arrival.estimated_runway, tz: arr.timeZone)
-                ?? i.arrival.delay.map { arrSched.addingTimeInterval(Double($0) * 60) },
+            arrEst: latest(APIDate.wallClock(i.arrival.estimated ?? i.arrival.estimated_runway, tz: arr.timeZone),
+                           i.arrival.delay.map { arrSched.addingTimeInterval(Double($0) * 60) }),
             arrActual: APIDate.wallClock(i.arrival.actual ?? i.arrival.actual_runway, tz: arr.timeZone),
             depTerminal: i.departure.terminal, depGate: i.departure.gate,
             arrTerminal: i.arrival.terminal, arrGate: i.arrival.gate, baggage: i.arrival.baggage,
@@ -191,7 +199,7 @@ enum AeroDataBox {
     /// All legs of a flight number on a local departure date ("yyyy-MM-dd").
     static func search(airline: String, number: String, date: String) async throws -> [Flight] {
         guard let key = Keychain.get(APIKey.aerodatabox) else { throw FlightAPIError.noKey(.aerodatabox) }
-        let url = URL(string: "https://\(host)/flights/number/\(airline)\(number)/\(date)?withAircraftImage=false&withLocation=true")!
+        let url = URL(string: "https://\(host)/flights/number/\(airline)\(number)/\(date)?withAircraftImage=false&withLocation=true&dateLocalRole=Departure")!
         var req = URLRequest(url: url)
         req.setValue(key, forHTTPHeaderField: "X-RapidAPI-Key")
         req.setValue(host, forHTTPHeaderField: "X-RapidAPI-Host")

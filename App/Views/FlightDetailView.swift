@@ -99,10 +99,15 @@ struct FlightDetailView: View {
         }
 
         if p == .landed && now.timeIntervalSince(f.arrTime) < 6 * 3600 {
-            VStack(alignment: .leading, spacing: 6) {
-                Text("🎉 Welcome to \(f.arr.city)!").font(.title3.weight(.semibold))
-                Text("It's \(Fmt.time(now, f.arr.timeZone)) local time\(weather.map { " and \($0.temperature(SharedStore.unit)) outside" } ?? ""). \(f.baggage.map { "Your bags will be on belt \($0)." } ?? "Enjoy your stay!")")
-                    .font(.subheadline).foregroundStyle(.secondary)
+            HStack(spacing: 14) {
+                Image(systemName: "suitcase.rolling.fill").font(.title2).foregroundStyle(.green).frame(width: 34)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Arrived in \(f.arr.city)").font(.headline)
+                    Text([f.arrTerminal.map { "Terminal \($0)" }, f.arrGate.map { "Gate \($0)" }, f.baggage.map { "Bags at belt \($0)" }]
+                        .compactMap { $0 }.joined(separator: " · ").nilIfEmpty ?? "Baggage belt not announced yet")
+                        .font(.subheadline).foregroundStyle(.secondary)
+                }
+                Spacer()
             }
             .glassCard(tint: .green)
         }
@@ -150,7 +155,7 @@ struct FlightDetailView: View {
                             .font(.footnote).foregroundStyle(.secondary)
                     }
                 }
-                let turn = f.depSched.timeIntervalSince(i.arrTime)
+                let turn = f.depTime.timeIntervalSince(i.arrTime)
                 Text(turn < 30 * 60 ? "The plane is due late: your flight may be delayed." : "\(Fmt.duration(turn)) between its arrival and your departure.")
                     .font(.footnote).foregroundStyle(turn < 30 * 60 ? Color.orange : Color.secondary)
                     .padding(.leading, 46)
@@ -185,7 +190,10 @@ struct FlightDetailView: View {
             VStack(alignment: .leading, spacing: 6) {
                 Toggle("Lock Screen & Dynamic Island", isOn: Binding(
                     get: { f.liveActivity },
-                    set: { v in store.update(f.id) { $0.liveActivity = v } }))
+                    set: { v in
+                        if v { LiveActivityManager.allowRestart(f.id) }
+                        store.update(f.id) { $0.liveActivity = v }
+                    }))
                 Text("Appears 4 hours before departure. The countdown and progress move on their own.")
                     .font(.caption).foregroundStyle(.secondary)
             }
@@ -400,8 +408,16 @@ struct EditField: View {
     let label: String
     @State private var value: String
     let onCommit: (String?) -> Void
+    @FocusState private var focused: Bool
+    private let original: String
+
+    private func commit() {
+        let v = value.trimmingCharacters(in: .whitespaces)
+        if v != original { onCommit(v.nilIfEmpty) }
+    }
 
     init(label: String, text: String?, onCommit: @escaping (String?) -> Void) {
+        self.original = text ?? ""
         self.label = label
         _value = State(initialValue: text ?? "")
         self.onCommit = onCommit
@@ -413,7 +429,10 @@ struct EditField: View {
             TextField("Add", text: $value)
                 .multilineTextAlignment(.trailing)
                 .foregroundStyle(.secondary)
-                .onSubmit { onCommit(value.trimmingCharacters(in: .whitespaces).nilIfEmpty) }
+                .onSubmit(commit)
+                .onDisappear(perform: commit)
+                .onChange(of: focused) { _, isFocused in if !isFocused { commit() } }
+                .focused($focused)
         }
     }
 }

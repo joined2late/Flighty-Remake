@@ -1,8 +1,13 @@
 import SwiftUI
+import UserNotifications
 
 @main
 struct WindowSeatApp: App {
     @StateObject private var store = FlightStore()
+
+    init() {
+        UNUserNotificationCenter.current().delegate = NotificationPresenter.shared
+    }
 
     var body: some Scene {
         WindowGroup {
