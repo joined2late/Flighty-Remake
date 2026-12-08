@@ -35,8 +35,12 @@ jobs:
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY="" \
-            build | tee xcodebuild.log | grep -E "error:|warning: unre|BUILD (SUCCEEDED|FAILED)" || true
-          test -d build/Build/Products/Release-iphoneos/WindowSeat.app
+            build > xcodebuild.log 2>&1 || {
+              echo "::error::Xcode build failed"
+              grep -E "error:" xcodebuild.log | sort -u | head -80
+              exit 1
+            }
+          grep -E "\*\* BUILD" xcodebuild.log
 
       - name: Package IPA
         run: |
@@ -86,8 +90,12 @@ jobs:
             -destination 'generic/platform=iOS Simulator' \
             -derivedDataPath build \
             CODE_SIGNING_ALLOWED=NO \
-            build | tee sim-build.log | grep -E "error:|BUILD (SUCCEEDED|FAILED)" || true
-          test -d build/Build/Products/Debug-iphonesimulator/WindowSeat.app
+            build > sim-build.log 2>&1 || {
+              echo "::error::Simulator build failed"
+              grep -E "error:" sim-build.log | sort -u | head -80
+              exit 1
+            }
+          grep -E "\*\* BUILD" sim-build.log
 
       - name: Boot simulator
         run: |

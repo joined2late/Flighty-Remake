@@ -78,7 +78,7 @@ struct NextFlightView: View {
         }
     }
 
-    private func tint(_ f: Flight) -> Color {
+    private func toneTint(_ f: Flight) -> Color {
         let t = f.headline(at: entry.date).tone
         return t == .neutral ? .blue : t.color
     }
@@ -93,11 +93,11 @@ struct NextFlightView: View {
             }
             Spacer(minLength: 0)
             Text("\(f.dep.iata) → \(f.arr.iata)").font(.system(size: 18, weight: .bold, design: .rounded))
-            Text(h.countdown).font(.system(size: 22, weight: .bold, design: .rounded)).foregroundStyle(tint(f)).monospacedDigit()
+            Text(h.countdown).font(.system(size: 22, weight: .bold, design: .rounded)).foregroundStyle(toneTint(f)).monospacedDigit()
                 .minimumScaleFactor(0.7).lineLimit(1)
             Text(h.label).font(.caption2).foregroundStyle(.secondary)
             if f.phase(at: entry.date).isAirborne {
-                FlightProgressBar(progress: f.progress(at: entry.date), tint: tint(f), showPlane: false).frame(height: 4)
+                FlightProgressBar(progress: f.progress(at: entry.date), tint: toneTint(f), showPlane: false).frame(height: 4)
             } else {
                 Text(gateLine(f)).font(.caption2.weight(.semibold)).lineLimit(1)
             }
@@ -115,13 +115,13 @@ struct NextFlightView: View {
                 }
                 Spacer()
                 VStack(alignment: .trailing, spacing: 0) {
-                    Text(h.countdown).font(.system(size: 20, weight: .bold, design: .rounded)).foregroundStyle(tint(f)).monospacedDigit()
+                    Text(h.countdown).font(.system(size: 20, weight: .bold, design: .rounded)).foregroundStyle(toneTint(f)).monospacedDigit()
                     Text(h.label).font(.caption2).foregroundStyle(.secondary)
                 }
             }
             HStack(alignment: .bottom) {
                 endpoint(f.dep.iata, Fmt.time(f.depTime, f.dep.timeZone), f.depDelay, alignment: .leading)
-                FlightProgressBar(progress: f.progress(at: entry.date), tint: tint(f)).padding(.bottom, 6)
+                FlightProgressBar(progress: f.progress(at: entry.date), tint: toneTint(f)).padding(.bottom, 6)
                 endpoint(f.arr.iata, Fmt.time(f.arrTime, f.arr.timeZone), f.arrDelay, alignment: .trailing)
             }
             Text(gateLine(f)).font(.caption.weight(.medium)).foregroundStyle(.secondary).lineLimit(1)

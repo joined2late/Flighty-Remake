@@ -50,20 +50,20 @@ struct FlightLiveActivity: Widget {
                 }
             } compactLeading: {
                 HStack(spacing: 4) {
-                    Image(systemName: "airplane").foregroundStyle(tint(f))
+                    Image(systemName: "airplane").foregroundStyle(toneTint(f))
                     Text(f.arr.iata).font(.caption.weight(.bold))
                 }
             } compactTrailing: {
-                CountdownText(f: f).font(.caption.weight(.semibold)).foregroundStyle(tint(f)).frame(maxWidth: 56)
+                CountdownText(f: f).font(.caption.weight(.semibold)).foregroundStyle(toneTint(f)).frame(maxWidth: 56)
             } minimal: {
-                Image(systemName: "airplane").foregroundStyle(tint(f))
+                Image(systemName: "airplane").foregroundStyle(toneTint(f))
             }
-            .keylineTint(tint(f))
+            .keylineTint(toneTint(f))
         }
     }
 }
 
-private func tint(_ f: Flight) -> Color {
+private func toneTint(_ f: Flight) -> Color {
     let t = f.headline().tone
     return t == .neutral ? .blue : t.color
 }
@@ -105,7 +105,7 @@ private struct StatusText: View {
                 Text(f.headline().title)
             }
         }
-        .foregroundStyle(tint(f))
+        .foregroundStyle(toneTint(f))
     }
 }
 
@@ -117,9 +117,9 @@ private struct LiveProgress: View {
             Image(systemName: "airplane.departure").font(.caption2).foregroundStyle(.secondary)
             if f.phase().isAirborne, f.arrTime > f.depTime {
                 ProgressView(timerInterval: f.depTime...f.arrTime, countsDown: false) { EmptyView() } currentValueLabel: { EmptyView() }
-                    .tint(tint(f))
+                    .tint(toneTint(f))
             } else {
-                ProgressView(value: f.phase() == .landed ? 1 : 0).tint(tint(f))
+                ProgressView(value: f.phase() == .landed ? 1 : 0).tint(toneTint(f))
             }
             Image(systemName: "airplane.arrival").font(.caption2).foregroundStyle(.secondary)
         }
