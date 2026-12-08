@@ -560,7 +560,7 @@ struct TimeBlock: View {
                     (Text(cancelled ? "Cancelled" : statusWord).foregroundStyle(color).fontWeight(.medium)
                      + Text(" • \(countdown)").foregroundStyle(.secondary))
                         .font(.footnote)
-                        .lineLimit(1)
+                        .lineLimit(1).minimumScaleFactor(0.7)
                 }
                 Spacer(minLength: 4)
                 VStack(alignment: .trailing, spacing: 4) {
