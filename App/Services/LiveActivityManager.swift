@@ -31,10 +31,11 @@ enum LiveActivityManager {
     }
 
     /// Live Activity content is capped at 4 KB, so leave out free text the activity never shows.
+    /// The booking code stays: the Lock Screen shows it (it's at most 12 characters).
     private static func state(_ f: Flight) -> FlightActivityAttributes.ContentState {
         var slim = f
         slim.notes = nil
-        slim.booking = nil
+        slim.booking = f.booking.map { String($0.prefix(12)) }
         return FlightActivityAttributes.ContentState(flight: slim)
     }
 
@@ -59,7 +60,10 @@ enum LiveActivityManager {
                 Task { await a.end(nil, dismissalPolicy: .immediate) }
                 continue
             }
-            if !shouldShow(f, now: now) {
+            if !f.liveActivity {
+                // Turned off by the user: remove it straight away.
+                Task { await a.end(nil, dismissalPolicy: .immediate) }
+            } else if !shouldShow(f, now: now) {
                 Task { await a.end(ActivityContent(state: state(f), staleDate: nil), dismissalPolicy: .after(now.addingTimeInterval(15 * 60))) }
             } else if a.content.state != state(f) {
                 Task { await a.update(ActivityContent(state: state(f), staleDate: f.arrTime.addingTimeInterval(3600))) }
