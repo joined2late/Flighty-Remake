@@ -143,6 +143,8 @@ struct FlightDetailView: View {
                 ConnectionRow(connection: c, inset: 0)
                 Text("Next: \(c.outbound.code) to \(c.outbound.arr.city) at \(Fmt.time(c.outbound.depTime, c.outbound.dep.timeZone))\(c.outbound.depGate.map { ", gate \($0)" } ?? "")")
                     .font(.footnote).foregroundStyle(.secondary)
+                Divider().opacity(0.5).padding(.vertical, 4)
+                ConnectionSteps(connection: c)
             }
             .glassCard(tint: c.tone == .green ? nil : c.tone.color)
         }
@@ -663,4 +665,48 @@ struct BookingCodeCard: View {
 
 extension Place: Identifiable {
     var id: String { iata }
+}
+
+/// Connection Assistant: rough step-by-step estimate of the time needed between the two gates.
+/// The minutes are typical values, not airport data, and the view says so.
+struct ConnectionSteps: View {
+    let connection: Connection
+
+    private var steps: [(icon: String, title: String, minutes: Int)] {
+        let c = connection
+        var out: [(icon: String, title: String, minutes: Int)] = [("figure.walk.departure", "Leave the plane", 10)]
+        let international = c.minimum > 50 * 60
+        if international { out.append(("person.text.rectangle", "Transfer security and passport checks", 25)) }
+        let changeTerminal = c.inbound.arrTerminal != nil && c.outbound.depTerminal != nil && c.inbound.arrTerminal != c.outbound.depTerminal
+        if changeTerminal {
+            out.append(("tram.fill", "Change to Terminal \(c.outbound.depTerminal!)", 15))
+        }
+        out.append(("figure.walk", c.outbound.depGate.map { "Walk to gate \($0)" } ?? "Walk to your gate", 10))
+        // Boarding usually closes about 15 minutes before departure.
+        out.append(("door.left.hand.closed", "Boarding closes", 15))
+        return out
+    }
+
+    var body: some View {
+        let need = steps.reduce(0) { $0 + $1.minutes }
+        let have = Int(connection.time / 60)
+        VStack(alignment: .leading, spacing: 8) {
+            ForEach(steps, id: \.title) { s in
+                HStack(spacing: 10) {
+                    Image(systemName: s.icon).frame(width: 22).foregroundStyle(.secondary)
+                    Text(s.title).font(.subheadline)
+                    Spacer()
+                    Text("~\(s.minutes)m").font(.subheadline.weight(.medium)).monospacedDigit().foregroundStyle(.secondary)
+                }
+            }
+            HStack {
+                Text("Estimated need").font(.subheadline.weight(.semibold))
+                Spacer()
+                Text("~\(Fmt.duration(Double(need) * 60)) of \(Fmt.duration(Double(max(0, have)) * 60))")
+                    .font(.subheadline.weight(.semibold)).monospacedDigit()
+                    .foregroundStyle(have >= need + 20 ? Color.green : have >= need ? Color.orange : Color.red)
+            }
+            Text("Typical times, not live airport data.").font(.caption).foregroundStyle(.secondary)
+        }
+    }
 }
