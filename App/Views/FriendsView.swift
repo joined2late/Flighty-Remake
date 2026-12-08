@@ -4,15 +4,18 @@ struct FriendsView: View {
     @EnvironmentObject private var store: FlightStore
     @Binding var path: [Route]
     @State private var adding = false
+    /// Friend picked in the filter row; nil shows everyone.
+    @State private var selected: String?
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 30)) { ctx in
             let now = ctx.date
-            let flying = store.friends.filter { $0.flight.map { [.boarding, .departed, .enroute].contains($0.phase(at: now)) } ?? false }
-            let upcoming = store.friends.filter { fr in !flying.contains(fr) && (fr.flight.map { $0.arrTime > now } ?? false) }
-            let idle = store.friends.filter { fr in !flying.contains(fr) && !upcoming.contains(fr) }
+            let shown = store.friends.filter { selected == nil || $0.id == selected }
+            let flying = shown.filter { $0.flight.map { [.boarding, .departed, .enroute].contains($0.phase(at: now)) } ?? false }
+            let upcoming = shown.filter { fr in !flying.contains(fr) && (fr.flight.map { $0.arrTime > now } ?? false) }
+            let idle = shown.filter { fr in !flying.contains(fr) && !upcoming.contains(fr) }
 
-            MapScaffold(flights: store.friends.compactMap(\.flight).filter { $0.isActive(at: now) },
+            MapScaffold(flights: shown.compactMap(\.flight).filter { $0.isActive(at: now) },
                         onSelect: { path = [.flight($0)] }) {
                 HStack(alignment: .bottom) {
                     AirTitle(title: "Friends", subtitle: flying.isEmpty ? "\(store.friends.count) friends" : "\(flying.count) in the air now")
@@ -22,6 +25,7 @@ struct FriendsView: View {
                     .buttonStyle(.glass)
                     .buttonBorderShape(.circle)
                 }
+                if store.friends.count > 1 { filterRow }
                 if store.friends.isEmpty {
                     VStack(spacing: 8) {
                         Image(systemName: "person.2").font(.largeTitle.weight(.light)).foregroundStyle(.secondary)
@@ -81,6 +85,35 @@ struct FriendsView: View {
                 }
             }
         }
+    }
+
+    /// "All", then each friend's avatar and first name.
+    private var filterRow: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            GlassEffectContainer(spacing: 8) {
+                HStack(spacing: 8) {
+                    Button { selected = nil } label: { Text("All").padding(.horizontal, 4) }
+                        .buttonStyle(selected == nil ? AnyPrimitiveButtonStyle(.glassProminent) : AnyPrimitiveButtonStyle(.glass))
+                    ForEach(store.friends) { fr in
+                        Button { selected = selected == fr.id ? nil : fr.id } label: {
+                            HStack(spacing: 6) {
+                                Text(initials(fr.name))
+                                    .font(.system(size: 10, weight: .bold, design: .rounded))
+                                    .foregroundStyle(.white)
+                                    .frame(width: 22, height: 22)
+                                    .background(Color(hex: fr.colorHex), in: Circle())
+                                Text(fr.name.split(separator: " ").first.map(String.init) ?? fr.name)
+                            }
+                        }
+                        .buttonStyle(selected == fr.id ? AnyPrimitiveButtonStyle(.glassProminent) : AnyPrimitiveButtonStyle(.glass))
+                    }
+                }
+                .font(.subheadline.weight(.medium))
+                .padding(.vertical, 4).padding(.horizontal, 2)
+            }
+        }
+        .scrollClipDisabled()
+        .sensoryFeedback(.selection, trigger: selected)
     }
 
     private func initials(_ name: String) -> String {
