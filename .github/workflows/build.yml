@@ -43,6 +43,9 @@ jobs:
           mkdir -p Payload
           cp -R build/Build/Products/Release-iphoneos/WindowSeat.app Payload/
           ls Payload/WindowSeat.app/PlugIns
+          # Fail early if the app or widget is missing its bundle ID (Sideloadly needs both).
+          plutil -extract CFBundleIdentifier raw Payload/WindowSeat.app/Info.plist
+          plutil -extract CFBundleIdentifier raw Payload/WindowSeat.app/PlugIns/WindowSeatWidgets.appex/Info.plist
           zip -qry WindowSeat.ipa Payload
 
       - name: Upload IPA
