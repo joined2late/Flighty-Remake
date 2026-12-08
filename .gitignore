@@ -11,3 +11,6 @@ Payload/
 *.ipa
 xcuserdata/
 .DS_Store
+
+# Downloaded simulator screenshots
+screenshots/

@@ -22,7 +22,7 @@ enum LiveActivityManager {
 
     static func start(_ f: Flight) {
         guard enabled, current(f.id) == nil else { return }
-        let content = ActivityContent(state: .init(flight: f), staleDate: f.arrTime.addingTimeInterval(3600))
+        let content = ActivityContent(state: FlightActivityAttributes.ContentState(flight: f), staleDate: f.arrTime.addingTimeInterval(3600))
         _ = try? Activity.request(attributes: FlightActivityAttributes(flightId: f.id), content: content, pushType: nil)
     }
 
@@ -40,9 +40,9 @@ enum LiveActivityManager {
                 continue
             }
             if !shouldShow(f, now: now) {
-                Task { await a.end(ActivityContent(state: .init(flight: f), staleDate: nil), dismissalPolicy: .after(now.addingTimeInterval(15 * 60))) }
+                Task { await a.end(ActivityContent(state: FlightActivityAttributes.ContentState(flight: f), staleDate: nil), dismissalPolicy: .after(now.addingTimeInterval(15 * 60))) }
             } else if a.content.state.flight != f {
-                Task { await a.update(ActivityContent(state: .init(flight: f), staleDate: f.arrTime.addingTimeInterval(3600))) }
+                Task { await a.update(ActivityContent(state: FlightActivityAttributes.ContentState(flight: f), staleDate: f.arrTime.addingTimeInterval(3600))) }
             }
         }
         for f in flights where shouldShow(f, now: now) && current(f.id) == nil && f.phase(at: now) != .landed {
