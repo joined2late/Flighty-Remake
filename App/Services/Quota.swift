@@ -34,12 +34,17 @@ enum Quota {
         remaining(s) > (manual ? 0 : reserve(s))
     }
 
+    /// Guards the read-and-increment so calls made at the same time are all counted.
+    private static let lock = NSLock()
+
     static func record(_ s: DataSource) {
+        lock.lock(); defer { lock.unlock() }
         UserDefaults.standard.set(used(s) + 1, forKey: key(s))
     }
 
     /// Lets the user correct the count if they used the key elsewhere this month.
     static func set(_ s: DataSource, used n: Int) {
+        lock.lock(); defer { lock.unlock() }
         UserDefaults.standard.set(max(0, n), forKey: key(s))
     }
 }

@@ -120,6 +120,24 @@ final class FlightStore: ObservableObject {
                 if isManual { lastError = error.localizedDescription }
             }
         }
+        // Friends' flights: same budget rules, but only while they're near departure or in the air.
+        let friendTargets = friends.compactMap(\.flight).filter { f in
+            guard f.source != .demo else { return false }
+            if let id { return f.id == id }
+            if isManual { return f.isActive(at: now) && f.depTime.timeIntervalSince(now) < 24 * 3600 }
+            return FlightService.isDue(f, now: now) || f.phase(at: now).isAirborne
+        }
+        for f in friendTargets {
+            let next = try? await FlightService.refresh(f, manual: isManual)
+            guard let i = friends.firstIndex(where: { $0.flight?.id == f.id }) else { continue }
+            if var next {
+                next.seat = f.seat; next.booking = f.booking; next.notes = f.notes
+                next.notify = f.notify; next.liveActivity = false
+                if next != f { friends[i].flight = next; changed += 1 }
+            } else {
+                friends[i].flight?.updatedAt = .now
+            }
+        }
         if isManual && id == nil && lastError == nil {
             statusMessage = targets.isEmpty ? "No real flights due for an update" : changed == 0 ? "Everything is up to date" : "\(changed) flight\(changed == 1 ? "" : "s") updated"
         }

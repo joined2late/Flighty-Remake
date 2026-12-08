@@ -276,7 +276,13 @@ enum AeroDataBox {
 // MARK: - OpenSky (free live ADS-B positions; anonymous works, an API client raises limits)
 
 enum OpenSky {
-    private static var token: (value: String, expires: Date)?
+    /// Cached access token. Guarded by a lock: refreshes for several flights can run at once.
+    private static var cached: (value: String, expires: Date)?
+    private static let lock = NSLock()
+    private static var token: (value: String, expires: Date)? {
+        get { lock.lock(); defer { lock.unlock() }; return cached }
+        set { lock.lock(); cached = newValue; lock.unlock() }
+    }
 
     private static func bearer() async -> String? {
         guard let id = Keychain.get(APIKey.openskyId), let secret = Keychain.get(APIKey.openskySecret) else { return nil }

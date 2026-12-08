@@ -276,7 +276,7 @@ struct FlightDetailView: View {
                     ShareLink(item: FlightLink.url(for: f), subject: Text(f.code), message: Text(shareText(f, .now))) {
                         Label("Share", systemImage: "square.and.arrow.up")
                     }
-                    if isMine && f.source != .demo {
+                    if f.source != .demo {
                         Button {
                             Task { refreshing = true; await store.refresh(only: f.id); refreshing = false }
                         } label: {
