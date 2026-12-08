@@ -6,6 +6,7 @@ name: Build and release
 on:
   push:
     branches: [main]
+    paths-ignore: ["web/**", ".github/workflows/pages.yml", "**/*.md"]
   workflow_dispatch:
 
 jobs:
