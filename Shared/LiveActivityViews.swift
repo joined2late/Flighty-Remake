@@ -12,45 +12,49 @@ func liveTint(_ f: Flight) -> Color {
 func liveDetailLine(_ f: Flight) -> String {
     let p = f.phase()
     if p.isAirborne || p == .landed {
-        return [f.arrTerminal.map(Fmt.terminalShort), f.arrGate.map { "Gate \($0)" }, f.baggage.map { "Belt \($0)" }].compactMap { $0 }.joined(separator: " · ")
+        // After take-off, gate and belt matter most; only fall back to the terminal if neither is known.
+        let parts = [f.arrGate.map { "Gate \($0)" }, f.baggage.map { "Belt \($0)" }].compactMap { $0 }
+        return parts.isEmpty ? (f.arrTerminal.map(Fmt.terminalShort) ?? "") : parts.joined(separator: " · ")
     }
-    return [f.depTerminal.map(Fmt.terminalShort), f.depGate.map { "Gate \($0)" }, f.seat.map { "Seat \($0)" }].compactMap { $0 }.joined(separator: " · ")
+    let parts = [f.depGate.map { "Gate \($0)" }, f.seat.map { "Seat \($0)" }].compactMap { $0 }
+    return parts.isEmpty ? (f.depTerminal.map(Fmt.terminalShort) ?? "") : parts.joined(separator: " · ")
+}
+
+/// Self-updating countdown text: hours and minutes ("10 hr, 6 min") until the final hour, then a ticking timer.
+func liveCountdownText(_ f: Flight) -> Text {
+    let target = f.phase().isAirborne || f.phase() == .landed ? f.arrTime : f.depTime
+    if target.timeIntervalSinceNow > 3600 {
+        return Text(target, style: .relative)
+    } else if target > .now {
+        return Text(timerInterval: Date.now...target, countsDown: true)
+    }
+    return Text(f.phase().label)
 }
 
 /// Counts down to departure or landing by itself.
 struct LiveCountdown: View {
     let f: Flight
     var body: some View {
-        let target = f.phase().isAirborne || f.phase() == .landed ? f.arrTime : f.depTime
-        if target.timeIntervalSinceNow > 3600 {
-            // More than an hour away: hours and minutes ("10 hr, 6 min"), still updating by itself.
-            Text(target, style: .relative).monospacedDigit().multilineTextAlignment(.trailing)
-        } else if target > .now {
-            // Final hour: a ticking timer.
-            Text(timerInterval: Date.now...target, countsDown: true).monospacedDigit().multilineTextAlignment(.trailing)
-        } else {
-            Text(f.phase().label)
-        }
+        liveCountdownText(f).monospacedDigit().multilineTextAlignment(.trailing)
     }
 }
 
+/// "Lands in 10 hr, 6 min" as one line of text, so it never wraps mid-phrase.
 struct LiveStatusText: View {
     let f: Flight
     var body: some View {
         let p = f.phase()
-        HStack(spacing: 4) {
-            switch p {
-            case .scheduled, .boarding:
-                Text(p == .boarding ? "Boarding · departs in" : "Departs in")
-                LiveCountdown(f: f)
-            case .departed, .enroute:
-                Text("Lands in")
-                LiveCountdown(f: f)
-            default:
-                Text(f.headline().title)
-            }
+        let text: Text = switch p {
+        case .scheduled: Text("Departs in ") + liveCountdownText(f)
+        case .boarding: Text("Boarding · departs in ") + liveCountdownText(f)
+        case .departed, .enroute: Text("Lands in ") + liveCountdownText(f)
+        default: Text(f.headline().title)
         }
-        .foregroundStyle(liveTint(f))
+        text
+            .monospacedDigit()
+            .lineLimit(1)
+            .minimumScaleFactor(0.75)
+            .foregroundStyle(liveTint(f))
     }
 }
 
