@@ -21,7 +21,8 @@ extension Tone {
     }
 }
 
-/// Circle badge for an airline: brand colour with its IATA code.
+/// Circle badge for an airline: its logo on white once downloaded (see `AirlineLogos`),
+/// otherwise its IATA code on a brand colour.
 struct AirlineBadge: View {
     let code: String
     var size: CGFloat = 40
@@ -29,15 +30,28 @@ struct AirlineBadge: View {
     var body: some View {
         let a = Airlines.find(code)
         ZStack {
-            Circle().fill(Color(hex: a.color))
-            Circle().strokeBorder(.white.opacity(0.18), lineWidth: 1)
-            Text(a.iata)
-                .font(.system(size: size * 0.36, weight: .bold, design: .rounded))
-                .foregroundStyle(Color(hex: a.text))
-                .minimumScaleFactor(0.6)
+            if let logo = AirlineLogos.shared.image(for: a.iata) {
+                Circle().fill(.white)
+                Image(uiImage: logo)
+                    .resizable()
+                    .interpolation(.high)
+                    .scaledToFit()
+                    .padding(size * 0.08)
+                    .clipShape(Circle())
+                Circle().strokeBorder(.black.opacity(0.08), lineWidth: 0.5)
+            } else {
+                Circle().fill(Color(hex: a.color))
+                Circle().strokeBorder(.white.opacity(0.18), lineWidth: 1)
+                Text(a.iata)
+                    .font(.system(size: size * 0.36, weight: .bold, design: .rounded))
+                    .foregroundStyle(Color(hex: a.text))
+                    .minimumScaleFactor(0.6)
+            }
         }
         .frame(width: size, height: size)
         .accessibilityLabel(a.name)
+        // Runs in the app only; widgets and Live Activities read the saved files.
+        .task(id: a.iata) { await AirlineLogos.shared.fetch([a.iata]) }
     }
 }
 

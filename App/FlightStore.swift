@@ -144,5 +144,8 @@ final class FlightStore: ObservableObject {
         WidgetCenter.shared.reloadAllTimelines()
         LiveActivityManager.sync(flights)
         Notifications.schedule(flights.filter { $0.isActive() })
+        // Logos for widgets and Live Activities, downloaded once per airline.
+        let airlines = flights.map(\.airline)
+        Task { await AirlineLogos.shared.fetch(airlines) }
     }
 }
