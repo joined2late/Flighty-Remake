@@ -164,6 +164,7 @@ jobs:
             -sdk iphonesimulator \
             -destination 'generic/platform=iOS Simulator' \
             -derivedDataPath build \
+            ONLY_ACTIVE_ARCH=NO \
             CODE_SIGNING_ALLOWED=NO \
             build > sim-build.log 2>&1 || {
               echo "::error::Simulator build failed"
@@ -195,7 +196,51 @@ jobs:
               xcrun simctl io "$DEVICE" screenshot "shots/${look}-${screen}.png"
             done
           done
+
+          shot() {
+            name=$1; shift
+            xcrun simctl terminate "$DEVICE" com.windowseat.app || true
+            xcrun simctl launch "$DEVICE" com.windowseat.app "$@"
+            sleep 12
+            xcrun simctl io "$DEVICE" screenshot "shots/$name.png"
+          }
+          for look in light dark; do
+            xcrun simctl ui "$DEVICE" appearance "$look"
+            # No flights at all
+            shot "$look-empty-flights" -scenario empty -screen flights -appearance "$look"
+            shot "$look-empty-friends" -scenario empty -screen friends -appearance "$look"
+            # Gate while boarding, baggage belt after landing
+            shot "$look-boarding" -scenario showcase -screen boarding -appearance "$look"
+            shot "$look-landed" -scenario showcase -screen landed -appearance "$look"
+            # Widgets and Live Activity, drawn by the same views the real ones use
+            for stage in later boarding in landed; do
+              shot "$look-preview-widgets-$stage" -screen preview -previewPage widgets -previewStage "$stage" -appearance "$look"
+              shot "$look-preview-live-$stage" -screen preview -previewPage live -previewStage "$stage" -appearance "$look"
+            done
+            shot "$look-preview-large" -screen preview -previewPage large -previewStage in -appearance "$look"
+          done
+
+          # A real Dynamic Island: start Live Activities, then leave the app.
+          xcrun simctl ui "$DEVICE" appearance light
+          xcrun simctl terminate "$DEVICE" com.windowseat.app || true
+          xcrun simctl launch "$DEVICE" com.windowseat.app -scenario showcase
+          sleep 15
+          xcrun simctl launch "$DEVICE" com.apple.Preferences
+          sleep 6
+          xcrun simctl io "$DEVICE" screenshot shots/dynamic-island-real.png
           ls -la shots
+
+      - name: Package simulator app (for Appetize.io)
+        run: |
+          cd build/Build/Products/Debug-iphonesimulator
+          zip -qry "$GITHUB_WORKSPACE/WindowSeat-simulator.zip" WindowSeat.app
+
+      - name: Upload simulator app
+        uses: actions/upload-artifact@v4
+        with:
+          name: WindowSeat-simulator
+          path: WindowSeat-simulator.zip
+          retention-days: 30
 
       - name: Upload screenshots
         if: always()
