@@ -1,0 +1,55 @@
+import Foundation
+
+/// Storage shared between the app and its widgets / Live Activities through an App Group.
+enum SharedStore {
+    static let appGroup = "group.com.windowseat.shared"
+    private static let flightsKey = "flights.v1"
+    private static let friendsKey = "friends.v1"
+    private static let appearanceKey = "appearance"
+    private static let unitKey = "unit"
+
+    /// Falls back to standard defaults if the App Group isn't available (e.g. a signing tool dropped it).
+    static var defaults: UserDefaults { UserDefaults(suiteName: appGroup) ?? .standard }
+
+    static var isSharedContainerAvailable: Bool {
+        FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroup) != nil
+    }
+
+    private static let encoder = JSONEncoder()
+    private static let decoder = JSONDecoder()
+
+    static func loadFlights() -> [Flight]? {
+        guard let data = defaults.data(forKey: flightsKey) else { return nil }
+        return try? decoder.decode([Flight].self, from: data)
+    }
+
+    static func saveFlights(_ flights: [Flight]) {
+        if let data = try? encoder.encode(flights) { defaults.set(data, forKey: flightsKey) }
+    }
+
+    static func loadFriends() -> [Friend]? {
+        guard let data = defaults.data(forKey: friendsKey) else { return nil }
+        return try? decoder.decode([Friend].self, from: data)
+    }
+
+    static func saveFriends(_ friends: [Friend]) {
+        if let data = try? encoder.encode(friends) { defaults.set(data, forKey: friendsKey) }
+    }
+
+    static var unit: DistanceUnit {
+        get { DistanceUnit(rawValue: defaults.string(forKey: unitKey) ?? "") ?? .km }
+        set { defaults.set(newValue.rawValue, forKey: unitKey) }
+    }
+
+    /// The flight widgets should feature: airborne first, then the next departure.
+    static func featuredFlight(_ flights: [Flight], now: Date = .now) -> Flight? {
+        let active = flights.filter { $0.isActive(at: now) && $0.phase(at: now) != .cancelled }
+        if let flying = active.first(where: { $0.phase(at: now).isAirborne }) { return flying }
+        return active.filter { $0.phase(at: now) != .landed }.min { $0.depTime < $1.depTime }
+            ?? active.max { $0.arrTime < $1.arrTime }
+    }
+
+    static func upcoming(_ flights: [Flight], now: Date = .now) -> [Flight] {
+        flights.filter { $0.isActive(at: now) }.sorted { $0.depTime < $1.depTime }
+    }
+}
