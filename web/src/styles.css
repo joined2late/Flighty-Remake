@@ -332,5 +332,5 @@ a { color: inherit; text-decoration: none; }
 .aplink { background: none; border: 0; padding: 0; color: inherit; font: inherit; cursor: pointer; text-align: left; }
 .apchip { font-size: 13px; padding: 5px 10px; border-radius: 999px; font-weight: 600; }
 
-.plane-hero { display: grid; place-items: center; padding: 14px 0 6px; border-radius: 16px; background: linear-gradient(180deg, #3c7fe0 0%, #8fc0ff 100%); }
+.plane-hero { display: grid; place-items: center; padding: 16px 14px 12px; border-radius: 16px; background: linear-gradient(180deg, #3c7fe0 0%, #8fc0ff 100%); }
 [data-theme="dark"] .plane-hero { background: linear-gradient(180deg, #0e1b3d 0%, #2b4f8f 100%); }
