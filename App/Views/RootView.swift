@@ -17,6 +17,7 @@ struct RootView: View {
     @State private var passportPath: [Route] = []
     @State private var searchPath: [Route] = []
     @State private var showSettings = false
+    @State private var showPreview = false
     @State private var passportRange: PassportRange = .thisYear
     @State private var banner: String?
     @State private var addedCount = 0
@@ -66,6 +67,9 @@ struct RootView: View {
         }
         .sheet(isPresented: $showSettings) {
             SettingsView().environmentObject(store)
+        }
+        .fullScreenCover(isPresented: $showPreview) {
+            PreviewGalleryView()
         }
         .overlay(alignment: .top) {
             if let banner {
@@ -123,6 +127,11 @@ struct RootView: View {
             if let f = store.flights.first(where: { $0.phase().isAirborne }) ?? store.flights.first {
                 flightsPath = [.flight(f.id)]
             }
+        case "boarding":
+            if let f = store.flights.first(where: { $0.phase() == .boarding }) { flightsPath = [.flight(f.id)] }
+        case "landed":
+            if let f = store.flights.first(where: { $0.phase() == .landed && $0.baggage != nil }) { flightsPath = [.flight(f.id)] }
+        case "preview": showPreview = true
         case "search": tab = .search
         case "friends": tab = .friends
         case "passport": tab = .passport

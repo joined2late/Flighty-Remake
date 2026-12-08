@@ -13,6 +13,19 @@ final class FlightStore: ObservableObject {
     static let refreshTaskId = "com.windowseat.refresh"
 
     init() {
+        // Testing scenarios from launch arguments: -scenario empty | showcase
+        switch UserDefaults.standard.string(forKey: "scenario") {
+        case "empty":
+            flights = []; friends = []
+            persist()
+            return
+        case "showcase":
+            flights = Demo.showcase(); friends = Demo.seed().friends
+            persist()
+            return
+        default:
+            break
+        }
         if let f = SharedStore.loadFlights(), let fr = SharedStore.loadFriends() {
             flights = f; friends = fr
         } else {

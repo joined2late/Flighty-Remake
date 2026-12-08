@@ -74,6 +74,21 @@ enum Demo {
         return [build(airline, number, from, to, dep: zoned(date, hhmm, from.timeZone))]
     }
 
+    /// Screenshot / testing scenario: one flight boarding at its gate, one in the air,
+    /// one that just landed with its baggage belt, and one later in the week.
+    static func showcase(now: Date = .now) -> [Flight] {
+        func ap(_ c: String) -> Place { Airports.find(c)! }
+        var boarding = build("VA", "815", ap("SYD"), ap("MEL"), dep: now.addingTimeInterval(25 * M))
+        boarding.depEst = boarding.depSched; boarding.arrEst = boarding.arrSched
+        boarding.depTerminal = "2"; boarding.depGate = "41"; boarding.seat = "12F"
+        var landed = build("JQ", "501", ap("SYD"), ap("OOL"), dep: now.addingTimeInterval(-blockTime(ap("SYD"), ap("OOL")) - 12 * M))
+        landed.depEst = landed.depSched; landed.depActual = landed.depSched
+        landed.arrEst = landed.arrSched; landed.arrActual = landed.arrSched
+        landed.arrTerminal = "1"; landed.arrGate = "6"; landed.baggage = "4"; landed.seat = "7C"
+        let base = seed(now: now).flights
+        return [boarding, landed] + base
+    }
+
     /// Starting data so every screen has something in it.
     static func seed(now: Date = .now) -> (flights: [Flight], friends: [Friend]) {
         func ap(_ c: String) -> Place { Airports.find(c)! }

@@ -197,15 +197,6 @@ struct MapScaffold<Content: View>: View {
                 }
                 .scrollIndicators(.hidden)
                 .ignoresSafeArea(edges: .bottom)
-
-                // Soft fade behind the status bar so map labels don't run under the clock and battery.
-                LinearGradient(stops: [.init(color: Color(.systemBackground).opacity(0.9), location: 0),
-                                       .init(color: Color(.systemBackground).opacity(0.55), location: 0.55),
-                                       .init(color: .clear, location: 1)],
-                               startPoint: .top, endPoint: .bottom)
-                    .frame(height: geo.safeAreaInsets.top + 36)
-                    .ignoresSafeArea(edges: .top)
-                    .allowsHitTesting(false)
             }
         }
         .fullScreenCover(isPresented: $fullMap) {

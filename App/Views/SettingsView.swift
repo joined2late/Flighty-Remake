@@ -8,6 +8,7 @@ struct SettingsView: View {
     @AppStorage("appearance") private var appearance: AppearanceSetting = .system
     @AppStorage("developerMode") private var developerMode = false
     @State private var unit = SharedStore.unit
+    @State private var showPreview = false
 
     var body: some View {
         NavigationStack {
@@ -44,6 +45,9 @@ struct SettingsView: View {
                 }
 
                 Section {
+                    Button { showPreview = true } label: {
+                        Label("Preview widgets & Live Activity", systemImage: "rectangle.on.rectangle")
+                    }
                     Text("Touch and hold the Home Screen or Lock Screen, tap Edit, then Add Widget, and choose Window Seat.")
                         .font(.subheadline).foregroundStyle(.secondary)
                 } header: {
@@ -69,6 +73,7 @@ struct SettingsView: View {
                     Text("Window Seat runs entirely on free services.")
                 }
             }
+            .fullScreenCover(isPresented: $showPreview) { PreviewGalleryView() }
             .navigationTitle("Settings")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
