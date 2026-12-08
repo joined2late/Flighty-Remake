@@ -4,7 +4,7 @@ import { arrTime, depTime, fmtDuration } from "../lib/flight";
 import { isActive } from "../lib/store";
 import { connections, groupTrips } from "../lib/extras";
 import { FlightCard, Scaffold, SectionTitle, tint } from "../components/UI";
-import { Gear, Icon, Plus } from "../components/Icons";
+import { Chevron, Icon, Plus, Search as SearchIcon } from "../components/Icons";
 
 export function Home({ flights, now, theme, onOpen, onAdd, onSettings, onExpand }: {
   flights: Flight[]; now: number; theme: "light" | "dark";
@@ -27,9 +27,9 @@ export function Home({ flights, now, theme, onOpen, onAdd, onSettings, onExpand 
           <h1 className="title">My Flights</h1>
           <div className="subtitle">{upcoming.length ? `${upcoming.length} upcoming` : "No upcoming flights"}</div>
         </div>
-        <button className="gbtn glass" onClick={onSettings} aria-label="Settings"><Gear size={20} /></button>
-        <button className="gbtn prominent" onClick={onAdd} aria-label="Add flight"><Plus size={18} /></button>
+        <button className="gbtn glass" onClick={onSettings} aria-label="Settings"><Icon name="person" size={20} /></button>
       </div>
+      <button className="search-field" onClick={onAdd}><SearchIcon size={17} /> Search to add flights</button>
       <div className="segctl">
         <button className={section === "upcoming" ? "on" : ""} onClick={() => setSection("upcoming")}>Upcoming</button>
         <button className={section === "past" ? "on" : ""} onClick={() => setSection("past")}>Past</button>
@@ -55,17 +55,16 @@ export function Home({ flights, now, theme, onOpen, onAdd, onSettings, onExpand 
                   <span className="sec">{trip.flights.length} flights · {fmtDuration(arrTime(trip.flights[trip.flights.length - 1]) - depTime(trip.flights[0]))}</span>
                 </div>
                 {trip.flights.map((f, i) => (
-                  <div key={f.id} className="list">
-                    <FlightCard f={f} now={now} onClick={() => onOpen(f.id)} />
+                  <div key={f.id}>
+                    <FlightCard f={f} now={now} divider={i === trip.flights.length - 1} onClick={() => onOpen(f.id)} />
                     {i < trip.flights.length - 1 && (() => {
                       const c = connections(trip)[i];
                       return (
-                        <div style={{ display: "flex", gap: 10, alignItems: "center", padding: "0 6px" }}>
-                          <span style={{ color: tint(c.tone), width: 34, display: "grid", placeItems: "center" }}><Icon name="swap" size={18} /></span>
-                          <div>
-                            <div style={{ fontWeight: 600, fontSize: 15 }}>{fmtDuration(c.time)} connection in {c.airport.city}</div>
-                            <div style={{ fontSize: 12, color: tint(c.tone) }}>{c.verdict}</div>
-                          </div>
+                        <div className="conn-row" style={{ color: tint(c.tone) }}>
+                          <span className="grow">{fmtDuration(c.time)} at {c.airport.iata}</span>
+                          <Icon name="walk" size={15} strokeWidth={2.2} />
+                          <span>{c.tone === "red" ? "At risk" : c.tone === "orange" ? "Tight" : "Relaxed"}</span>
+                          <Chevron size={10} />
                         </div>
                       );
                     })()}

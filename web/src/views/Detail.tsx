@@ -52,18 +52,28 @@ export function Detail({ f, now, settings, theme, readOnly, onBack, onExpand, to
   const temp = weather ? (units === "mi" ? `${Math.round(weather.temp * 9 / 5 + 32)}°F` : `${Math.round(weather.temp)}°C`) : "";
   const model = f.aircraftModel?.match(/(A\d{3}|7\d7|E\d{3})/i)?.[1] ?? f.aircraftModel?.split(" ").pop() ?? "—";
 
-  const side = (kind: string, code: string, city: string, time: number, sched: number, tz: string, delay: number, l1: string, l2: string) => {
-    const tc = toneColor[delayTone(delay)];
+  const block = (arriving: boolean, pl: Flight["dep"], time: number, sched: number, delay: number, terminal?: string, gate?: string, belt?: string) => {
+    const bad = p === "cancelled";
+    const tc = bad ? "var(--red)" : toneColor[delayTone(delay)];
+    const word = bad ? "Cancelled" : delay <= -2 ? `${fmtDuration(-delay * 60_000)} Early` : delay < 2 ? "On Time" : `${fmtDuration(delay * 60_000)} Late`;
+    const left = time - now;
+    const count = arriving ? (left > 0 ? `Arrives in ${fmtDuration(left)}` : "Arrived") : (left > 0 ? `Departs in ${fmtDuration(left)}` : "Departed");
     return (
-      <div className="tile">
-        <div className="k">{kind}</div>
-        <div className="code">{code}</div>
-        <div className="sec" style={{ fontSize: 13 }}>{city}</div>
-        <div className="t num" style={{ color: tc }}>{fmtTime(time, tz)}</div>
-        <div style={{ fontSize: 12, fontWeight: 500, color: tc }}>{delayText(delay)}{Math.abs(delay) >= 2 ? ` · was ${fmtTime(sched, tz)}` : ""}</div>
-        <hr />
-        <div style={{ fontSize: 15, fontWeight: 600 }}>{l1}</div>
-        <div className="sec" style={{ fontSize: 13 }}>{l2}</div>
+      <div className="tblock">
+        <div className="ap"><span className={`arrow ${arriving ? "down" : "up"}`}><Icon name="external" size={10} strokeWidth={3} color="#fff" /></span>{pl.iata} • {pl.name}</div>
+        <div className="row2">
+          <div style={{ minWidth: 0 }}>
+            <div><span className="t num" style={{ color: tc }}>{fmtTime(time, pl.tz)}</span>{Math.abs(delay) >= 2 && <s className="sec was">{fmtTime(sched, pl.tz)}</s>}</div>
+            <div className="sub"><span style={{ color: tc, fontWeight: 500 }}>{word}</span><span className="sec"> • {count}</span></div>
+          </div>
+          <div className="pills">
+            <div style={{ display: "flex", gap: 6 }}>
+              {belt && <span className="ypill"><Icon name="bag" size={15} strokeWidth={2.4} />{belt}</span>}
+              {gate && <span className="ypill"><span style={{ display: "grid", transform: arriving ? "rotate(90deg)" : undefined }}><Icon name="external" size={13} strokeWidth={3} /></span>{gate}</span>}
+            </div>
+            <div className="sec" style={{ fontSize: 12 }}>{terminal ? (/terminal/i.test(terminal) ? terminal : `Terminal ${terminal}`) : gate ? "" : "Gate not set"}</div>
+          </div>
+        </div>
       </div>
     );
   };
@@ -84,31 +94,24 @@ export function Detail({ f, now, settings, theme, readOnly, onBack, onExpand, to
       </div>
       <Scaffold flights={[f]} now={now} theme={theme} selectedId={f.id} onExpand={onExpand}>
         <div className="list">
-          <div className="tile">
+          <div className="tile dcard">
             <div className="d-head">
-              <AirlineBadge code={f.airline} size={44} />
-              <div style={{ flex: 1 }}>
-                <div style={{ font: "600 24px var(--rounded)" }}>{f.airline} {f.number}</div>
-                <div className="sec" style={{ fontSize: 15 }}>{airlineName(f)} · {fmtDate(f.depSched, f.dep.tz, { weekday: "long", day: "numeric", month: "short" })}</div>
+              <AirlineBadge code={f.airline} size={36} />
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <div className="sec caps">{f.airline} {f.number} • {fmtDate(f.depSched, f.dep.tz, { weekday: "short", day: "numeric", month: "short" })}</div>
+                <div className="d-title">{f.dep.city} to {f.arr.city}</div>
               </div>
-              <Pill text={phaseLabel(f, now)} tone={h.tone} />
             </div>
-            <div className="big num" style={{ color: c, marginTop: 14 }}>{h.title}</div>
-            <div className="sec" style={{ fontSize: 15 }}>
-              {p === "landed" ? delayText(arrDelay(f)) : delayText(depDelay(f))} · {flying ? `${fmtDistance(km * (1 - t), units)} to go` : `${fmtDuration(arrTime(f) - depTime(f))} flight`}
+            <div className="band" style={{ background: `color-mix(in srgb, ${c} 16%, transparent)`, color: c }}>
+              <b className="num">{h.title}</b>
+              <div>{statusLine(f, now)}</div>
             </div>
-            <div style={{ fontSize: 15, fontWeight: 500, marginTop: 4 }}>{statusLine(f, now)}</div>
-            <div style={{ display: "flex", alignItems: "center", gap: 10, marginTop: 12, fontSize: 13, fontWeight: 600 }} className="sec">
-              <span>{f.dep.iata}</span><div style={{ flex: 1 }}><Track value={t} color={c} plane /></div><span>{f.arr.iata}</span>
+            <div className="d-body">
+              {block(false, f.dep, depTime(f), f.depSched, depDelay(f), f.depTerminal, f.depGate, undefined)}
+              <div className="mid sec"><Icon name="clock" size={14} /> {fmtDuration(arrTime(f) - depTime(f))} • {fmtDistance(km, units)}<span className="rule" /></div>
+              {block(true, f.arr, arrTime(f), f.arrSched, arrDelay(f), f.arrTerminal, f.arrGate, f.baggage)}
+              <div style={{ marginTop: 12 }}><Track value={t} color={c} plane={flying} /></div>
             </div>
-          </div>
-
-          <div className="board">
-            {side(p === "scheduled" || p === "boarding" ? "DEPARTS" : "DEPARTED", f.dep.iata, f.dep.city, depTime(f), f.depSched, f.dep.tz, depDelay(f),
-              f.depTerminal ? `Terminal ${f.depTerminal}` : "Terminal —", f.depGate ? `Gate ${f.depGate}` : "Gate not yet assigned")}
-            {side(p === "landed" ? "ARRIVED" : "ARRIVES", f.arr.iata, f.arr.city, arrTime(f), f.arrSched, f.arr.tz, arrDelay(f),
-              f.arrTerminal ? `Terminal ${f.arrTerminal}` : "Terminal —",
-              [f.arrGate && `Gate ${f.arrGate}`, f.baggage && `Belt ${f.baggage}`].filter(Boolean).join(" · ") || "Gate not yet assigned")}
           </div>
 
           <div className="tiles">

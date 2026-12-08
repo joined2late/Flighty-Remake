@@ -37,52 +37,58 @@ function statusTone(f: Flight, now: number): Tone {
 }
 
 /** Flight card: route with big times, duration and progress, then a status strip. Same as the app. */
-export function FlightCard({ f, now, onClick }: { f: Flight; now: number; onClick?: () => void }) {
+/** Flight row: countdown column, airline + code with the status, "City to City", then times with arrow icons. */
+export function FlightCard({ f, now, onClick, divider = true }: { f: Flight; now: number; onClick?: () => void; divider?: boolean }) {
   const p = phase(f, now);
-  const h = headline(f, now);
-  const tone = statusTone(f, now);
-  const color = tone === "neutral" ? "var(--sec)" : toneColor[tone];
+  const bad = p === "cancelled" || p === "diverted";
+  const live = p !== "scheduled" || depTime(f) - now < 24 * 3600_000;
+  const col = (delay: number) => (bad ? "var(--red)" : live ? toneColor[delayTone(delay)] : "var(--sec)");
+  const lead = (() => {
+    const state = (label: string, icon: ReactNode) => (
+      <><span className="lead-ico">{icon}</span><span className="unit">{label}</span></>
+    );
+    if (p === "enroute" || p === "departed") return state("IN AIR", <Plane size={14} />);
+    if (bad) return state(p === "cancelled" ? "CANCELLED" : "DIVERTED", <Icon name="close" size={13} strokeWidth={2.4} />);
+    if (p === "landed") {
+      if (now - arrTime(f) < 6 * 3600_000) return state("LANDED", <Icon name="check" size={14} strokeWidth={2.4} />);
+      const d = new Date(depTime(f));
+      return <><b className="big">{d.getDate()}</b><span className="unit">{d.toLocaleString("en", { month: "short" }).toUpperCase()}</span></>;
+    }
+    const mins = Math.max(0, Math.ceil((depTime(f) - now) / 60_000));
+    const [big, small] = mins >= 48 * 60 ? [`${Math.floor(mins / 1440)}`, "DAYS"] : mins >= 60 ? [`${Math.floor(mins / 60)}h`, `${mins % 60} MINUTES`] : [`${mins}`, mins === 1 ? "MINUTE" : "MINUTES"];
+    return <><b className="big num">{big}</b><span className="unit">{small}</span></>;
+  })();
   const status = (() => {
+    const s = (lead: string, value: string, color: string) => <><span className="sec">{lead}</span><b style={{ color }}>{value}</b></>;
     switch (p) {
-      case "cancelled": return "Cancelled";
-      case "diverted": return "Diverted";
-      case "landed": return arrDelay(f) >= 15 ? `Landed ${fmtDuration(arrDelay(f) * 60_000)} late` : "Landed on time";
+      case "cancelled": return <b style={{ color: "var(--red)" }}>Cancelled</b>;
+      case "diverted": return <b style={{ color: "var(--red)" }}>Diverted</b>;
+      case "landed": return s("Landed ", arrDelay(f) >= 15 ? `${fmtDuration(arrDelay(f) * 60_000)} late` : "on time", toneColor[delayTone(arrDelay(f))]);
       case "enroute":
-      case "departed": return `In the air · lands in ${h.countdown}`;
-      case "boarding": return "Boarding";
-      default: return depDelay(f) >= 15 ? `Delayed ${fmtDuration(depDelay(f) * 60_000)} · departs in ${h.countdown}` : `Departs in ${h.countdown}`;
+      case "departed": return s("Landing in ", fmtDuration(arrTime(f) - now), toneColor[delayTone(arrDelay(f))]);
+      default:
+        return live
+          ? s("Departs ", depDelay(f) >= 15 ? `${fmtDuration(depDelay(f) * 60_000)} late` : "On Time", toneColor[delayTone(depDelay(f))])
+          : <span className="sec">{relDay(depTime(f), f.dep.tz, now)}</span>;
     }
   })();
-  const place = p === "landed" || p === "enroute" || p === "departed"
-    ? (f.baggage ? `Belt ${f.baggage}` : f.arrGate ? `Gate ${f.arrGate}` : f.arrTerminal ? terminalShort(f.arrTerminal) : "")
-    : [f.depTerminal && terminalShort(f.depTerminal), f.depGate && `Gate ${f.depGate}`].filter(Boolean).join(" · ");
-  const end = (code: string, time: number, tz: string, city: string, delay: number, right = false) => (
-    <div className={`end ${right ? "r" : ""}`}>
-      <div className="code">{code}</div>
-      <div className="time num" style={{ color: Math.abs(delay) >= 15 ? toneColor[delayTone(delay)] : undefined }}>{fmtTime(time, tz)}</div>
-      <div className="city">{city}</div>
-    </div>
+  const point = (dir: "up" | "down", code: string, time: number, tz: string, delay: number) => (
+    <span className="pt" style={{ color: col(delay) }}>
+      <span className={`arrow ${dir}`} style={{ background: col(delay) }}><Icon name="external" size={10} strokeWidth={3} color="#fff" /></span>
+      {code} <span className="num">{fmtTime(time, tz)}</span>
+    </span>
   );
   return (
-    <button className="tile fcard press" onClick={onClick}>
-      <div className="top">
-        <AirlineBadge code={f.airline} size={26} />
-        <b>{f.airline} {f.number}</b>
-        <span className="sec" style={{ flex: 1, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{airlineFor(f.airline).name}</span>
-        <span className="sec">{relDay(depTime(f), f.dep.tz, now)}</span>
-      </div>
-      <div className="route">
-        {end(f.dep.iata, depTime(f), f.dep.tz, f.dep.city, depDelay(f))}
-        <div className="mid">
-          {fmtDuration(arrTime(f) - depTime(f))}
-          <Track value={progress(f, now)} color={tint(tone)} plane={p === "enroute" || p === "departed"} />
+    <button className={`frow press ${divider ? "div" : ""}`} onClick={onClick}>
+      <div className="lead">{lead}</div>
+      <div className="body">
+        <div className="l1">
+          <AirlineBadge code={f.airline} size={18} />
+          <span className="sec code">{f.airline} {f.number}</span>
+          <span className="st">{status}</span>
         </div>
-        {end(f.arr.iata, arrTime(f), f.arr.tz, f.arr.city, arrDelay(f), true)}
-      </div>
-      <div className="strip" style={{ background: tone === "neutral" ? "var(--tile)" : `color-mix(in srgb, ${toneColor[tone]} 14%, transparent)` }}>
-        <span className="dot" style={{ background: color }} />
-        <span className="grow">{status}</span>
-        <span className="sec">{place}</span>
+        <div className="l2"><b>{f.dep.city}</b> <span className="sec">to</span> <b>{f.arr.city}</b></div>
+        <div className="l3">{point("up", f.dep.iata, depTime(f), f.dep.tz, depDelay(f))}{point("down", f.arr.iata, arrTime(f), f.arr.tz, arrDelay(f))}</div>
       </div>
     </button>
   );

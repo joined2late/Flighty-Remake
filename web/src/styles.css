@@ -132,7 +132,7 @@ a { color: inherit; text-decoration: none; }
 
 /* ---------- Tiles / cards ---------- */
 .tile { background: var(--tile); border-radius: 24px; padding: 16px; }
-.list { display: flex; flex-direction: column; gap: 10px; }
+.list { display: flex; flex-direction: column; gap: 0; }
 .press { transition: transform 0.12s, filter 0.12s; display: block; width: 100%; text-align: left; }
 .press:hover { filter: brightness(0.98); }
 .segctl { display: flex; background: var(--tile); border-radius: 10px; padding: 2px; margin: 2px 0 6px; }
@@ -250,3 +250,46 @@ a { color: inherit; text-decoration: none; }
 .lock .la { position: absolute; left: 14px; right: 14px; bottom: 120px; border-radius: 26px; padding: 16px; color: var(--label); background: var(--glass); -webkit-backdrop-filter: blur(30px) saturate(1.8); backdrop-filter: blur(30px) saturate(1.8); }
 .lock .bottom { position: absolute; bottom: 40px; left: 46px; right: 46px; display: flex; justify-content: space-between; }
 .lock .bottom div { width: 50px; height: 50px; border-radius: 50%; display: grid; place-items: center; background: rgba(255, 255, 255, 0.16); -webkit-backdrop-filter: blur(20px); backdrop-filter: blur(20px); font-size: 20px; }
+
+/* ---------- Flight rows (list) ---------- */
+.frow { display: flex; align-items: center; gap: 12px; width: 100%; text-align: left; padding: 12px 0; position: relative; }
+.frow.div::after { content: ""; position: absolute; left: 70px; right: 0; bottom: 0; height: 0.5px; background: var(--sep, rgba(128,128,128,.3)); }
+.frow .lead { width: 58px; flex: none; display: flex; flex-direction: column; align-items: center; gap: 2px; }
+.frow .lead .big { font: 600 26px/1 var(--rounded); }
+.frow .lead .unit { font-size: 9px; font-weight: 600; color: var(--sec); letter-spacing: .02em; white-space: nowrap; }
+.frow .lead-ico { width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; background: var(--tile-strong); color: var(--sec); margin-bottom: 2px; }
+.frow .lead-ico svg { transform: rotate(90deg); }
+.frow .body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.frow .l1 { display: flex; align-items: center; gap: 6px; font-size: 12px; }
+.frow .l1 .code { font-weight: 500; }
+.frow .l1 .st { margin-left: auto; white-space: nowrap; }
+.frow .l2 { font-size: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.frow .l2 b { font-weight: 600; }
+.frow .l3 { display: flex; gap: 14px; font-size: 14px; font-weight: 500; }
+.frow .pt { display: inline-flex; align-items: center; gap: 4px; }
+.frow .arrow { width: 15px; height: 15px; border-radius: 50%; display: grid; place-items: center; }
+.frow .arrow.down svg { transform: rotate(90deg); }
+.conn-row { display: flex; align-items: center; gap: 6px; padding: 4px 0 8px 70px; font-size: 13px; font-weight: 600; }
+.conn-row .grow { flex: 1; }
+.search-field { display: flex; align-items: center; gap: 8px; width: 100%; padding: 10px 12px; border-radius: 12px; background: var(--tile); color: var(--sec); font-size: 16px; margin-bottom: 8px; }
+
+/* ---------- Flight detail card ---------- */
+.dcard { padding: 0; overflow: hidden; }
+.dcard .d-head { padding: 16px 16px 12px; align-items: center; }
+.dcard .caps { font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .02em; }
+.dcard .d-title { font: 600 22px/1.2 var(--font, inherit); }
+.dcard .band { padding: 10px 16px; font-size: 14px; }
+.dcard .band b { font-size: 16px; display: block; }
+.dcard .d-body { padding: 14px 16px 16px; display: flex; flex-direction: column; gap: 12px; }
+.tblock .ap { display: flex; align-items: center; gap: 6px; font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tblock .arrow { width: 16px; height: 16px; border-radius: 50%; display: grid; place-items: center; background: var(--sec); flex: none; }
+.tblock .arrow.down svg { transform: rotate(90deg); }
+.tblock .row2 { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; margin-top: 2px; }
+.tblock .t { font-size: 36px; white-space: nowrap; font-weight: 600; letter-spacing: -0.5px; line-height: 1.1; }
+.tblock .was { font-size: 12px; margin-left: 5px; white-space: nowrap; }
+.tblock .row2 > div:first-child > div:first-child { white-space: nowrap; }
+.tblock .sub { font-size: 13px; }
+.tblock .pills { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; padding-top: 6px; }
+.ypill { display: inline-flex; align-items: center; gap: 3px; background: #ffd60a; color: #000; font: 700 17px var(--rounded); padding: 3px 8px; border-radius: 8px; }
+.dcard .mid { display: flex; align-items: center; gap: 6px; font-size: 13px; }
+.dcard .mid .rule { flex: 1; height: 1px; background: var(--sep); margin-left: 4px; }
