@@ -315,3 +315,14 @@ a { color: inherit; text-decoration: none; }
 .tile.booking .bcode { background: none; border: 0; padding: 0; font: 600 17px ui-monospace, SFMono-Regular, Menlo, monospace; color: inherit; width: 100%; text-transform: uppercase; outline: none; }
 .tile.booking .bcode::placeholder { font: 400 15px var(--font, inherit); color: var(--secondary, #8e8e93); text-transform: none; }
 .tile.booking .paste { border: 0; border-radius: 999px; background: var(--blue); color: #fff; font: 700 12px/1 inherit; padding: 7px 12px; cursor: pointer; }
+
+.pcard { border-radius: 26px; padding: 18px; color: #fff; }
+.pcard.passport { background: linear-gradient(135deg, #3d2185, #211254); }
+.pcard.delays { background: linear-gradient(135deg, #8c1a24, #540d17); }
+.pcard .ptitle { font: 800 15px/1.2 inherit; letter-spacing: .4px; }
+.pcard .psub { font-size: 9px; font-weight: 600; letter-spacing: .8px; opacity: .7; margin-top: 2px; }
+.pcard .pgrid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 18px; margin: 14px 0; }
+.pcard .pgrid span { display: block; font-size: 10px; font-weight: 600; letter-spacing: .6px; opacity: .65; }
+.pcard .pgrid b { display: block; font: 700 26px/1.1 var(--rounded); white-space: nowrap; }
+.pcard .pgrid i { display: block; font-style: normal; font-size: 11px; opacity: .65; }
+.pcard .mrz { font: 500 10px ui-monospace, Menlo, monospace; opacity: .55; white-space: nowrap; overflow: hidden; }

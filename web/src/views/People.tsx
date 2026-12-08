@@ -124,15 +124,43 @@ export function Passport({ flights, now, settings, theme, onOpen, onExpand }: {
       </div>
       {past.length === 0 ? <div className="tile sec" style={{ textAlign: "center", padding: 26 }}>Flights you've taken in this period appear here.</div> : (
         <>
-          <div className="grid2">
-            {stat(String(past.length), "Flights", "plane")}
-            {stat(fmtDistance(km, settings.units), "Distance", "route")}
-            {stat(`${Math.floor(ms / 3.6e6)}h ${String(Math.round((ms % 3.6e6) / 6e4)).padStart(2, "0")}m`, "In the air", "clock")}
-            {stat(String(airports.size), "Airports", "building")}
-            {stat(String(airlines.size), "Airlines", "globe")}
-            {stat(`${Math.round((onTime / past.length) * 100)}%`, "On time", "check")}
-          </div>
-          <div className="tile" style={{ marginTop: 10 }}><b>{(km / 40075).toFixed(1)}× around the Earth</b><div className="sec" style={{ fontSize: 13 }}>{(km / 384400).toFixed(2)}× the way to the Moon</div></div>
+          {(() => {
+            const long = past.filter((f) => (f.distanceKm ?? 0) > 3940).length;
+            const lost = past.reduce((a, f) => a + Math.max(0, Math.round((arrTime(f) - f.arrSched) / 60000)), 0);
+            const late = past.filter((f) => (arrTime(f) - f.arrSched) / 60000 >= 15);
+            const avg = late.length ? Math.round(late.reduce((a, f) => a + (arrTime(f) - f.arrSched) / 60000, 0) / late.length) : 0;
+            const types = new Map<string, Flight[]>();
+            past.forEach((f) => { if (f.aircraftModel) types.set(f.aircraftModel, [...(types.get(f.aircraftModel) ?? []), f]); });
+            const topType = [...types.entries()].sort((a, b) => b[1].length - a[1].length)[0];
+            const hrs = (x: number) => `${Math.floor(x / 3.6e6)}h ${String(Math.round((x % 3.6e6) / 6e4)).padStart(2, "0")}m`;
+            const period = range === "all" ? "All-time" : String(range === "this" ? y : y - 1);
+            const mrz = (`P<WSEAT<<${past.length}FLT<<${Math.round(km)}KM<<${Math.floor(ms / 3.6e6)}H<<${airports.size}APT<<${airlines.size}AL` + "<".repeat(44)).slice(0, 44);
+            return (
+              <div className="list">
+                <div className="pcard passport">
+                  <div className="ptitle">{period.toUpperCase()} WINDOW SEAT PASSPORT</div>
+                  <div className="psub">PASSPORT • PASS • PASAPORTE</div>
+                  <div className="pgrid">
+                    <div><span>FLIGHTS</span><b>{past.length}</b><i>{long} Long Haul</i></div>
+                    <div><span>DISTANCE</span><b>{fmtDistance(km, settings.units)}</b><i>{(km / 40075).toFixed(1)}x around the world</i></div>
+                    <div><span>FLIGHT TIME</span><b>{hrs(ms)}</b></div>
+                    <div style={{ display: "flex", gap: 18 }}><div><span>AIRPORTS</span><b>{airports.size}</b></div><div><span>AIRLINES</span><b>{airlines.size}</b></div></div>
+                  </div>
+                  <div className="mrz">{mrz}</div>
+                </div>
+                <div className="pcard delays">
+                  <b style={{ font: "700 40px var(--rounded)" }}>{lost >= 120 ? `${Math.floor(lost / 60)}h ${lost % 60}m` : lost}</b>
+                  <div style={{ fontWeight: 600 }}>{lost >= 120 ? "lost to delays" : "minutes lost to delays"}</div>
+                  <div style={{ opacity: 0.8, fontSize: 14 }}>{late.length ? `${late.length} delayed flight${late.length > 1 ? "s" : ""} averaged ${fmtDuration(avg * 60000)} late.` : "No flight arrived 15m or more late."}</div>
+                </div>
+                <div className="tile">
+                  <div className="sec" style={{ fontSize: 13, fontWeight: 600 }}>Most flown aircraft</div>
+                  <div style={{ font: "700 22px var(--rounded)" }}>{topType ? topType[0] : "No aircraft yet"}</div>
+                  <div className="sec" style={{ fontSize: 13 }}>{topType ? `${topType[1].length} flight${topType[1].length > 1 ? "s" : ""} • ${Math.round(topType[1].reduce((a, f) => a + arrTime(f) - depTime(f), 0) / 3.6e6)} hours` : "Aircraft types appear once flights report them."}</div>
+                </div>
+              </div>
+            );
+          })()}
           <SectionTitle>Records</SectionTitle>
           <div className="list">
             {longest && <button className="tile press" onClick={() => onOpen(longest.id)}><div className="sec" style={{ fontSize: 12 }}>Longest flight</div><b>{longest.dep.iata} → {longest.arr.iata} · {fmtDuration(arrTime(longest) - depTime(longest))}</b></button>}
