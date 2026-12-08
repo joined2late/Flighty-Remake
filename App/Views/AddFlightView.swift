@@ -23,7 +23,6 @@ struct SearchFlightsView: View {
                     .padding(.top, 8)
 
                 ScrollView(.horizontal, showsIndicators: false) {
-                    GlassEffectContainer(spacing: 8) {
                         HStack(spacing: 8) {
                             ForEach(0..<7, id: \.self) { i in
                                 chip(i == 0 ? "Today" : i == 1 ? "Tomorrow" : Fmt.date(Calendar.current.date(byAdding: .day, value: i, to: .now)!, .current, "EEE d"),
@@ -33,9 +32,10 @@ struct SearchFlightsView: View {
                                 .labelsHidden()
                                 .onChange(of: customDate) { _, _ in dayOffset = 99 }
                         }
-                        .padding(.vertical, 4)
-                    }
+                        .padding(.vertical, 6)
+                        .padding(.horizontal, 2)
                 }
+                .scrollClipDisabled()
 
                 if query.isEmpty {
                     AirHeader("Popular from Australia")
@@ -79,8 +79,8 @@ struct SearchFlightsView: View {
                     }
                 }
             }
-            .padding(.horizontal, 16)
-            .padding(.bottom, 40)
+            .padding(.horizontal, 18)
+            .padding(.bottom, 160)
         }
         .scrollDismissesKeyboard(.interactively)
         .searchable(text: $query, prompt: "Flight number, e.g. QF11")
@@ -94,7 +94,7 @@ struct SearchFlightsView: View {
 
     private var sourceNote: String {
         switch FlightService.preferred {
-        case .demo: "Demo data · add an API key in Settings for real flights"
+        case .demo: "Search any flight number"
         case .aviationstack: "AviationStack · today's flights · \(Quota.remaining(.aviationstack)) calls left"
         case .aerodatabox: "AeroDataBox · any date · \(Quota.remaining(.aerodatabox)) calls left"
         }

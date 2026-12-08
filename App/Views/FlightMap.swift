@@ -140,46 +140,61 @@ struct FlightMap: View {
 }
 
 
-/// Map across the top of the screen with glass content scrolling over it.
-/// The map stays visible behind the cards; the expand button opens it full screen.
+/// Map across the top of the screen with a frosted glass panel that holds the screen's content.
+/// The panel scrolls up over the map; the expand button opens the map full screen.
 struct MapScaffold<Content: View>: View {
     let flights: [Flight]
     var mode: FlightMap.Mode = .live
-    var mapHeight: CGFloat = 340
+    var mapHeight: CGFloat = 330
     var onSelect: (String) -> Void = { _ in }
     @ViewBuilder var content: () -> Content
     @State private var fullMap = false
 
-    var body: some View {
-        ZStack(alignment: .top) {
-            FlightMap(flights: flights, mode: mode, sheetFraction: 0.6, showControls: false, onSelect: onSelect)
-                .ignoresSafeArea()
+    private let panelShape = UnevenRoundedRectangle(topLeadingRadius: 36, topTrailingRadius: 36, style: .continuous)
 
-            ScrollView {
-                VStack(alignment: .leading, spacing: 12) {
-                    Color.clear.frame(height: mapHeight)
-                        .overlay(alignment: .bottomTrailing) {
-                            Button { fullMap = true } label: {
-                                Image(systemName: "arrow.up.left.and.arrow.down.right")
-                                    .font(.system(size: 15, weight: .semibold))
-                                    .frame(width: 28, height: 28)
+    var body: some View {
+        GeometryReader { geo in
+            ZStack(alignment: .top) {
+                FlightMap(flights: flights, mode: mode, sheetFraction: 1 - mapHeight / max(1, geo.size.height),
+                          showControls: false, onSelect: onSelect)
+                    .frame(height: mapHeight + 80)
+                    .ignoresSafeArea(edges: .top)
+
+                ScrollView {
+                    VStack(spacing: 0) {
+                        Color.clear
+                            .frame(height: mapHeight - geo.safeAreaInsets.top)
+                            .contentShape(.rect)
+                            .onTapGesture { fullMap = true }
+                            .overlay(alignment: .bottomTrailing) {
+                                Button { fullMap = true } label: {
+                                    Image(systemName: "arrow.up.left.and.arrow.down.right")
+                                        .font(.system(size: 15, weight: .semibold))
+                                        .frame(width: 28, height: 28)
+                                }
+                                .buttonStyle(.glass)
+                                .buttonBorderShape(.circle)
+                                .padding(.trailing, 16)
+                                .padding(.bottom, 14)
                             }
-                            .buttonStyle(.glass)
-                            .buttonBorderShape(.circle)
-                            .padding(.bottom, 8)
+
+                        VStack(alignment: .leading, spacing: 12) {
+                            Capsule().fill(.secondary.opacity(0.35)).frame(width: 38, height: 5)
+                                .frame(maxWidth: .infinity)
+                                .padding(.top, 8)
+                                .padding(.bottom, 4)
+                            content()
                         }
-                    content()
+                        .padding(.horizontal, 18)
+                        // Room for the "now flying" bar and the tab bar.
+                        .padding(.bottom, 150)
+                        .frame(maxWidth: .infinity, minHeight: geo.size.height - mapHeight + geo.safeAreaInsets.top + geo.safeAreaInsets.bottom + 40,
+                               alignment: .top)
+                        .glassEffect(.regular.tint(Color(.systemBackground).opacity(0.72)), in: panelShape)
+                    }
                 }
-                .padding(.horizontal, 16)
-                .padding(.bottom, 40)
-            }
-            .scrollIndicators(.hidden)
-            .background(alignment: .bottom) {
-                // Soft fade so text below the map stays readable in light and dark mode.
-                LinearGradient(colors: [.clear, Color(.systemBackground).opacity(0.85)], startPoint: .top, endPoint: .bottom)
-                    .frame(height: 420)
-                    .ignoresSafeArea()
-                    .allowsHitTesting(false)
+                .scrollIndicators(.hidden)
+                .ignoresSafeArea(edges: .bottom)
             }
         }
         .fullScreenCover(isPresented: $fullMap) {

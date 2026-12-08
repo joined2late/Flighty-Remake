@@ -3,22 +3,22 @@ import SwiftUI
 // Liquid Glass building blocks (iOS 26). Content floats on glass over the map.
 
 extension View {
-    /// A rounded glass panel that lets the map show through.
-    func glassCard(radius: CGFloat = 28, padding: CGFloat = 18, tint: Color? = nil) -> some View {
+    /// A soft tile inside the frosted panel (the panel itself is the glass).
+    func glassCard(radius: CGFloat = 26, padding: CGFloat = 18, tint: Color? = nil) -> some View {
         self
             .padding(padding)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .glassEffect(tint.map { Glass.regular.tint($0.opacity(0.22)) } ?? .regular,
-                         in: .rect(cornerRadius: radius))
+            .background(tint.map { AnyShapeStyle($0.opacity(0.12)) } ?? AnyShapeStyle(.fill.quaternary),
+                        in: .rect(cornerRadius: radius, style: .continuous))
     }
 
-    /// Interactive glass for tappable cards: it reacts to touch.
-    func glassButtonCard(radius: CGFloat = 28, padding: CGFloat = 18) -> some View {
+    /// Tappable tile: same look, with a full-size hit area.
+    func glassButtonCard(radius: CGFloat = 26, padding: CGFloat = 18) -> some View {
         self
             .padding(padding)
             .frame(maxWidth: .infinity, alignment: .leading)
+            .background(.fill.quaternary, in: .rect(cornerRadius: radius, style: .continuous))
             .contentShape(.rect(cornerRadius: radius))
-            .glassEffect(.regular.interactive(), in: .rect(cornerRadius: radius))
     }
 }
 
@@ -58,8 +58,8 @@ struct AirHeader: View {
             }
         }
         .padding(.horizontal, 6)
-        .padding(.top, 18)
-        .padding(.bottom, 2)
+        .padding(.top, 14)
+        .padding(.bottom, 0)
     }
 }
 
