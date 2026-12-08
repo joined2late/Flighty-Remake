@@ -38,6 +38,13 @@ export function Detail({ f, now, settings, theme, readOnly, onBack, onExpand, to
 }) {
   const [weather, setWeather] = useState<Weather | null>(null);
   const [inbound, setInbound] = useState<Flight | null | undefined>(undefined);
+  const [ap, setAp] = useState<Flight["dep"] | null>(null);
+  const [apWeather, setApWeather] = useState<Weather | null | undefined>(undefined);
+  useEffect(() => {
+    if (!ap) return;
+    setApWeather(undefined);
+    weatherAt(ap.lat, ap.lon).then(setApWeather);
+  }, [ap]);
   useEffect(() => {
     weatherAt(f.arr.lat, f.arr.lon).then(setWeather);
     setInbound(undefined);
@@ -62,7 +69,7 @@ export function Detail({ f, now, settings, theme, readOnly, onBack, onExpand, to
     const count = arriving ? (left > 0 ? `Arrives in ${fmtDuration(left)}` : `${fmtDuration(-left)} ago`) : (left > 0 ? `Departs in ${fmtDuration(left)}` : `${fmtDuration(-left)} ago`);
     return (
       <div className="tblock">
-        <div className="ap"><span className={`arrow ${arriving ? "down" : "up"}`}><Icon name="external" size={10} strokeWidth={3} color="#fff" /></span>{pl.iata} • {pl.name}</div>
+        <button className="ap aplink" onClick={() => setAp(pl)}><span className={`arrow ${arriving ? "down" : "up"}`}><Icon name="external" size={10} strokeWidth={3} color="#fff" /></span>{pl.iata} • {pl.name}<span className="ter" style={{ marginLeft: 4 }}>›</span></button>
         <div className="row2">
           <div style={{ minWidth: 0 }}>
             <div><span className="t num" style={{ color: tc }}>{fmtTime(time, pl.tz)}</span>{Math.abs(delay) >= 2 && <s className="sec was">{fmtTime(sched, pl.tz)}</s>}</div>
@@ -249,6 +256,39 @@ export function Detail({ f, now, settings, theme, readOnly, onBack, onExpand, to
           </div>
         )}
       </Scaffold>
+      {ap && (() => {
+        const delay = f.dep.iata === ap.iata ? depDelay(f) : arrDelay(f);
+        const tone = delayTone(delay);
+        const t = apWeather ? (units === "mi" ? `${Math.round(apWeather.temp * 9 / 5 + 32)}°F` : `${Math.round(apWeather.temp)}°C`) : "";
+        return (
+          <>
+            <div className="sheet-backdrop" onClick={() => setAp(null)} />
+            <div className="sheet">
+              <div className="bar"><span /><h2>Airport</h2><button className="gbtn glass" style={{ width: 36, height: 36 }} onClick={() => setAp(null)} aria-label="Close"><Icon name="check" size={17} strokeWidth={2.6} /></button></div>
+              <div style={{ display: "flex", gap: 8 }}>
+                <span className="chip glass apchip">{ap.iata}</span>
+                <span className="chip glass apchip num">{fmtTime(now, ap.tz)}</span>
+              </div>
+              <h2 style={{ margin: "10px 0 2px", fontSize: 24 }}>{ap.name}</h2>
+              <div className="sec caps" style={{ fontSize: 12, fontWeight: 600 }}>{ap.city}</div>
+              <div className="list" style={{ marginTop: 14 }}>
+                <div className="tile" style={{ display: "flex", alignItems: "center", gap: 8, fontWeight: 600 }}>
+                  <span style={{ width: 9, height: 9, borderRadius: 5, background: toneColor[tone] }} />
+                  {tone === "red" ? "Major delays on your flight here" : tone === "orange" ? "Some delay on your flight here" : "Your flight here is on time"}
+                </div>
+                <div className="tile" style={{ display: "flex", alignItems: "center", gap: 14 }}>
+                  <Icon name={apWeather ? weatherIcon(apWeather.code) : "cloud"} size={28} />
+                  <div><div className="sec" style={{ fontSize: 12, fontWeight: 600 }}>Weather now</div><b>{apWeather ? `${t} · ${weatherText(apWeather.code)}` : apWeather === null ? "Weather unavailable" : "Loading…"}</b></div>
+                </div>
+                <a className="tile" href={`https://maps.apple.com/?q=${encodeURIComponent(ap.name + " Airport")}&ll=${ap.lat},${ap.lon}`} target="_blank" rel="noreferrer" style={{ display: "flex", gap: 12, alignItems: "center", color: "inherit", textDecoration: "none" }}>
+                  <Icon name="map" size={18} color="var(--blue)" /> Open {ap.iata} in Apple Maps
+                </a>
+              </div>
+              <div className="sec" style={{ fontSize: 12, marginTop: 10 }}>Delay information comes from your tracked flight, not from the airport itself.</div>
+            </div>
+          </>
+        );
+      })()}
     </>
   );
 }
