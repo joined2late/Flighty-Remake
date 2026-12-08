@@ -60,6 +60,7 @@ struct PassportView: View {
                     .foregroundStyle(.secondary).frame(maxWidth: .infinity).glassCard(padding: 28)
             } else {
                 PassportCards(past: past, periodLabel: range.label)
+                FlightsPerChart(past: past)
 
                 AirHeader("Records")
                 if let l = longest { record("Longest flight", l, symbol: "arrow.up.right") }
