@@ -155,7 +155,7 @@ struct MapScaffold<Content: View>: View {
     var body: some View {
         GeometryReader { geo in
             ZStack(alignment: .top) {
-                FlightMap(flights: flights, mode: mode, sheetFraction: 1 - mapHeight / max(1, geo.size.height),
+                FlightMap(flights: flights, mode: mode, sheetFraction: Double(1 - mapHeight / max(1, geo.size.height)),
                           showControls: false, onSelect: onSelect)
                     .frame(height: mapHeight + 80)
                     .ignoresSafeArea(edges: .top)
