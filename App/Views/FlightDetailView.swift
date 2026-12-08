@@ -9,6 +9,7 @@ struct FlightDetailView: View {
     @State private var inbound: Flight?
     @State private var inboundLoaded = false
     @State private var message: String?
+    @State private var airport: Place?
 
     private var isMine: Bool { store.flights.contains { $0.id == flightId } }
 
@@ -26,6 +27,7 @@ struct FlightDetailView: View {
             }
         }
         .navigationBarTitleDisplayMode(.inline)
+        .sheet(item: $airport) { AirportSheet(place: $0).environmentObject(store) }
         .alert(message ?? "", isPresented: Binding(get: { message != nil }, set: { if !$0 { message = nil } })) {
             Button("OK", role: .cancel) {}
         }
@@ -71,7 +73,7 @@ struct FlightDetailView: View {
             VStack(alignment: .leading, spacing: 14) {
                 TimeBlock(arriving: false, place: f.dep, time: f.depTime, sched: f.depSched, delay: f.depDelay,
                           cancelled: p == .cancelled, now: now,
-                          terminal: f.depTerminal, gate: f.depGate, belt: nil)
+                          terminal: f.depTerminal, gate: f.depGate, belt: nil, onAirport: { airport = f.dep })
                 HStack(spacing: 6) {
                     Image(systemName: "clock")
                     Text("\(Fmt.duration(f.duration)) • \(Fmt.distance(f.routeKm, SharedStore.unit))")
@@ -80,7 +82,7 @@ struct FlightDetailView: View {
                 .font(.footnote).foregroundStyle(.secondary)
                 TimeBlock(arriving: true, place: f.arr, time: f.arrTime, sched: f.arrSched, delay: f.arrDelay,
                           cancelled: p == .cancelled, now: now,
-                          terminal: f.arrTerminal, gate: f.arrGate, belt: f.baggage)
+                          terminal: f.arrTerminal, gate: f.arrGate, belt: f.baggage, onAirport: { airport = f.arr })
                 FlightProgressBar(progress: f.progress(at: now), tint: tint, showPlane: p.isAirborne)
                     .frame(height: 14)
             }
@@ -524,16 +526,23 @@ struct TimeBlock: View {
     let terminal: String?
     let gate: String?
     let belt: String?
+    var onAirport: (() -> Void)?
 
     var body: some View {
         let color: Color = cancelled ? .red : Tone.forDelay(delay).color
         VStack(alignment: .leading, spacing: 4) {
+            Button { onAirport?() } label: {
             HStack(spacing: 6) {
                 Image(systemName: arriving ? "arrow.down.right.circle.fill" : "arrow.up.right.circle.fill")
                     .foregroundStyle(time > now ? AnyShapeStyle(.secondary) : AnyShapeStyle(color))
                 Text("\(place.iata) • \(place.name)").lineLimit(1)
+                if onAirport != nil { Image(systemName: "chevron.right").font(.caption2.weight(.bold)).foregroundStyle(.tertiary) }
             }
             .font(.subheadline.weight(.semibold))
+            .foregroundStyle(.primary)
+            }
+            .buttonStyle(.plain)
+            .disabled(onAirport == nil)
 
             HStack(alignment: .top, spacing: 8) {
                 VStack(alignment: .leading, spacing: 2) {
@@ -650,4 +659,8 @@ struct BookingCodeCard: View {
     static func clean(_ s: String) -> String {
         String(s.uppercased().filter { $0.isLetter || $0.isNumber }.prefix(12))
     }
+}
+
+extension Place: Identifiable {
+    var id: String { iata }
 }
