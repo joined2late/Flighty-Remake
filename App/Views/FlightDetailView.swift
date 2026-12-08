@@ -88,6 +88,8 @@ struct FlightDetailView: View {
         }
         .glassCard(radius: 32, padding: 0)
 
+        if isMine { BookingCodeCard(code: f.booking) { v in store.update(f.id) { $0.booking = v } } }
+
         // Quick facts
         HStack(spacing: 10) {
             Tile(label: "Seat", value: f.seat ?? "—", symbol: "carseat.right")
@@ -144,8 +146,20 @@ struct FlightDetailView: View {
         }
 
         // Where's my plane?
-        AirHeader("Inbound plane")
+        AirHeader("Where's My Plane?")
         VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 10) {
+                Image(systemName: "airplane").font(.system(size: 26, weight: .light)).foregroundStyle(.white)
+                    .frame(width: 52, height: 40)
+                    .background(LinearGradient(colors: [Color(red: 0.25, green: 0.5, blue: 0.95), Color(red: 0.55, green: 0.75, blue: 1)],
+                                               startPoint: .top, endPoint: .bottom), in: .rect(cornerRadius: 10, style: .continuous))
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(f.aircraftModel ?? "Aircraft not assigned yet").font(.subheadline.weight(.semibold))
+                    Text(f.aircraftReg.map { "Registration \($0)" } ?? "Registration not known yet")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+            }
+            Divider().opacity(0.5)
             if let i = inbound {
                 let ih = i.headline(at: now)
                 HStack(spacing: 12) {
@@ -220,8 +234,6 @@ struct FlightDetailView: View {
             AirHeader("Your trip")
             VStack(spacing: 12) {
                 EditField(label: "Seat", text: f.seat) { v in store.update(f.id) { $0.seat = v } }
-                Divider().opacity(0.5)
-                EditField(label: "Booking", text: f.booking) { v in store.update(f.id) { $0.booking = v?.uppercased() } }
                 Divider().opacity(0.5)
                 EditField(label: "Notes", text: f.notes) { v in store.update(f.id) { $0.notes = v } }
                 Divider().opacity(0.5)
@@ -582,5 +594,60 @@ struct TimeBlock: View {
                 .padding(.horizontal, 9).padding(.vertical, 4)
                 .background(Color(hex: "#FFD60A"), in: .rect(cornerRadius: 8, style: .continuous))
         }
+    }
+}
+
+/// Booking reference: tap to type it, or paste it from the clipboard.
+struct BookingCodeCard: View {
+    let code: String?
+    let onChange: (String?) -> Void
+    @State private var editing = false
+    @State private var text = ""
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(systemName: "ticket.fill").font(.title3).foregroundStyle(.secondary).frame(width: 28)
+            VStack(alignment: .leading, spacing: 1) {
+                Text("Booking Code").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                if editing {
+                    TextField("ABC123", text: $text)
+                        .font(.headline.monospaced())
+                        .textInputAutocapitalization(.characters)
+                        .autocorrectionDisabled()
+                        .focused($focused)
+                        .onSubmit(save)
+                        .onChange(of: focused) { _, f in if !f { save() } }
+                } else {
+                    Text(code ?? "Tap to Edit")
+                        .font(code == nil ? .subheadline : .headline.monospaced())
+                        .foregroundStyle(code == nil ? .secondary : .primary)
+                }
+            }
+            .contentShape(.rect)
+            .onTapGesture { text = code ?? ""; editing = true; focused = true }
+            Spacer()
+            PasteButton(payloadType: String.self) { items in
+                guard let first = items.first else { return }
+                let cleaned = Self.clean(first)
+                Task { @MainActor in if !cleaned.isEmpty { onChange(cleaned) } }
+            }
+            .labelStyle(.titleOnly)
+            .buttonBorderShape(.capsule)
+            .controlSize(.small)
+            .tint(.blue)
+        }
+        .glassCard()
+    }
+
+    private func save() {
+        editing = false
+        let v = Self.clean(text)
+        onChange(v.isEmpty ? nil : v)
+    }
+
+    /// Keeps letters and digits only, upper-cased, at most 12 characters.
+    static func clean(_ s: String) -> String {
+        String(s.uppercased().filter { $0.isLetter || $0.isNumber }.prefix(12))
     }
 }

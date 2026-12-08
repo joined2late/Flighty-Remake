@@ -30,6 +30,8 @@ async function weatherAt(lat: number, lon: number): Promise<Weather | null> {
 const weatherIcon = (c: number) => (c === 0 ? "sun" : c <= 2 ? "cloudSun" : c === 3 ? "cloud" : c <= 48 ? "fog" : c <= 67 ? "rain" : c <= 77 ? "snow" : c <= 82 ? "rain" : "storm");
 const weatherText = (c: number) => (c === 0 ? "Clear" : c <= 2 ? "Partly cloudy" : c === 3 ? "Overcast" : c <= 48 ? "Fog" : c <= 67 ? "Rain" : c <= 77 ? "Snow" : c <= 82 ? "Showers" : "Thunderstorms");
 
+const cleanCode = (s: string) => s.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 12);
+
 export function Detail({ f, now, settings, theme, readOnly, onBack, onExpand, toast }: {
   f: Flight; now: number; settings: Settings; theme: "light" | "dark"; readOnly?: boolean;
   onBack: () => void; onExpand: () => void; toast: (m: string) => void;
@@ -126,6 +128,21 @@ export function Detail({ f, now, settings, theme, readOnly, onBack, onExpand, to
             </div>
           </div>
 
+          {!readOnly && (
+            <div className="tile booking">
+              <Icon name="wallet" size={22} />
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <div className="sec" style={{ fontSize: 12, fontWeight: 600 }}>Booking Code</div>
+                <input className="bcode" defaultValue={f.booking ?? ""} key={f.booking ?? ""} placeholder="Tap to Edit"
+                  onBlur={(e) => actions.updateFlight(f.id, { booking: cleanCode(e.target.value) || undefined })} />
+              </div>
+              <button className="paste" onClick={async () => {
+                try { const t = cleanCode(await navigator.clipboard.readText()); if (t) actions.updateFlight(f.id, { booking: t }); else toast("Clipboard has no booking code"); }
+                catch { toast("Clipboard not available"); }
+              }}>PASTE</button>
+            </div>
+          )}
+
           <div className="tiles">
             <div className="tile"><div className="k">Seat</div><div className="v">{f.seat || "—"}</div></div>
             <div className="tile"><div className="k">Aircraft</div><div className="v">{model}</div></div>
@@ -155,7 +172,7 @@ export function Detail({ f, now, settings, theme, readOnly, onBack, onExpand, to
           </div>
         </div>
 
-        <SectionTitle>Inbound plane</SectionTitle>
+        <SectionTitle>Where's My Plane?</SectionTitle>
         <div className="tile">
           {inbound === undefined ? (
             <button style={{ color: "var(--blue)", fontWeight: 500 }} onClick={() => setInbound(demoInbound(f))}><span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}><Icon name="radar" size={17} /> Find the plane flying in for this flight</span></button>
@@ -212,7 +229,6 @@ export function Detail({ f, now, settings, theme, readOnly, onBack, onExpand, to
             <SectionTitle>Your trip</SectionTitle>
             <div className="tile rows">
               <label className="row"><span className="grow">Seat</span><input defaultValue={f.seat ?? ""} placeholder="Add" onBlur={(e) => actions.updateFlight(f.id, { seat: e.target.value.trim() || undefined })} /></label>
-              <label className="row"><span className="grow">Booking</span><input defaultValue={f.booking ?? ""} placeholder="Add" onBlur={(e) => actions.updateFlight(f.id, { booking: e.target.value.trim().toUpperCase() || undefined })} /></label>
               <div className="row"><span className="grow">Notifications</span><Switch on={!!f.notify} onChange={(v) => actions.updateFlight(f.id, { notify: v })} /></div>
             </div>
           </>

@@ -310,3 +310,8 @@ a { color: inherit; text-decoration: none; }
 .fchip { display: inline-flex; align-items: center; gap: 6px; border: 0; border-radius: 999px; padding: 6px 12px; font: 500 14px/1 inherit; color: inherit; white-space: nowrap; cursor: pointer; }
 .fchip.on { background: var(--blue) !important; color: #fff; }
 .fchip .fav { width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; color: #fff; font: 700 10px/1 var(--rounded); }
+
+.tile.booking { display: flex; align-items: center; gap: 12px; }
+.tile.booking .bcode { background: none; border: 0; padding: 0; font: 600 17px ui-monospace, SFMono-Regular, Menlo, monospace; color: inherit; width: 100%; text-transform: uppercase; outline: none; }
+.tile.booking .bcode::placeholder { font: 400 15px var(--font, inherit); color: var(--secondary, #8e8e93); text-transform: none; }
+.tile.booking .paste { border: 0; border-radius: 999px; background: var(--blue); color: #fff; font: 700 12px/1 inherit; padding: 7px 12px; cursor: pointer; }
