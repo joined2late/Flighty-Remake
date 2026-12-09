@@ -107,6 +107,8 @@ struct PassportView: View {
                     }
                 }
                 .glassCard()
+
+                PastFlightsLog(flights: past) { path.append(.flight($0)) }
             }
         }
         .toolbar(.hidden, for: .navigationBar)
@@ -140,5 +142,106 @@ private struct Stat: View {
             Text(label).font(.footnote).foregroundStyle(.secondary)
         }
         .glassCard(radius: 24, padding: 16)
+    }
+}
+
+
+/// "Past Flights": every past flight, sorted by date, airport, airline, aircraft or tail, grouped by year or key.
+struct PastFlightsLog: View {
+    enum Sort: String, CaseIterable, Identifiable {
+        case date = "Date", from = "From", to = "To", airline = "Airline", aircraft = "Aircraft", tail = "Tail"
+        var id: String { rawValue }
+    }
+
+    let flights: [Flight]
+    let open: (String) -> Void
+    @State private var sort: Sort = .date
+    @State private var descending = true
+    @State private var search = ""
+    @State private var searching = false
+
+    private func key(_ f: Flight) -> String {
+        switch sort {
+        case .date: Fmt.date(f.depSched, f.dep.timeZone, "yyyy")
+        case .from: f.dep.city
+        case .to: f.arr.city
+        case .airline: Airlines.find(f.airline).name
+        case .aircraft: f.aircraftModel ?? "Unknown aircraft"
+        case .tail: f.aircraftReg ?? "Unknown tail"
+        }
+    }
+
+    var body: some View {
+        let shown = flights
+            .filter { f in
+                search.isEmpty || "\(f.code) \(f.dep.city) \(f.arr.city) \(f.dep.iata) \(f.arr.iata) \(f.aircraftModel ?? "") \(f.aircraftReg ?? "")"
+                    .localizedCaseInsensitiveContains(search)
+            }
+            .sorted { a, b in
+                if sort == .date { return descending ? a.depTime > b.depTime : a.depTime < b.depTime }
+                let ka = key(a), kb = key(b)
+                return ka == kb ? a.depTime > b.depTime : (descending ? ka < kb : ka > kb)
+            }
+        var groups: [(String, [Flight])] = []
+        for f in shown {
+            let k = key(f)
+            if let i = groups.firstIndex(where: { $0.0 == k }) { groups[i].1.append(f) } else { groups.append((k, [f])) }
+        }
+        return VStack(alignment: .leading, spacing: 8) {
+            Text("Past Flights").font(.title2.weight(.bold)).padding(.top, 18)
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 4) {
+                    Button { searching.toggle() } label: {
+                        Image(systemName: "magnifyingglass").frame(width: 38, height: 38)
+                            .overlay(Circle().stroke(Color.primary.opacity(0.12)))
+                    }
+                    ForEach(Sort.allCases) { s in
+                        Button {
+                            if sort == s { descending.toggle() } else { sort = s; descending = s == .date }
+                        } label: {
+                            Text(s.rawValue + (sort == s ? (descending ? " ↓" : " ↑") : ""))
+                                .padding(.horizontal, 12).frame(height: 38)
+                                .foregroundStyle(sort == s ? Color.primary : Color.secondary)
+                                .overlay(Capsule().stroke(sort == s ? Color.primary.opacity(0.12) : .clear))
+                        }
+                    }
+                }
+                .buttonStyle(.plain)
+            }
+            if searching {
+                TextField("Flight, city, aircraft or tail", text: $search)
+                    .padding(.horizontal, 12).frame(height: 40)
+                    .background(Color(.tertiarySystemFill), in: .rect(cornerRadius: 12, style: .continuous))
+            }
+            ForEach(groups, id: \.0) { group in
+                HStack {
+                    Text(group.0)
+                    Spacer()
+                    Text("\(group.1.count) FLIGHT\(group.1.count == 1 ? "" : "S")").font(.subheadline).foregroundStyle(.secondary)
+                }
+                .padding(.top, 14)
+                Divider()
+                ForEach(group.1) { f in
+                    Button { open(f.id) } label: {
+                        HStack(spacing: 14) {
+                            AirlineBadge(code: f.airline, size: 30)
+                            VStack(alignment: .leading, spacing: 2) {
+                                HStack {
+                                    Text("\(f.code)  \(f.dep.iata) → \(f.arr.iata)")
+                                    Spacer()
+                                    Text(Fmt.date(f.depSched, f.dep.timeZone, "d MMM yyyy"))
+                                }
+                                .font(.subheadline).foregroundStyle(.secondary)
+                                (Text(f.dep.city).fontWeight(.semibold) + Text(" to ") + Text(f.arr.city).fontWeight(.semibold))
+                                    .lineLimit(1)
+                            }
+                        }
+                        .padding(.vertical, 8)
+                        .contentShape(.rect)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        }
     }
 }
