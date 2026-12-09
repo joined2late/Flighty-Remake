@@ -101,8 +101,8 @@ export function Detail({ f, now, settings, theme, readOnly, onBack, onDelete, to
     const sched = arriving ? f.arrSched : f.depSched;
     const delay = arriving ? arrDelay(f) : depDelay(f);
     const bad = p === "cancelled";
-    const tone = bad ? "red" : delayTone(delay);
-    const tc = tone === "green" ? "var(--gtext)" : toneColor[tone];
+    // Any lateness shows red on the big time (as in the reference); early and on time show green.
+    const tc = bad || delay >= 2 ? "var(--red)" : "var(--gtext)";
     const word = bad ? "Cancelled" : delay <= -2 ? `${fmtDuration(-delay * 60_000)} Early` : delay < 2 ? "On Time" : `${fmtDuration(delay * 60_000)} Late`;
     const left = time - now;
     const count = left > 0 ? `${arriving ? "Arrives" : "Departs"} in ${fmtDuration(left)}` : `${fmtDuration(-left)} ago`;

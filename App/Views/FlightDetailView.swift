@@ -529,7 +529,8 @@ struct TimeBlock: View {
     var onAirport: (() -> Void)?
 
     var body: some View {
-        let color: Color = cancelled ? .red : Tone.forDelay(delay).color
+        // Any lateness shows red on the big time; early and on time show green.
+        let color: Color = cancelled || delay >= 2 ? .red : .green
         VStack(alignment: .leading, spacing: 4) {
             Button { onAirport?() } label: {
             HStack(spacing: 6) {
@@ -601,7 +602,7 @@ struct TimeBlock: View {
                 .font(.system(size: 17, weight: .bold, design: .rounded))
                 .foregroundStyle(.black)
                 .padding(.horizontal, 9).padding(.vertical, 4)
-                .background(Color(hex: "#FFD60A"), in: .rect(cornerRadius: 8, style: .continuous))
+                .background(Color(hex: "#FFC81E"), in: .rect(cornerRadius: 9, style: .continuous))
         }
     }
 }
