@@ -20,6 +20,7 @@ struct RootView: View {
     @State private var showPreview = false
     @State private var passportRange: PassportPeriod = .all
     @State private var showPrefs = false
+    @State private var showAircraft = false
     @State private var banner: String?
     @State private var addedCount = 0
 
@@ -66,6 +67,7 @@ struct RootView: View {
                 .environmentObject(store)
         }
         .sheet(isPresented: $showPrefs) { SettingsView().environmentObject(store) }
+        .fullScreenCover(isPresented: $showAircraft) { AircraftGallery() }
         .fullScreenCover(isPresented: $showPreview) {
             PreviewGalleryView()
         }
@@ -138,6 +140,7 @@ struct RootView: View {
         case "friends", "friendIntro": tab = .friends
         case "passportStats", "delayReport": tab = .passport
         case "prefs": showPrefs = true
+        case "aircraft": showAircraft = true
         case "passport": tab = .passport
         case "settings": showSettings = true
         default: break

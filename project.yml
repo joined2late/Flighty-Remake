@@ -19,6 +19,12 @@ targets:
     sources:
       - App
       - Shared
+      # Aircraft images and the rules that pick them, shared with the browser demo
+      - path: web/public/aircraft
+        type: folder
+        buildPhase: resources
+      - path: web/src/aircraft/models.json
+        buildPhase: resources
     info:
       path: App/Info.plist
       properties:

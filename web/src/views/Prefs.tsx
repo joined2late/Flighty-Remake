@@ -44,7 +44,7 @@ export function Prefs({ settings, onClose, onPreview, toast }: { settings: Setti
         {item("ma2", "trash", "Remove All Flights", undefined, () => { if (confirm("Remove all your flights and friends from this browser?")) { actions.clearAll(); toast("All flights and friends removed"); onClose(); } })}
 
         <div className="cap2">HELP</div>
-        {item("he1", "question", "About This Demo", undefined, undefined, <span className="sec">Your flights are saved in this browser only. Flight data comes from AeroDataBox or AviationStack with your own free key, known routes from adsb.lol, weather from Open-Meteo and radar from RainViewer. Sample flights are made up and never use a key.</span>)}
+        {item("he1", "question", "About This Demo", undefined, undefined, <span className="sec">Your flights are saved in this browser only. Flight data comes from AeroDataBox or AviationStack with your own free key, known routes from adsb.lol, weather from Open-Meteo and radar from RainViewer. Aircraft images are rendered from FlightGear and Flightradar24 3D models (GPL-2.0). Sample flights are made up and never use a key.</span>)}
 
         <div className="cap2">DEVELOPER</div>
         <div className="it" style={{ cursor: "default" }}><span className="ic"><Icon name="code" size={24} /></span>Developer Mode<span className="r"><Switch on={!!settings.developer} onChange={(v) => actions.setSettings({ developer: v })} /></span></div>

@@ -12,6 +12,8 @@ struct FlightDetailView: View {
     @State private var confirmDelete = false
     @State private var showBooking = false
     @State private var showShare = false
+    /// Detailed Timetable open or closed, remembered for every flight.
+    @AppStorage("timetableOpen") private var timetableOpen = false
 
     private var isMine: Bool { store.flights.contains { $0.id == flightId } }
 
@@ -201,10 +203,24 @@ struct FlightDetailView: View {
 
         // Detailed Timetable
         VStack(alignment: .leading, spacing: 4) {
-            Text("Detailed Timetable").font(.title2.weight(.semibold))
-            Text("Scheduled and Estimated").font(.subheadline).foregroundStyle(.secondary)
-            TimetableGrid(f: f)
-            Text("Take off and landing use typical taxi times.").font(.caption).foregroundStyle(.secondary).padding(.top, 6)
+            Button { withAnimation(.snappy) { timetableOpen.toggle() } } label: {
+                HStack {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Detailed Timetable").font(.title2.weight(.semibold))
+                        Text("Scheduled and Estimated").font(.subheadline).foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Image(systemName: "chevron.down").font(.body.weight(.semibold)).foregroundStyle(.tertiary)
+                        .rotationEffect(.degrees(timetableOpen ? 180 : 0))
+                }
+                .contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+            .accessibilityValue(timetableOpen ? "Expanded" : "Collapsed")
+            if timetableOpen {
+                TimetableGrid(f: f)
+                Text("Take off and landing use typical taxi times.").font(.caption).foregroundStyle(.secondary).padding(.top, 6)
+            }
         }
         .detailCard()
 

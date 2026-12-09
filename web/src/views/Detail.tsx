@@ -11,7 +11,7 @@ import { AirlineBadge } from "../components/AirlineBadge";
 import { Card, DirDot, RoundButton, Scaffold, Sheet } from "../components/UI";
 import { AircraftArt } from "../components/AircraftArt";
 import { airlineFor } from "../data/airlines";
-import { Close, Icon, Share } from "../components/Icons";
+import { Chevron, Close, Icon, Share } from "../components/Icons";
 
 interface Weather { temp: number; code: number; day: boolean }
 
@@ -61,6 +61,8 @@ export function Detail({ f, now, settings, theme, readOnly, onBack, onDelete, to
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [booking, setBooking] = useState(false);
   const [sharing, setSharing] = useState(false);
+  const [timetable, setTimetable] = useState(() => localStorage.getItem("window-seat:timetable") === "open");
+  const toggleTimetable = () => setTimetable((v) => { localStorage.setItem("window-seat:timetable", v ? "closed" : "open"); return !v; });
   useEffect(() => {
     weatherAt(f.dep.lat, f.dep.lon).then(setWDep);
     weatherAt(f.arr.lat, f.arr.lon).then(setWArr);
@@ -283,9 +285,11 @@ export function Detail({ f, now, settings, theme, readOnly, onBack, onDelete, to
         </div>
 
         <Card style={{ marginTop: 18 }}>
-          <div className="ctitle">Detailed Timetable</div>
-          <div className="csub">Scheduled and Estimated</div>
-          <div className="tt">
+          <button onClick={toggleTimetable} aria-expanded={timetable} style={{ display: "flex", alignItems: "center", width: "100%", textAlign: "left" }}>
+            <span style={{ flex: 1 }}><span className="ctitle" style={{ display: "block" }}>Detailed Timetable</span><span className="csub" style={{ display: "block" }}>Scheduled and Estimated</span></span>
+            <span style={{ display: "grid", color: "var(--ter)", transition: "transform .25s", transform: timetable ? "rotate(-90deg)" : "rotate(90deg)" }}><Chevron size={15} /></span>
+          </button>
+          {timetable && <><div className="tt">
             {(() => {
               const row = (k: string, s: number | string, e: number | string, tz: string, good: boolean) => (
                 <>
@@ -310,7 +314,7 @@ export function Detail({ f, now, settings, theme, readOnly, onBack, onDelete, to
               );
             })()}
           </div>
-          <div className="sec" style={{ fontSize: 13, marginTop: 12 }}>Take off and landing use typical taxi times.</div>
+          <div className="sec" style={{ fontSize: 13, marginTop: 12 }}>Take off and landing use typical taxi times.</div></>}
         </Card>
 
         <Card style={{ marginTop: 18 }}>
