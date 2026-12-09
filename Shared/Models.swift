@@ -75,6 +75,9 @@ struct Flight: Codable, Identifiable, Hashable {
     var seat: String?
     var booking: String?
     var notes: String?
+    var seatType: String?
+    var cabin: String?
+    var reason: String?
     var notify: Bool = true
     var liveActivity: Bool = true
 

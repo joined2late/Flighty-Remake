@@ -14,7 +14,7 @@ struct FlightMap: View {
 
     @State private var position: MapCameraPosition = .automatic
     /// Satellite or standard map, shared by every map and kept between launches.
-    @AppStorage("mapSatellite") private var satellite = true
+    @AppStorage("mapSatelliteV3") private var satellite = false
 
     private var fitKey: String { flights.map(\.id).joined(separator: ",") + "\(mode)\(sheetFraction)" }
 
@@ -27,7 +27,7 @@ struct FlightMap: View {
             }
             .mapStyle(satellite
                       ? .hybrid(elevation: .realistic, pointsOfInterest: .excludingAll)
-                      : .standard(elevation: .realistic, emphasis: .muted, pointsOfInterest: .excludingAll))
+                      : .standard(elevation: .realistic, emphasis: .automatic, pointsOfInterest: .excludingAll))
             .mapControls {
                 MapCompass()
                 MapScaleView()
@@ -150,25 +150,30 @@ struct FlightMap: View {
 }
 
 
-/// Map across the top of the screen with a frosted glass panel that holds the screen's content.
-/// The panel scrolls up over the map; the expand button opens the map full screen.
+/// Map behind the screen with one white sheet over it that holds the screen's content.
+/// Top-right: a blue glass capsule with map style, then Airports (or fit route on a flight page).
 struct MapScaffold<Content: View>: View {
     let flights: [Flight]
     var mode: FlightMap.Mode = .live
-    var mapHeight: CGFloat = 330
+    var mapHeight: CGFloat = 372
+    var fitButton = false
     var onSelect: (String) -> Void = { _ in }
     @ViewBuilder var content: () -> Content
     @State private var fullMap = false
-    @AppStorage("mapSatellite") private var satellite = true
+    @State private var showAirports = false
+    @State private var refit = 0
+    @AppStorage("mapSatelliteV3") private var satellite = false
+    @EnvironmentObject private var store: FlightStore
 
-    private let panelShape = UnevenRoundedRectangle(topLeadingRadius: 36, topTrailingRadius: 36, style: .continuous)
+    private let panelShape = RoundedRectangle(cornerRadius: 38, style: .continuous)
 
     var body: some View {
         GeometryReader { geo in
             ZStack(alignment: .top) {
                 FlightMap(flights: flights, mode: mode, sheetFraction: Double(1 - mapHeight / max(1, geo.size.height)),
                           showControls: false, onSelect: onSelect)
-                    .frame(height: mapHeight + 80)
+                    .id(refit)
+                    .frame(height: mapHeight + 120)
                     .ignoresSafeArea(edges: .top)
 
                 ScrollView {
@@ -177,50 +182,27 @@ struct MapScaffold<Content: View>: View {
                             .frame(height: mapHeight - geo.safeAreaInsets.top)
                             .contentShape(.rect)
                             .onTapGesture { fullMap = true }
-                            .overlay(alignment: .topTrailing) {
-                                // Map controls: one glass capsule with map style and full-screen map.
-                                VStack(spacing: 14) {
-                                    Button { satellite.toggle() } label: {
-                                        Image(systemName: satellite ? "map.fill" : "globe.americas.fill")
-                                    }
-                                    .accessibilityLabel(satellite ? "Standard map" : "Satellite map")
-                                    Button { fullMap = true } label: {
-                                        Image(systemName: "arrow.up.left.and.arrow.down.right")
-                                    }
-                                    .accessibilityLabel("Full-screen map")
-                                }
-                                .font(.system(size: 16, weight: .semibold))
-                                .foregroundStyle(.primary)
-                                .buttonStyle(.plain)
-                                .padding(.vertical, 12)
-                                .frame(width: 44)
-                                .glassEffect(.regular.interactive(), in: .capsule)
-                                .padding(.trailing, 14)
-                                .padding(.top, 10)
-                                .sensoryFeedback(.selection, trigger: satellite)
-                            }
+                            .overlay(alignment: .topTrailing) { controls }
 
                         VStack(alignment: .leading, spacing: 12) {
-                            Capsule().fill(.secondary.opacity(0.35)).frame(width: 38, height: 5)
-                                .frame(maxWidth: .infinity)
-                                .padding(.top, 8)
-                                .padding(.bottom, 4)
                             content()
                         }
-                        .padding(.horizontal, 18)
-                        // Room for the "now flying" bar and the tab bar.
-                        .padding(.bottom, 150)
+                        .padding(.horizontal, 20)
+                        .padding(.top, 20)
+                        // Room for the tab bar.
+                        .padding(.bottom, 130)
                         .frame(maxWidth: .infinity, minHeight: geo.size.height - mapHeight + geo.safeAreaInsets.top + geo.safeAreaInsets.bottom + 40,
                                alignment: .top)
-                        // Frosted, neutral panel: a solid wash under the glass stops the map's colours tinting it.
-                        .background(Color(.systemBackground).opacity(0.82), in: panelShape)
-                        .glassEffect(.regular, in: panelShape)
+                        .background(Color(.systemBackground), in: panelShape)
+                        .shadow(color: .black.opacity(0.12), radius: 14, y: -2)
+                        .padding(.horizontal, 8)
                     }
                 }
                 .scrollIndicators(.hidden)
                 .ignoresSafeArea(edges: .bottom)
             }
         }
+        .sheet(isPresented: $showAirports) { AirportsListSheet().environmentObject(store).presentationDetents([.medium, .large]) }
         .fullScreenCover(isPresented: $fullMap) {
             FlightMap(flights: flights, mode: mode, sheetFraction: 0.05, onSelect: { id in fullMap = false; onSelect(id) })
                 .ignoresSafeArea()
@@ -233,6 +215,135 @@ struct MapScaffold<Content: View>: View {
                     .padding(.leading, 16)
                     .padding(.top, 60)
                 }
+        }
+    }
+
+    private var controls: some View {
+        VStack(spacing: 10) {
+            VStack(spacing: 4) {
+                Button { satellite.toggle() } label: { Image(systemName: satellite ? "map" : "globe.americas").frame(width: 44, height: 44) }
+                    .accessibilityLabel(satellite ? "Standard map" : "Satellite map")
+                Button { fullMap = true } label: { Image(systemName: "arrow.up.left.and.arrow.down.right").frame(width: 44, height: 44) }
+                    .accessibilityLabel("Full-screen map")
+                if fitButton {
+                    Button { refit += 1 } label: { Image(systemName: "location.north.line").frame(width: 44, height: 44) }
+                        .accessibilityLabel("Fit route")
+                }
+            }
+            .padding(.vertical, 2)
+            .glassEffect(.regular.tint(.blue.opacity(0.45)).interactive(), in: .capsule)
+            if !fitButton {
+                Button { showAirports = true } label: { Image(systemName: "building.columns").frame(width: 44, height: 44) }
+                    .glassEffect(.regular.tint(.blue.opacity(0.45)).interactive(), in: .circle)
+                    .accessibilityLabel("Airports")
+            }
+        }
+        .font(.system(size: 18, weight: .medium))
+        .foregroundStyle(.primary)
+        .buttonStyle(.plain)
+        .padding(.trailing, 14)
+        .padding(.top, 10)
+        .sensoryFeedback(.selection, trigger: satellite)
+    }
+}
+
+/// Round button that opens the profile menu (set by RootView).
+struct OpenProfileKey: EnvironmentKey { static let defaultValue: () -> Void = {} }
+extension EnvironmentValues {
+    var openProfile: () -> Void {
+        get { self[OpenProfileKey.self] }
+        set { self[OpenProfileKey.self] = newValue }
+    }
+}
+
+/// Big title with share and avatar buttons on the right, as on every tab.
+struct SheetHeader<Extra: View>: View {
+    let title: String
+    var shareText: String = "Window Seat"
+    @ViewBuilder var extra: () -> Extra
+    @Environment(\.openProfile) private var openProfile
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Text(title).font(.largeTitle.weight(.bold)).lineLimit(1).minimumScaleFactor(0.7)
+            Spacer(minLength: 8)
+            extra()
+            ShareLink(item: shareText) {
+                Image(systemName: "square.and.arrow.up").font(.system(size: 17, weight: .medium)).frame(width: 30, height: 30)
+            }
+            .buttonStyle(.glass).buttonBorderShape(.circle)
+            Button(action: openProfile) {
+                Image(systemName: "person.fill").font(.system(size: 18, weight: .semibold)).foregroundStyle(.white)
+                    .frame(width: 44, height: 44)
+                    .background(LinearGradient(colors: [Color(red: 1, green: 0.42, blue: 0.42), Color(red: 0.76, green: 0.09, blue: 0.36)],
+                                               startPoint: .topLeading, endPoint: .bottomTrailing), in: .circle)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Profile")
+        }
+    }
+}
+
+extension SheetHeader where Extra == EmptyView {
+    init(title: String, shareText: String = "Window Seat") {
+        self.init(title: title, shareText: shareText, extra: { EmptyView() })
+    }
+}
+
+/// Airports from your active flights, with how your flights there are doing.
+struct AirportsListSheet: View {
+    @EnvironmentObject private var store: FlightStore
+    @Environment(\.dismiss) private var dismiss
+    @State private var open: Place?
+
+    var body: some View {
+        let active = store.flights.filter { $0.isActive() }
+        var rows: [(Place, Int, Int)] = []
+        for f in active {
+            for (p, d) in [(f.dep, f.depDelay), (f.arr, f.arrDelay)] {
+                if let i = rows.firstIndex(where: { $0.0.iata == p.iata }) { rows[i].1 += 1; rows[i].2 = max(rows[i].2, d) }
+                else { rows.append((p, 1, d)) }
+            }
+        }
+        return NavigationStack {
+            List {
+                if rows.isEmpty {
+                    Text("Airports from your upcoming flights appear here.").foregroundStyle(.secondary)
+                }
+                Section {
+                    ForEach(rows, id: \.0.iata) { row in
+                        let (p, n, worst) = row
+                        let tone = Tone.forDelay(worst)
+                        Button { open = p } label: {
+                            HStack(spacing: 16) {
+                                VStack(spacing: 6) {
+                                    Circle().fill(tone.color).frame(width: 16, height: 16)
+                                        .background(Circle().fill(tone.color.opacity(0.22)).frame(width: 40, height: 40))
+                                        .frame(width: 40, height: 40)
+                                    Text(p.iata).font(.footnote).foregroundStyle(.secondary)
+                                }
+                                VStack(alignment: .leading, spacing: 6) {
+                                    Text(p.name).font(.headline)
+                                    if worst >= 15 { Text("Delay on your flight").font(.subheadline).foregroundStyle(tone.color) }
+                                    HStack {
+                                        KV("YOUR FLIGHTS", "\(n)")
+                                        KV("WORST DELAY", worst >= 2 ? "\(worst)m" : "0m")
+                                        KV("LOCAL TIME", Fmt.time(.now, p.timeZone))
+                                    }
+                                }
+                            }
+                        }
+                        .buttonStyle(.plain)
+                    }
+                } header: {
+                    Text("For You")
+                } footer: {
+                    Text("Airport-wide delay numbers need a paid data feed, so this shows your own flights at each airport.")
+                }
+            }
+            .navigationTitle("Airports")
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close", systemImage: "xmark") { dismiss() } } }
+            .sheet(item: $open) { AirportSheet(place: $0).environmentObject(store) }
         }
     }
 }

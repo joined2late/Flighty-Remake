@@ -47,7 +47,7 @@ struct PassportView: View {
         let airlines = Dictionary(grouping: past, by: \.airline).map { ($0.key, $0.value.count) }.sorted { $0.1 > $1.1 }
 
         MapScaffold(flights: past, mode: .history, onSelect: { path = [.flight($0)] }) {
-            AirTitle(title: "Passport", subtitle: "\(past.count) flights · \(Fmt.distance(km, SharedStore.unit))")
+            SheetHeader(title: "Passport", shareText: "\(past.count) flights · \(Fmt.distance(km, SharedStore.unit))")
 
             Picker("Range", selection: $range) {
                 ForEach(PassportRange.allCases) { Text($0.label).tag($0) }

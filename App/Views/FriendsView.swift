@@ -17,23 +17,31 @@ struct FriendsView: View {
 
             MapScaffold(flights: shown.compactMap(\.flight).filter { $0.isActive(at: now) },
                         onSelect: { path = [.flight($0)] }) {
-                HStack(alignment: .bottom) {
-                    AirTitle(title: "Friends", subtitle: flying.isEmpty ? "\(store.friends.count) friends" : "\(flying.count) in the air now")
+                SheetHeader(title: "Friends", shareText: "Follow my flights on Window Seat") {
                     Button { adding = true } label: {
-                        Image(systemName: "person.badge.plus").font(.system(size: 16, weight: .medium)).frame(width: 30, height: 30)
+                        Image(systemName: "ellipsis").font(.system(size: 17, weight: .semibold)).frame(width: 30, height: 30)
                     }
                     .buttonStyle(.glass)
                     .buttonBorderShape(.circle)
+                    .accessibilityLabel("Add Friend")
+                }
+                HStack(spacing: 12) {
+                    Text("Everyone").font(.body).padding(.horizontal, 16).frame(height: 40)
+                        .background(Color(.tertiarySystemFill), in: .capsule)
+                    Button { adding = true } label: {
+                        Label("Add Friend", systemImage: "plus.circle.fill").font(.body.weight(.medium))
+                    }
+                    .buttonStyle(.plain).foregroundStyle(.blue)
+                    Spacer()
                 }
                 if store.friends.count > 1 { filterRow }
                 if store.friends.isEmpty {
-                    VStack(spacing: 8) {
-                        Image(systemName: "person.2").font(.largeTitle.weight(.light)).foregroundStyle(.secondary)
-                        Text("Follow your friends' flights").font(.headline)
-                        Text("Add a friend with their flight number, or open a Window Seat link they share.")
-                            .font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                    VStack(spacing: 4) {
+                        Text("Add Friends' Flights").font(.headline).foregroundStyle(.secondary)
+                        Text("Add a friend to follow their flights, or open a Window Seat link they share.")
+                            .font(.subheadline).foregroundStyle(.tertiary).multilineTextAlignment(.center)
                     }
-                    .frame(maxWidth: .infinity).glassCard(padding: 28)
+                    .frame(maxWidth: .infinity).padding(.top, 120)
                 }
                 group("In the air", flying, now)
                 group("Upcoming", upcoming, now)

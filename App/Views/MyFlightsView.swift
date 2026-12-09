@@ -1,115 +1,42 @@
 import SwiftUI
 
-/// Home: map on top, flight list below. Upcoming trips (with connections) or past flights.
+/// Home: map behind, one sheet with upcoming flights. Past flights live in the Passport tab's flight log.
 struct MyFlightsView: View {
-    enum Section: String, CaseIterable, Identifiable {
-        case upcoming = "Upcoming", past = "Past"
-        var id: String { rawValue }
-    }
-
     @EnvironmentObject private var store: FlightStore
     @Binding var path: [Route]
     @Binding var showSettings: Bool
     var onAdd: () -> Void = {}
-    @State private var section: Section = .upcoming
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 30)) { ctx in
             let now = ctx.date
             let upcoming = SharedStore.upcoming(store.flights, now: now)
-            let past = store.flights.filter { !$0.isActive(at: now) }.sorted { $0.depTime > $1.depTime }
 
-            MapScaffold(flights: section == .upcoming ? upcoming : Array(past.prefix(30)),
-                        mode: section == .upcoming ? .live : .history,
-                        onSelect: { path = [.flight($0)] }) {
-                header(upcoming: upcoming.count, past: past.count)
-
-                Picker("Flights", selection: $section) {
-                    ForEach(Section.allCases) { Text($0.rawValue).tag($0) }
+            MapScaffold(flights: upcoming, onSelect: { path = [.flight($0)] }) {
+                SheetHeader(title: "My Flights",
+                            shareText: upcoming.isEmpty ? "My Flights" : upcoming.map { "\($0.code) \($0.dep.city) to \($0.arr.city)" }.joined(separator: ", "))
+                if upcoming.isEmpty {
+                    EmptyFlights()
                 }
-                .pickerStyle(.segmented)
-                .padding(.bottom, 4)
-
-                switch section {
-                case .upcoming:
-                    if upcoming.isEmpty {
-                        EmptyFlights(onAdd: onAdd)
-                    }
-                    ForEach(Trip.group(upcoming)) { trip in
-                        TripCard(trip: trip, now: now) { path.append(.flight($0)) }
-                    }
-                case .past:
-                    if past.isEmpty {
-                        Text("Flights you've taken appear here.")
-                            .font(.subheadline).foregroundStyle(.secondary)
-                            .frame(maxWidth: .infinity).glassCard(padding: 28)
-                    }
-                    ForEach(monthGroups(past), id: \.title) { group in
-                        AirHeader(group.title, trailing: "\(group.flights.count)")
-                        ForEach(group.flights) { f in
-                            Button { path.append(.flight(f.id)) } label: { FlightCard(flight: f, now: now) }
-                                .buttonStyle(.plain)
-                        }
-                    }
+                ForEach(Trip.group(upcoming)) { trip in
+                    TripCard(trip: trip, now: now) { path.append(.flight($0)) }
                 }
             }
             .refreshable { await store.refresh(manual: true) }
         }
         .toolbar(.hidden, for: .navigationBar)
     }
-
-    private func header(upcoming: Int, past: Int) -> some View {
-        VStack(spacing: 12) {
-            HStack(alignment: .center, spacing: 10) {
-                AirTitle(title: "My Flights",
-                         subtitle: upcoming == 0 ? "No upcoming flights" : "\(upcoming) upcoming")
-                Button { showSettings = true } label: {
-                    Image(systemName: "person.crop.circle").font(.system(size: 18, weight: .medium)).frame(width: 28, height: 28)
-                }
-                .buttonStyle(.glass)
-                .buttonBorderShape(.circle)
-                .accessibilityLabel("Settings")
-            }
-            Button(action: onAdd) {
-                HStack(spacing: 8) {
-                    Image(systemName: "magnifyingglass")
-                    Text("Search to add flights")
-                    Spacer()
-                }
-                .font(.body)
-                .foregroundStyle(.secondary)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 10)
-                .background(.quaternary.opacity(0.6), in: .rect(cornerRadius: 12, style: .continuous))
-            }
-            .buttonStyle(.plain)
-        }
-        .padding(.bottom, 2)
-    }
-
-    private func monthGroups(_ flights: [Flight]) -> [(title: String, flights: [Flight])] {
-        var groups: [(title: String, flights: [Flight])] = []
-        for f in flights {
-            let title = Fmt.date(f.depTime, f.dep.timeZone, "MMMM yyyy")
-            if let i = groups.firstIndex(where: { $0.title == title }) { groups[i].flights.append(f) } else { groups.append((title, [f])) }
-        }
-        return groups
-    }
 }
 
 private struct EmptyFlights: View {
-    let onAdd: () -> Void
     var body: some View {
-        VStack(spacing: 10) {
-            Image(systemName: "airplane.departure").font(.system(size: 34, weight: .light)).foregroundStyle(.blue)
-            Text("No upcoming flights").font(.headline)
-            Text("Add a flight number to start tracking it.").font(.subheadline).foregroundStyle(.secondary)
-            Button("Add Flight", systemImage: "plus", action: onAdd)
-                .buttonStyle(.glassProminent)
-                .padding(.top, 4)
+        VStack(spacing: 4) {
+            Text("Let's Fly Somewhere").font(.headline).foregroundStyle(.secondary)
+            (Text("Tap ") + Text(Image(systemName: "magnifyingglass.circle.fill")) + Text(" Search to add your next flight"))
+                .font(.subheadline).foregroundStyle(.tertiary)
         }
         .frame(maxWidth: .infinity)
-        .glassCard(padding: 26)
+        .padding(.top, 140)
     }
 }
 
@@ -188,17 +115,17 @@ struct FlightCard: View {
         VStack(spacing: 0) {
             HStack(alignment: .center, spacing: 12) {
                 LeadColumn(flight: f, phase: p, now: now)
-                    .frame(width: 58)
+                    .frame(width: 68)
                 VStack(alignment: .leading, spacing: 5) {
                     HStack(spacing: 6) {
                         AirlineBadge(code: f.airline, size: 18)
-                        Text(f.code).font(.caption.weight(.medium)).foregroundStyle(.secondary)
+                        Text(f.code).font(.footnote).foregroundStyle(.secondary)
                         Spacer(minLength: 6)
                         status(f, p)
-                            .font(.caption)
+                            .font(.footnote)
                             .lineLimit(1)
                     }
-                    (Text(f.dep.city).fontWeight(.semibold) + Text(" to ").foregroundStyle(.secondary) + Text(f.arr.city).fontWeight(.semibold))
+                    (Text(f.dep.city).fontWeight(.semibold) + Text(" to ") + Text(f.arr.city).fontWeight(.semibold))
                         .font(.body)
                         .lineLimit(1)
                         .minimumScaleFactor(0.8)
@@ -209,7 +136,7 @@ struct FlightCard: View {
                 }
             }
             .padding(.vertical, 12)
-            if divider { Divider().padding(.leading, 70) }
+            if divider { Divider().padding(.leading, 80) }
         }
         .contentShape(.rect)
         .foregroundStyle(.primary)
@@ -218,10 +145,10 @@ struct FlightCard: View {
     private func point(icon: String, place: Place, time: Date, tone: Color) -> some View {
         HStack(spacing: 4) {
             Image(systemName: icon).foregroundStyle(tone)
-            Text(place.iata).foregroundStyle(tone == .secondary ? Color.secondary : tone)
-            Text(Fmt.time(time, place.timeZone)).monospacedDigit().foregroundStyle(tone == .secondary ? Color.secondary : tone)
+            Text(place.iata).foregroundStyle(.secondary)
+            Text(Fmt.time(time, place.timeZone)).monospacedDigit().fontWeight(.medium).foregroundStyle(tone == .secondary ? Color.secondary : tone)
         }
-        .font(.subheadline.weight(.medium))
+        .font(.subheadline)
     }
 
     /// Live flights (within a day, or flying) are coloured by delay; later ones stay grey.
@@ -298,12 +225,13 @@ private struct LeadColumn: View {
         let mins = max(0, Int((seconds / 60).rounded(.up)))
         let (big, small): (String, String) =
             mins >= 48 * 60 ? ("\(mins / 1440)", "DAYS")
+            : mins >= 10 * 60 ? ("\(mins / 60)", "HOURS")
             : mins >= 60 ? ("\(mins / 60)h", "\(mins % 60) MINUTES")
             : ("\(mins)", mins == 1 ? "MINUTE" : "MINUTES")
         return VStack(spacing: 0) {
-            Text(big).font(.system(size: 26, weight: .semibold, design: .rounded)).monospacedDigit()
+            Text(big).font(.system(size: 32, weight: .medium)).monospacedDigit()
                 .lineLimit(1).minimumScaleFactor(0.6)
-            Text(small).font(.system(size: 9, weight: .semibold)).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.7)
+            Text(small).font(.system(size: 11, weight: .medium)).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.7)
         }
     }
 }

@@ -59,12 +59,7 @@ struct RootView: View {
         .tabBarMinimizeBehavior(.onScrollDown)
         .sensoryFeedback(.success, trigger: addedCount)
         .sensoryFeedback(.selection, trigger: tab)
-        .tabViewBottomAccessory {
-            NowFlyingAccessory { id in
-                tab = .flights
-                flightsPath = [.flight(id)]
-            }
-        }
+        .environment(\.openProfile, { showSettings = true })
         .sheet(isPresented: $showSettings) {
             ProfileSheet(openPassport: { tab = .passport }, openFriends: { tab = .friends })
                 .environmentObject(store)

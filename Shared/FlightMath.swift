@@ -132,10 +132,16 @@ enum Fmt {
         let m = max(0, Int((seconds / 60).rounded()))
         if m < 60 { return "\(m)m" }
         let h = m / 60
-        if h < 48 { return "\(h)h \(String(format: "%02d", m % 60))m" }
+        if h < 48 { return "\(h)h \(m % 60)m" }
         let d = h / 24
         if d < 7 { return "\(d)d \(h % 24)h" }
         return "\(d) days"
+    }
+
+    /// Whole or half hours from seconds, e.g. 3 or 5.5.
+    static func hours(_ seconds: Int) -> String {
+        let h = Double(seconds) / 3600
+        return h == h.rounded() ? String(Int(h)) : String(format: "%.1f", h)
     }
 
     static func delay(_ minutes: Int) -> String {
@@ -154,7 +160,7 @@ enum Fmt {
         f.locale = Locale(identifier: "en_AU")
         f.timeZone = tz
         f.dateFormat = "h:mm a"
-        return f.string(from: date).uppercased()
+        return f.string(from: date).lowercased()
     }
 
     static func date(_ date: Date, _ tz: TimeZone, _ format: String = "EEE d MMM") -> String {
