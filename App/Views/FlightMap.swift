@@ -27,7 +27,7 @@ struct FlightMap: View {
             }
             .mapStyle(satellite
                       ? .hybrid(elevation: .realistic, pointsOfInterest: .excludingAll)
-                      : .standard(elevation: .realistic, emphasis: .automatic, pointsOfInterest: .excludingAll))
+                      : .standard(elevation: .flat, emphasis: .automatic, pointsOfInterest: .excludingAll))
             .mapControls {
                 MapCompass()
                 MapScaleView()
