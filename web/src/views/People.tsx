@@ -4,7 +4,8 @@ import type { Flight, Friend, Settings } from "../lib/types";
 import { arrTime, depTime, fmtDate, fmtDistance, fmtDuration, phase } from "../lib/flight";
 import { airlineFor, parseFlightNumber } from "../data/airlines";
 import { airportFor } from "../data/airports";
-import { demoSearch, localDate } from "../lib/demo";
+import { localDate } from "../lib/demo";
+import { searchFlights } from "../lib/api";
 import { actions } from "../lib/store";
 import { AirlineBadge } from "../components/AirlineBadge";
 import { FlightCard, Scaffold, ShareChip, Sheet, SheetHeader, useChrome } from "../components/UI";
@@ -85,10 +86,26 @@ export function Friends({ friends, now, theme, onOpen }: {
 function FriendIntro({ now, onClose }: { now: number; onClose: () => void }) {
   const [name, setName] = useState("");
   const [flight, setFlight] = useState("");
-  const save = () => {
-    if (!name.trim()) return;
-    const p = parseFlightNumber(flight);
-    const fl = p ? demoSearch(p.airline, p.number, localDate(now, Intl.DateTimeFormat().resolvedOptions().timeZone))[0] : undefined;
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const save = async () => {
+    if (!name.trim() || busy) return;
+    let fl: Flight | undefined;
+    if (flight.trim()) {
+      const p = parseFlightNumber(flight);
+      if (!p) { setError("Check the flight number."); return; }
+      setBusy(true);
+      setError("");
+      try {
+        fl = (await searchFlights(p.airline, p.number, localDate(now, Intl.DateTimeFormat().resolvedOptions().timeZone)))[0];
+      } catch (e) {
+        setError((e as Error).message);
+        return;
+      } finally {
+        setBusy(false);
+      }
+      if (!fl) { setError("No flight found today with that number."); return; }
+    }
     actions.addFriend({ id: "f" + Date.now(), name: name.trim(), color: ["#30D158", "#64D2FF", "#FF9F0A", "#BF5AF2", "#FF375F"][Date.now() % 5], flight: fl });
     onClose();
   };
@@ -111,7 +128,8 @@ function FriendIntro({ now, onClose }: { now: number; onClose: () => void }) {
       <p style={{ fontSize: 18, margin: "0 0 18px", lineHeight: 1.35 }}>Follow the flights of friends and family. Their flights appear on your map and in Friends, and never count in your Passport.</p>
       <div className="bfield" style={{ marginBottom: 10 }}><Icon name="person" size={20} color="var(--sec)" /><input style={{ textTransform: "none" }} value={name} onChange={(e) => setName(e.target.value)} placeholder="Name" /></div>
       <div className="bfield"><Icon name="ticket" size={20} color="var(--sec)" /><input value={flight} onChange={(e) => setFlight(e.target.value)} placeholder="Their flight today (optional)" /></div>
-      <button className="bigbtn" style={{ marginTop: 18 }} disabled={!name.trim()} onClick={save}>Continue</button>
+      {error && <div style={{ color: "var(--red)", marginTop: 10 }}>{error}</div>}
+      <button className="bigbtn" style={{ marginTop: 18 }} disabled={!name.trim() || busy} onClick={save}>{busy ? "Searching…" : "Continue"}</button>
     </Sheet>
   );
 }

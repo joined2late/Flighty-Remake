@@ -85,6 +85,18 @@ struct Flight: Codable, Identifiable, Hashable {
     var updatedAt: Date
 }
 
+extension Flight {
+    /// True for flights that come from a live data source (not samples, not typed in by hand).
+    var isReal: Bool { source != .demo && source != .manual }
+
+    /// Copies what the user entered (seat, booking, notes, switches) from an older copy of this flight.
+    mutating func keepDetails(of old: Flight) {
+        seat = old.seat; seatType = old.seatType; cabin = old.cabin; reason = old.reason
+        booking = old.booking; notes = old.notes
+        notify = old.notify; liveActivity = old.liveActivity
+    }
+}
+
 struct Friend: Codable, Identifiable, Hashable {
     var id: String
     var name: String

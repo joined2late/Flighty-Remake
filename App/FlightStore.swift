@@ -28,13 +28,13 @@ final class FlightStore: ObservableObject {
         default:
             break
         }
-        // Seed sample data only on a true first launch. If saved data can't be read, keep a backup
-        // and start empty rather than replacing the user's flights with demo data.
-        if !SharedStore.hasSavedFlights {
+        // The app starts empty. Sample flights appear only in the screenshot job, or from Settings.
+        // If saved data can't be read, keep a backup instead of overwriting it.
+        if ScreenshotMode.isOn && !SharedStore.hasSavedFlights {
             let seed = Demo.seed()
             flights = seed.flights; friends = seed.friends
             persist()
-        } else {
+        } else if SharedStore.hasSavedFlights {
             if let f = SharedStore.loadFlights() { flights = f } else { SharedStore.backUpUnreadableData() }
             friends = SharedStore.loadFriends() ?? []
         }
@@ -46,7 +46,10 @@ final class FlightStore: ObservableObject {
         var f = f
         // Adding a flight you already track keeps your seat, booking and notes.
         if let old = flights.first(where: { $0.id == f.id }) {
-            f.seat = f.seat ?? old.seat; f.booking = f.booking ?? old.booking; f.notes = f.notes ?? old.notes
+            let new = f
+            f.keepDetails(of: old)
+            f.seat = new.seat ?? old.seat; f.booking = new.booking ?? old.booking; f.notes = new.notes ?? old.notes
+            f.notify = new.notify; f.liveActivity = new.liveActivity
         }
         flights.removeAll { $0.id == f.id }
         flights.insert(f, at: 0)
@@ -104,8 +107,8 @@ final class FlightStore: ObservableObject {
         let now = Date.now
         let targets = flights.filter { f in
             if let id { return f.id == id }
-            if isManual { return f.source != .demo && f.source != .manual && f.isActive(at: now) && f.depTime.timeIntervalSince(now) < 24 * 3600 }
-            return FlightService.isDue(f, now: now) || f.phase(at: now).isAirborne
+            if isManual && f.isReal { return f.isActive(at: now) && f.depTime.timeIntervalSince(now) < 24 * 3600 }
+            return f.source != .demo && (FlightService.isDue(f, now: now) || f.phase(at: now).isAirborne)
         }
         var changed = 0
         for f in targets {
@@ -114,8 +117,7 @@ final class FlightStore: ObservableObject {
                 guard let i = flights.firstIndex(where: { $0.id == f.id }) else { continue }
                 // Keep edits the user made while the request was running.
                 let current = flights[i]
-                next.seat = current.seat; next.booking = current.booking; next.notes = current.notes
-                next.notify = current.notify; next.liveActivity = current.liveActivity
+                next.keepDetails(of: current)
                 if next != current {
                     Notifications.notifyChanges(old: current, new: next)
                     flights[i] = next
@@ -129,17 +131,17 @@ final class FlightStore: ObservableObject {
         }
         // Friends' flights: same budget rules, but only while they're near departure or in the air.
         let friendTargets = friends.compactMap(\.flight).filter { f in
-            guard f.source != .demo, f.source != .manual else { return false }
+            guard f.source != .demo else { return false }
             if let id { return f.id == id }
-            if isManual { return f.isActive(at: now) && f.depTime.timeIntervalSince(now) < 24 * 3600 }
+            if isManual && f.isReal { return f.isActive(at: now) && f.depTime.timeIntervalSince(now) < 24 * 3600 }
             return FlightService.isDue(f, now: now) || f.phase(at: now).isAirborne
         }
         for f in friendTargets {
             let next = try? await FlightService.refresh(f, manual: isManual)
             guard let i = friends.firstIndex(where: { $0.flight?.id == f.id }) else { continue }
             if var next {
-                next.seat = f.seat; next.booking = f.booking; next.notes = f.notes
-                next.notify = f.notify; next.liveActivity = false
+                next.keepDetails(of: f)
+                next.liveActivity = false
                 if next != f { friends[i].flight = next; changed += 1 }
             } else {
                 friends[i].flight?.updatedAt = .now

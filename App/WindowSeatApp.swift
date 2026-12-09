@@ -30,8 +30,16 @@ struct AppearanceRoot: View {
         RootView()
             .preferredColorScheme(appearance.colorScheme)
             .task { if !ScreenshotMode.isOn { await Notifications.requestPermission() } }
+            .task(id: scenePhase) {
+                // While the app is open: refresh now, then every two minutes. Lookups still follow the monthly
+                // budget (`FlightService.refreshInterval`); live positions are free.
+                guard scenePhase == .active else { return }
+                while !Task.isCancelled {
+                    await Task { await store.refresh() }.value   // not cancelled halfway when the app closes
+                    try? await Task.sleep(for: .seconds(120))
+                }
+            }
             .onChange(of: scenePhase) { _, phase in
-                if phase == .active { Task { await store.refresh() } }
                 if phase == .background { store.scheduleBackgroundRefresh() }
             }
     }

@@ -47,7 +47,7 @@ targets:
         ITSAppUsesNonExemptEncryption: false
         NSAppTransportSecurity:
           NSExceptionDomains:
-            # The AviationStack free plan only offers plain HTTP.
+            # Older AviationStack free keys only allow plain HTTP; HTTPS is tried first.
             api.aviationstack.com:
               NSExceptionAllowsInsecureHTTPLoads: true
               NSIncludesSubdomains: true

@@ -52,7 +52,7 @@ struct SettingsView: View {
 
                     caption("HELP")
                     expanding("he1", "questionmark.circle", "About Window Seat", value: version) {
-                        Text("Window Seat runs on free services only: AviationStack and AeroDataBox free plans for flights, OpenSky for live positions, Open-Meteo for weather and Apple Maps. It stops before any monthly limit.")
+                        Text("Window Seat runs on free services only: AviationStack and AeroDataBox free plans for flights, adsb.fi and OpenSky for live positions, adsb.lol for known routes, Open-Meteo for weather and Apple Maps. It stops before any monthly limit.")
                     }
 
                     caption("DEVELOPER")
@@ -179,14 +179,13 @@ struct DeveloperView: View {
         Form {
             Section {
                 Picker("Flight data", selection: $source) {
-                    ForEach(DataSource.allCases.filter { $0 != .manual }) { s in
+                    ForEach([DataSource.aerodatabox, .aviationstack]) { s in
                         Text(s.label + (FlightService.hasKey(s) ? "" : " (no key)")).tag(s)
                     }
                 }
                 .onChange(of: source) { _, v in
                     saveKeys()
-                    FlightService.preferred = FlightService.hasKey(v) ? v : .demo
-                    source = FlightService.preferred
+                    if FlightService.hasKey(v) { FlightService.preferred = v } else { source = FlightService.preferred }
                 }
             } header: {
                 Text("Data source")
@@ -211,7 +210,7 @@ struct DeveloperView: View {
             } header: {
                 Text("AeroDataBox")
             } footer: {
-                Text("Free Basic plan. Flights on any date, gates, delays, aircraft and the inbound plane.")
+                Text("Free Basic plan: 400 units a month, 2 per lookup. Flights on any date, gates, delays, aircraft and the inbound plane.")
             }
 
             Section {
@@ -248,7 +247,7 @@ struct DeveloperView: View {
     private func quotaRow(_ s: DataSource) -> some View {
         Stepper(value: Binding(get: { Quota.used(s) + quotaTick * 0 }, set: { Quota.set(s, used: $0); quotaTick += 1 }),
                 in: 0...Quota.limit(s)) {
-            LabeledContent("Used this month", value: "\(Quota.used(s)) / \(Quota.limit(s))")
+            LabeledContent("Used this month", value: "\(Quota.used(s)) / \(Quota.limit(s)) \(Quota.unitName(s))")
         }
     }
 

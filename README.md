@@ -13,16 +13,18 @@ A personal flight tracker for iPhone: Apple Maps, live flight status, Live Activ
 
 ## Flight data (all free)
 
-Add keys in the app: My Flights → gear → Settings. Keys are stored in the iPhone Keychain, never in this repo.
+Every search returns real flights. Add a key in Settings → Developer Mode → Developer (or tap **Add a Free Key** when a search asks for one). Keys are stored in the iPhone Keychain, never in this repo. The app never makes up flights; sample flights only appear if you load them in Settings.
 
 | Source | Free plan | Used for |
 |---|---|---|
-| Demo | built in | Any flight number gives a realistic flight; no key needed. |
-| AviationStack | 100 calls/month, HTTP only, current flights | Adding and refreshing flights. |
-| AeroDataBox (RapidAPI, optional) | free Basic plan | Flights on any date with gates, delays, aircraft. |
-| OpenSky (optional account) | free | Live plane positions while airborne. |
+| AeroDataBox (RapidAPI) | 400 units a month, 2 per lookup | Flights on any date with gates, delays, aircraft, inbound plane. Used first when both keys exist. |
+| AviationStack | 100 calls a month, current flights | Adding and refreshing today's flights. |
+| adsb.fi | no key | Live plane positions while airborne, also for flights added by hand. |
+| OpenSky (optional account) | no key needed | Backup for live positions. |
+| adsb.lol standing data | no key | A flight number's real route when there are no times to show. |
+| Open-Meteo | no key | Airport weather. |
 
-The app counts calls per month and stops automatic refreshes before a limit, keeping a few calls for manual refreshes. With AviationStack's 100 calls, automatic refreshes are spaced hours apart; live positions come from OpenSky, which doesn't use that budget.
+The app counts usage per month and stops automatic lookups before a limit, keeping some for searches. Live positions don't use that budget.
 
 ## Live Activities, widgets and notifications
 

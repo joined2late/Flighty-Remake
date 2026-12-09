@@ -1,158 +1,348 @@
-import type { Flight, FlightStatus, LivePosition, Place } from "./types";
-import { airportFor } from "../data/airports";
+import type { Flight, FlightSource, FlightStatus, LivePosition, Place } from "./types";
+import { airlineFor, parseFlightNumber } from "../data/airlines";
+import { airportFor, loadAirports, type Airport } from "../data/airports";
+import { localDate, zonedToUtc } from "./demo";
 import { distanceKm } from "./geo";
+import { arrTime, depTime, phase } from "./flight";
 
-// Live data goes through the local relay in vite.config.ts:
-//   /api/adb/...      -> AeroDataBox (schedules, status, gates, delays, aircraft)
-//   /api/opensky/...  -> OpenSky Network (live ADS-B position by aircraft hex code)
-//   /api/health       -> which keys are configured
+// Real flight data, called straight from the browser with the user's own free keys.
+// Keys are typed into Settings, kept in this browser's localStorage, and only ever sent to the provider they
+// belong to. They are never in the code or the repo.
+//
+//   AeroDataBox (RapidAPI free plan): 400 units a month; any date, gates, delays, aircraft, routes.
+//   AviationStack (free plan):        100 calls a month; today's flights only.
+//   adsb.lol standing data:           no key; the real route of a flight number, without times.
 
-export interface Health {
-  aerodatabox: boolean;
-  opensky: boolean;
-  reachable: boolean;
-}
+export type LiveSource = "aerodatabox" | "aviationstack";
 
-export async function health(): Promise<Health> {
-  try {
-    const r = await fetch("/api/health");
-    if (!r.ok) throw new Error();
-    return { ...(await r.json()), reachable: true };
-  } catch {
-    return { aerodatabox: false, opensky: false, reachable: false };
-  }
-}
-
-export class ApiError extends Error {}
-
-const STATUS: Record<string, FlightStatus> = {
-  expected: "scheduled",
-  unknown: "unknown",
-  checkin: "checkin",
-  boarding: "boarding",
-  gateclosed: "gateclosed",
-  departed: "departed",
-  delayed: "scheduled",
-  enroute: "enroute",
-  approaching: "approaching",
-  arrived: "arrived",
-  landed: "landed",
-  canceled: "cancelled",
-  canceleduncertain: "cancelled",
-  diverted: "diverted",
+export const SOURCES: Record<LiveSource, { name: string; unit: string; limit: number; reserve: number; signup: string; detail: string }> = {
+  aerodatabox: {
+    name: "AeroDataBox", unit: "units", limit: 400, reserve: 20, signup: "https://rapidapi.com/aedbx-aedbx/api/aerodatabox",
+    detail: "Any date, gates, delays, aircraft and routes. A lookup costs 2 units.",
+  },
+  aviationstack: {
+    name: "AviationStack", unit: "calls", limit: 100, reserve: 5, signup: "https://aviationstack.com/signup/free",
+    detail: "Today's flights only. A lookup costs 1 call.",
+  },
 };
 
-const time = (t: any): number | undefined => {
-  const s: string | undefined = t?.utc;
+export class ApiError extends Error {}
+/** No key is saved yet, so real times can't be looked up. */
+export class NoKeyError extends ApiError {
+  constructor() { super("Add a free flight data key to look up real flights."); }
+}
+
+/* ------------------------------------------------------------------ Keys and monthly budget */
+
+const KEYS = "window-seat:keys";
+const QUOTA = "window-seat:quota";
+
+const read = <T,>(k: string, fallback: T): T => {
+  try { return (JSON.parse(localStorage.getItem(k) ?? "null") as T) ?? fallback; } catch { return fallback; }
+};
+
+export const getKey = (s: LiveSource): string => read<Partial<Record<LiveSource, string>>>(KEYS, {})[s] ?? "";
+export function setKey(s: LiveSource, key: string) {
+  localStorage.setItem(KEYS, JSON.stringify({ ...read(KEYS, {}), [s]: key.trim() || undefined }));
+}
+export const hasAnyKey = () => !!getKey("aerodatabox") || !!getKey("aviationstack");
+
+const month = () => new Date().toISOString().slice(0, 7);
+type Usage = { month: string } & Partial<Record<LiveSource, number>>;
+const usage = (): Usage => {
+  const q = read<Usage>(QUOTA, { month: month() });
+  return q.month === month() ? q : { month: month() };
+};
+export const used = (s: LiveSource) => usage()[s] ?? 0;
+const setUsed = (s: LiveSource, n: number) => localStorage.setItem(QUOTA, JSON.stringify({ ...usage(), [s]: Math.max(0, n) }));
+
+/** Automatic refreshes keep a reserve for searches the user makes. */
+function canSpend(s: LiveSource, cost: number, manual: boolean) {
+  return used(s) + cost <= SOURCES[s].limit - (manual ? 0 : SOURCES[s].reserve);
+}
+function checkBudget(s: LiveSource, cost: number, manual: boolean) {
+  if (!canSpend(s, cost, manual)) throw new ApiError(`${SOURCES[s].name} free limit reached for this month (${used(s)} of ${SOURCES[s].limit} ${SOURCES[s].unit}).`);
+}
+
+/* ------------------------------------------------------------------ Shared mapping */
+
+const parseUtc = (s?: string | null): number | undefined => {
   if (!s) return undefined;
-  const ms = Date.parse(s.replace(" ", "T").replace(/Z?$/, "Z"));
+  const ms = Date.parse(s.replace(" ", "T").replace(/(Z|[+-]\d{2}:?\d{2})?$/, (z) => z || "Z"));
   return Number.isNaN(ms) ? undefined : ms;
 };
 
-function toPlace(side: any): Place {
-  const a = side?.airport ?? {};
-  const known = a.iata ? airportFor(a.iata) : undefined;
+const flightId = (airline: string, number: string, dep: Place, depSched: number) => `${airline}${number}-${localDate(depSched, dep.tz)}-${dep.iata}`;
+
+const toPlace = (a: Airport): Place => ({ iata: a.iata, name: a.name, city: a.city, lat: a.lat, lon: a.lon, tz: a.tz });
+
+/* ------------------------------------------------------------------ AeroDataBox */
+
+const ADB_HOST = "aerodatabox.p.rapidapi.com";
+const ADB_STATUS: Record<string, FlightStatus> = {
+  expected: "scheduled", delayed: "scheduled", checkin: "checkin", boarding: "boarding", gateclosed: "gateclosed",
+  departed: "departed", enroute: "enroute", approaching: "approaching", arrived: "arrived", landed: "landed",
+  canceled: "cancelled", canceleduncertain: "cancelled", diverted: "diverted",
+};
+
+// The free plan allows one request a second, so calls wait their turn.
+let queue: Promise<unknown> = Promise.resolve();
+function inTurn<T>(run: () => Promise<T>): Promise<T> {
+  const result = queue.then(run, run);
+  queue = result.catch(() => {}).then(() => new Promise((r) => setTimeout(r, 1100)));
+  return result;
+}
+
+async function adb(path: string, manual: boolean): Promise<any | null> {
+  return inTurn(async () => {
+    checkBudget("aerodatabox", 2, manual);
+    let r: Response;
+    try {
+      r = await fetch(`https://${ADB_HOST}${path}`, { headers: { "X-RapidAPI-Key": getKey("aerodatabox"), "X-RapidAPI-Host": ADB_HOST } });
+    } catch {
+      throw new ApiError("Couldn't reach AeroDataBox. Check your connection.");
+    }
+    if (r.status === 401 || r.status === 403) throw new ApiError("AeroDataBox rejected the key. Check it in Settings, and that your RapidAPI account is subscribed to the free Basic plan.");
+    if (r.status === 429) throw new ApiError("AeroDataBox says the rate or monthly limit was reached. Try again in a minute.");
+    setUsed("aerodatabox", used("aerodatabox") + 2);
+    if (r.status === 204 || r.status === 404) return null;
+    if (!r.ok) throw new ApiError(`AeroDataBox lookup failed (HTTP ${r.status}).`);
+    return r.json();
+  });
+}
+
+function adbPlace(side: any, fallback?: Place): Place {
+  const a = side?.airport;
+  if (!a?.iata && !a?.icao && fallback) return fallback;
+  const known = a?.iata ? airportFor(a.iata) : undefined;
   return {
-    iata: a.iata ?? a.icao ?? "???",
-    name: a.shortName ?? a.name ?? known?.name ?? "",
-    city: a.municipalityName ?? known?.city ?? a.name ?? "",
-    lat: a.location?.lat ?? known?.lat ?? 0,
-    lon: a.location?.lon ?? known?.lon ?? 0,
-    tz: a.timeZone ?? known?.tz ?? "UTC",
+    iata: a?.iata ?? a?.icao ?? "???",
+    name: a?.shortName ?? a?.name ?? known?.name ?? "",
+    city: a?.municipalityName ?? known?.city ?? a?.name ?? "",
+    lat: a?.location?.lat ?? known?.lat ?? 0,
+    lon: a?.location?.lon ?? known?.lon ?? 0,
+    tz: a?.timeZone ?? known?.tz ?? "UTC",
   };
 }
 
-function toFlight(raw: any, airline: string, number: string): Flight {
-  const dep = toPlace(raw.departure);
-  const arr = toPlace(raw.arrival);
-  const depSched = time(raw.departure?.scheduledTime) ?? Date.now();
-  const arrSched = time(raw.arrival?.scheduledTime) ?? depSched + 2 * 3_600_000;
-  const status = STATUS[String(raw.status ?? "").toLowerCase()] ?? "unknown";
+/** One AeroDataBox flight. `from` fills in the departure airport that airport listings leave out. */
+export function fromAeroDataBox(raw: any, airline: string, number: string, from?: Place): Flight | null {
+  const dep = adbPlace(raw.departure, from), arr = adbPlace(raw.arrival);
+  const at = (t: any) => parseUtc(t?.utc);
+  const depSched = at(raw.departure?.scheduledTime);
+  if (depSched === undefined || arr.iata === "???") return null;
+  const km = distanceKm(dep, arr);
+  const arrSched = at(raw.arrival?.scheduledTime) ?? depSched + (km / 830) * 3_600_000 + 35 * 60_000;
+  const status = ADB_STATUS[String(raw.status ?? "").toLowerCase()] ?? "unknown";
   const landed = status === "landed" || status === "arrived";
-  const departed = landed || ["departed", "enroute", "approaching"].includes(status);
-  const depRev = time(raw.departure?.revisedTime) ?? time(raw.departure?.predictedTime);
-  const arrRev = time(raw.arrival?.revisedTime) ?? time(raw.arrival?.predictedTime);
+  const departed = landed || status === "departed" || status === "enroute" || status === "approaching";
+  const depRev = at(raw.departure?.revisedTime) ?? at(raw.departure?.predictedTime);
+  const arrRev = at(raw.arrival?.revisedTime) ?? at(raw.arrival?.predictedTime);
   const loc = raw.location;
-  const live: LivePosition | undefined =
-    loc?.lat != null
-      ? {
-          lat: loc.lat,
-          lon: loc.lon,
-          altitudeFt: loc.altitude?.feet ?? loc.pressureAltitude?.feet,
-          speedKt: loc.groundSpeed?.kt,
-          track: loc.trueTrack?.deg,
-          at: time({ utc: loc.reportedAtUtc }) ?? Date.now(),
-          source: "aerodatabox",
-        }
-      : undefined;
-  const dateLocal = String(raw.departure?.scheduledTime?.local ?? "").slice(0, 10);
+  const live: LivePosition | undefined = loc?.lat != null && loc?.lon != null
+    ? { lat: loc.lat, lon: loc.lon, altitudeFt: loc.altitude?.feet, speedKt: loc.groundSpeed?.kt, track: loc.trueTrack?.deg, at: parseUtc(loc.reportedAtUtc) ?? Date.now(), source: "aerodatabox" }
+    : undefined;
   return {
-    id: `${airline}${number}-${dateLocal}-${dep.iata}`,
-    airline,
-    number,
-    dep,
-    arr,
-    depSched,
-    depEst: depRev,
-    depActual: departed ? time(raw.departure?.runwayTime) ?? depRev : undefined,
-    arrSched,
-    arrEst: arrRev,
-    arrActual: landed ? time(raw.arrival?.runwayTime) ?? arrRev : undefined,
-    depTerminal: raw.departure?.terminal,
-    depGate: raw.departure?.gate,
-    arrTerminal: raw.arrival?.terminal,
-    arrGate: raw.arrival?.gate,
-    baggage: raw.arrival?.baggageBelt,
-    aircraftModel: raw.aircraft?.model,
-    aircraftReg: raw.aircraft?.reg,
-    icao24: raw.aircraft?.modeS?.toLowerCase(),
-    apiStatus: status,
-    live,
-    distanceKm: Math.round(raw.greatCircleDistance?.km ?? distanceKm(dep, arr)),
-    source: "live",
-    updatedAt: Date.now(),
+    id: flightId(airline, number, dep, depSched), airline, number, dep, arr,
+    depSched, depEst: depRev, depActual: departed ? at(raw.departure?.runwayTime) ?? depRev : undefined,
+    arrSched, arrEst: arrRev, arrActual: landed ? at(raw.arrival?.runwayTime) ?? arrRev : undefined,
+    depTerminal: raw.departure?.terminal, depGate: raw.departure?.gate,
+    arrTerminal: raw.arrival?.terminal, arrGate: raw.arrival?.gate, baggage: raw.arrival?.baggageBelt,
+    aircraftModel: raw.aircraft?.model, aircraftReg: raw.aircraft?.reg, icao24: raw.aircraft?.modeS?.toLowerCase(),
+    apiStatus: status, live, distanceKm: Math.round(km), source: "aerodatabox", updatedAt: Date.now(),
   };
 }
 
-/** All legs of a flight number departing on a local date (YYYY-MM-DD). */
-export async function searchLive(airline: string, number: string, date: string): Promise<Flight[]> {
-  const r = await fetch(`/api/adb/flights/number/${airline}${number}/${date}?withAircraftImage=false&withLocation=true`);
-  if (r.status === 204) return [];
-  if (r.status === 401 || r.status === 403) throw new ApiError("The AeroDataBox key was rejected. Check AERODATABOX_KEY in .env.");
-  if (r.status === 429) throw new ApiError("AeroDataBox rate limit reached. Try again in a minute.");
-  if (!r.ok) throw new ApiError(`Flight lookup failed (${r.status}).`);
-  const json = await r.json();
-  return (Array.isArray(json) ? json : [json]).map((x) => toFlight(x, airline, number));
+/** Airline and number from the response ("QF 1"), for listings that mix airlines. */
+function listed(raw: any, from?: Place): Flight | null {
+  const p = parseFlightNumber(String(raw.number ?? ""));
+  return p ? fromAeroDataBox(raw, p.airline, p.number, from) : null;
 }
 
-/** Latest data for one tracked flight, keeping the user's own fields. */
-export async function refreshLive(f: Flight): Promise<Flight> {
-  const date = new Intl.DateTimeFormat("en-CA", { timeZone: f.dep.tz }).format(f.depSched);
-  const legs = await searchLive(f.airline, f.number, date);
-  const leg = legs.find((l) => l.dep.iata === f.dep.iata && l.arr.iata === f.arr.iata) ?? legs[0];
-  if (!leg) return f;
-  const next: Flight = { ...leg, id: f.id, seat: f.seat, booking: f.booking, notify: f.notify, shared: f.shared };
-  if (next.icao24) {
-    const pos = await openskyPosition(next.icao24).catch(() => undefined);
-    if (pos && (!next.live || pos.at > next.live.at)) next.live = pos;
+const asList = (x: any): any[] => (Array.isArray(x) ? x : x ? [x] : []);
+const isFlight = (f: Flight | null): f is Flight => f !== null;
+
+/* ------------------------------------------------------------------ AviationStack */
+
+const AVS_STATUS: Record<string, FlightStatus> = {
+  scheduled: "scheduled", active: "enroute", landed: "landed", cancelled: "cancelled", diverted: "diverted", incident: "diverted",
+};
+
+async function avs(airline: string, number: string, manual: boolean): Promise<Flight[]> {
+  checkBudget("aviationstack", 1, manual);
+  let json: any;
+  let status = 0;
+  try {
+    const q = new URLSearchParams({ access_key: getKey("aviationstack"), flight_iata: airline + number, limit: "10" });
+    const r = await fetch(`https://api.aviationstack.com/v1/flights?${q}`);
+    status = r.status;
+    json = await r.json();
+  } catch {
+    throw new ApiError("Couldn't reach AviationStack. Check your connection.");
   }
-  return next;
+  const code = json?.error?.code as string | undefined;
+  if (code === "invalid_access_key" || code === "missing_access_key" || code === "inactive_user") throw new ApiError("AviationStack rejected the key. Check it in Settings.");
+  if (code === "usage_limit_reached") { setUsed("aviationstack", SOURCES.aviationstack.limit); throw new ApiError("AviationStack free limit reached for this month."); }
+  if (code === "rate_limit_reached" || status === 429) throw new ApiError("AviationStack is rate limiting requests. Try again in a minute.");
+  if (code === "https_access_restricted") throw new ApiError("This AviationStack key doesn't allow secure requests, which browsers require. It still works in the iPhone app; use an AeroDataBox key here.");
+  if (json?.error) throw new ApiError(json.error.message ?? "AviationStack lookup failed.");
+  if (!Array.isArray(json?.data)) throw new ApiError(`AviationStack lookup failed (HTTP ${status}).`);
+  setUsed("aviationstack", used("aviationstack") + 1);
+  await loadAirports();
+  return (json.data as any[]).map((x) => fromAviationStack(x, airline, number)).filter(isFlight);
 }
 
-/** Live ADS-B position from OpenSky, by the aircraft's 24-bit hex address. */
-export async function openskyPosition(icao24: string): Promise<LivePosition | undefined> {
-  const r = await fetch(`/api/opensky/states/all?icao24=${encodeURIComponent(icao24)}`);
-  if (!r.ok) return undefined;
-  const json = await r.json();
-  const s = json?.states?.[0];
-  if (!s || s[5] == null || s[6] == null || s[8] === true) return undefined;
+export function fromAviationStack(raw: any, airline: string, number: string): Flight | null {
+  const side = (s: any): Place => {
+    const known = airportFor(s?.iata ?? "");
+    return { iata: s?.iata ?? "???", name: known?.name ?? s?.airport ?? "", city: known?.city ?? s?.airport ?? "", lat: known?.lat ?? 0, lon: known?.lon ?? 0, tz: s?.timezone ?? known?.tz ?? "UTC" };
+  };
+  const dep = side(raw.departure), arr = side(raw.arrival);
+  // Times are labelled "+00:00" but are the local wall clock at the airport.
+  const at = (s: string | null | undefined, tz: string) => (s && s.length >= 16 ? zonedToUtc(s.slice(0, 10), s.slice(11, 16), tz) : undefined);
+  const depSched = at(raw.departure?.scheduled, dep.tz), arrSched = at(raw.arrival?.scheduled, arr.tz);
+  if (depSched === undefined || arrSched === undefined) return null;
+  // "estimated" is often just the schedule; the reported delay is more reliable.
+  const est = (e: number | undefined, sched: number, delay: number | null | undefined) => {
+    const d = delay != null ? sched + delay * 60_000 : undefined;
+    return e !== undefined && d !== undefined ? Math.max(e, d) : e ?? d;
+  };
+  const l = raw.live;
   return {
-    lon: s[5],
-    lat: s[6],
-    altitudeFt: s[7] != null ? Math.round(s[7] * 3.28084) : undefined,
-    speedKt: s[9] != null ? Math.round(s[9] * 1.94384) : undefined,
-    track: s[10] ?? undefined,
-    at: (s[4] ?? json.time) * 1000,
-    source: "opensky",
+    id: flightId(airline, number, dep, depSched), airline, number, dep, arr,
+    depSched, depEst: est(at(raw.departure.estimated, dep.tz), depSched, raw.departure.delay), depActual: at(raw.departure.actual ?? raw.departure.actual_runway, dep.tz),
+    arrSched, arrEst: est(at(raw.arrival.estimated ?? raw.arrival.estimated_runway, arr.tz), arrSched, raw.arrival.delay), arrActual: at(raw.arrival.actual ?? raw.arrival.actual_runway, arr.tz),
+    depTerminal: raw.departure.terminal ?? undefined, depGate: raw.departure.gate ?? undefined,
+    arrTerminal: raw.arrival.terminal ?? undefined, arrGate: raw.arrival.gate ?? undefined, baggage: raw.arrival.baggage ?? undefined,
+    aircraftModel: raw.aircraft?.iata ?? undefined, aircraftReg: raw.aircraft?.registration ?? undefined, icao24: raw.aircraft?.icao24?.toLowerCase(),
+    apiStatus: AVS_STATUS[raw.flight_status] ?? "unknown",
+    live: l?.latitude != null && l?.longitude != null && !l.is_ground
+      ? { lat: l.latitude, lon: l.longitude, altitudeFt: l.altitude != null ? Math.round(l.altitude * 3.28084) : undefined, speedKt: l.speed_horizontal != null ? Math.round(l.speed_horizontal * 0.539957) : undefined, track: l.direction ?? undefined, at: parseUtc(l.updated) ?? Date.now(), source: "aviationstack" }
+      : undefined,
+    distanceKm: Math.round(distanceKm(dep, arr)), source: "aviationstack", updatedAt: Date.now(),
   };
 }
+
+/* ------------------------------------------------------------------ What the app calls */
+
+async function lookup(source: LiveSource, airline: string, number: string, date: string, manual: boolean): Promise<Flight[]> {
+  if (source === "aerodatabox") {
+    const json = await adb(`/flights/number/${airline}${number}/${date}?withAircraftImage=false&withLocation=true&dateLocalRole=Departure`, manual);
+    return asList(json).map((x) => fromAeroDataBox(x, airline, number)).filter(isFlight);
+  }
+  const all = await avs(airline, number, manual);
+  return all.filter((f) => localDate(f.depSched, f.dep.tz) === date);
+}
+
+/** Every leg of a flight number departing on a local date (YYYY-MM-DD). */
+export async function searchFlights(airline: string, number: string, date: string): Promise<Flight[]> {
+  if (getKey("aerodatabox")) return lookup("aerodatabox", airline, number, date, true);
+  if (!getKey("aviationstack")) throw new NoKeyError();
+  const found = await lookup("aviationstack", airline, number, date, true);
+  if (!found.length && Math.abs(Date.parse(date) - Date.now()) > 36 * 3_600_000) {
+    throw new ApiError("AviationStack's free plan only covers today's flights. Pick Today, or add an AeroDataBox key for other dates.");
+  }
+  return found;
+}
+
+const listings = new Map<string, Flight[]>();
+
+/** Every departure from one airport to another on a local date. Costs 4 units (two half-day listings), once per airport and day. */
+export async function searchRoute(from: Airport, to: Airport, date: string): Promise<Flight[]> {
+  if (!getKey("aerodatabox")) {
+    if (!getKey("aviationstack")) throw new NoKeyError();
+    throw new ApiError("Finding flights by route needs an AeroDataBox key. With AviationStack, search by flight number.");
+  }
+  const key = `${from.iata}-${date}`;
+  if (!listings.has(key)) {
+    const all: Flight[] = [];
+    for (const [a, b] of [["00:00", "11:59"], ["12:00", "23:59"]]) {
+      const json = await adb(`/flights/airports/iata/${from.iata}/${date}T${a}/${date}T${b}?direction=Departure&withLeg=true&withCancelled=true&withCodeshared=false&withCargo=false&withPrivate=false`, true);
+      asList(json?.departures).forEach((x) => { const f = listed(x, toPlace(from)); if (f) all.push(f); });
+    }
+    listings.set(key, all);
+  }
+  const seen = new Set<string>();
+  return listings.get(key)!
+    .filter((f) => f.arr.iata === to.iata && !seen.has(f.id) && seen.add(f.id))
+    .sort((a, b) => a.depSched - b.depSched);
+}
+
+/** The airports a flight number really flies between, from free community data. No key, but no times either. */
+export async function knownRoute(airline: string, number: string): Promise<Airport[]> {
+  const callsign = airlineFor(airline).icao + number;
+  if (!/^[A-Z]{3}\d/.test(callsign)) return [];
+  try {
+    const r = await fetch(`https://vrs-standing-data.adsb.lol/routes/${callsign.slice(0, 2)}/${callsign}.json`);
+    if (!r.ok) return [];
+    const j = await r.json();
+    await loadAirports();
+    return asList(j._airports).map((a) => airportFor(a.iata ?? "")).filter((a): a is Airport => !!a);
+  } catch {
+    return [];
+  }
+}
+
+/** Newer data for a tracked flight, keeping everything the user entered. */
+export function mergeLive(old: Flight, next: Flight): Flight {
+  const { seat, seatType, booking, cabin, reason, notes, notify, shared, liveActivity } = old;
+  const noSpot = (p: Place) => p.lat === 0 && p.lon === 0;
+  return {
+    ...next, id: old.id,
+    dep: noSpot(next.dep) ? old.dep : next.dep, arr: noSpot(next.arr) ? old.arr : next.arr,
+    aircraftModel: next.aircraftModel ?? old.aircraftModel, aircraftReg: next.aircraftReg ?? old.aircraftReg, icao24: next.icao24 ?? old.icao24,
+    seat, seatType, booking, cabin, reason, notes, notify, shared, liveActivity,
+  };
+}
+
+const isLiveSource = (s: FlightSource): s is LiveSource => s === "aerodatabox" || s === "aviationstack";
+export const isReal = (f: Flight) => isLiveSource(f.source);
+
+/** Latest data for one tracked flight, or null when the provider has no matching leg. */
+export async function refreshFlight(f: Flight, manual = false): Promise<Flight | null> {
+  if (!isLiveSource(f.source)) return null;
+  if (!getKey(f.source)) throw new NoKeyError();
+  const legs = await lookup(f.source, f.airline, f.number, localDate(f.depSched, f.dep.tz), manual);
+  return legs.find((l) => l.dep.iata === f.dep.iata && l.arr.iata === f.arr.iata) ?? null;
+}
+
+/**
+ * Minutes to wait between automatic refreshes, or null when none are needed.
+ * Sized for the free plans: a long-haul trip on AeroDataBox costs about 40 of the 400 monthly units.
+ */
+export function refreshEvery(f: Flight, now: number): number | null {
+  if (!isLiveSource(f.source) || !getKey(f.source)) return null;
+  const p = phase(f, now);
+  const until = (depTime(f) - now) / 3_600_000;
+  const adbPlan = f.source === "aerodatabox";
+  if (p === "cancelled") return null;
+  if (p === "landed") {
+    // A last look after landing for the actual time, gate and belt.
+    const settled = f.apiStatus === "landed" || f.apiStatus === "arrived";
+    return settled || now > arrTime(f) + 2 * 3_600_000 ? null : adbPlan ? 30 : 60;
+  }
+  if (until <= 0) return adbPlan ? 60 : 180;
+  if (until < 3) return adbPlan ? 30 : 60;
+  if (until < 24) return adbPlan ? 360 : 720;
+  return null;
+}
+
+const INBOUND = "window-seat:inbound";
+
+/** The flight this aircraft operates just before yours. One lookup (2 units), reused for two hours. */
+export async function findInbound(f: Flight): Promise<Flight | null> {
+  if (f.source !== "aerodatabox" || !f.aircraftReg || !getKey("aerodatabox")) return null;
+  const now = Date.now();
+  if (f.depSched - now > 24 * 3_600_000 || arrTime(f) < now) return null;
+  const cache = read<Record<string, { at: number; reg: string; flight: Flight | null }>>(INBOUND, {});
+  const hit = cache[f.id];
+  if (hit && hit.reg === f.aircraftReg && now - hit.at < 2 * 3_600_000) return hit.flight;
+  const json = await adb(`/flights/reg/${encodeURIComponent(f.aircraftReg.replace(/\s/g, ""))}/${localDate(f.depSched, f.dep.tz)}?withAircraftImage=false&withLocation=true&dateLocalRole=Both`, false);
+  const flight = asList(json).map((x) => listed(x)).filter(isFlight)
+    .filter((x) => x.arr.iata === f.dep.iata && x.arrSched <= f.depSched)
+    .sort((a, b) => b.arrSched - a.arrSched)[0] ?? null;
+  const fresh = Object.fromEntries(Object.entries(cache).filter(([, v]) => now - v.at < 2 * 3_600_000));
+  localStorage.setItem(INBOUND, JSON.stringify({ ...fresh, [f.id]: { at: now, reg: f.aircraftReg, flight } }));
+  return flight;
+}
+

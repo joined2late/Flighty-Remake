@@ -177,7 +177,7 @@ struct FlightDetailView: View {
                     .font(.subheadline)
                     .padding(.horizontal, 12)
                 } else if inboundLoaded {
-                    Text(f.aircraftReg == nil ? "The aircraft isn't assigned yet." : "Inbound flight not found. Live lookups need an AeroDataBox key.")
+                    Text(f.aircraftReg == nil ? "The aircraft isn't assigned yet." : FlightService.hasKey(.aerodatabox) ? "No inbound flight found. It can be looked up from a day before departure." : "Finding the inbound flight needs an AeroDataBox key.")
                         .font(.footnote).foregroundStyle(.secondary)
                 } else {
                     Button {
@@ -275,11 +275,10 @@ struct FlightDetailView: View {
                     .lineLimit(4...10)
             }
             .detailCard()
-            if f.source != .demo && f.source != .manual {
-                Text("\(Quota.remaining(f.source)) \(f.source.label) calls left this month")
-                    .font(.caption).foregroundStyle(.secondary).frame(maxWidth: .infinity)
-            }
         }
+        Text(f.isReal ? "Flight data: \(f.source.label) • \(Quota.remaining(f.source)) \(Quota.unitName(f.source)) left this month"
+             : f.source == .manual ? "Added by hand. The times don't update." : "Sample flight, not real data.")
+            .font(.caption).foregroundStyle(.secondary).frame(maxWidth: .infinity)
         Color.clear.frame(height: 70)
     }
 
@@ -292,7 +291,7 @@ struct FlightDetailView: View {
                 Divider()
                 Link(destination: AppleMaps.airport(f.dep)) { Label("Open \(f.dep.iata) In Maps", systemImage: "map") }
                 Link(destination: AppleMaps.directions(f.dep)) { Label("Directions to \(f.dep.iata)", systemImage: "car") }
-                if f.source != .demo && f.source != .manual {
+                if f.isReal {
                     Button { Task { refreshing = true; await store.refresh(only: f.id); refreshing = false } } label: { Label("Refresh", systemImage: "arrow.clockwise") }
                 }
                 if isMine {

@@ -7,15 +7,17 @@ enum FlightAPIError: LocalizedError {
     case rateLimited(DataSource)
     case http(Int)
     case provider(String)
+    case needsHTTP
 
     var errorDescription: String? {
         switch self {
-        case .noKey(let s): "Add your \(s.label) key in Settings."
-        case .quota(let s): "\(s.label) monthly limit reached. Switch source in Settings or wait until next month."
+        case .noKey: "Add a free flight data key to look up real flights."
+        case .quota(let s): "\(s.label) free limit reached for this month."
         case .badKey(let s): "\(s.label) rejected the API key. Check it in Settings."
         case .rateLimited(let s): "\(s.label) is rate limiting requests. Try again in a minute."
         case .http(let code): "Flight lookup failed (HTTP \(code))."
         case .provider(let msg): msg
+        case .needsHTTP: "AviationStack refused a secure connection."
         }
     }
 }
@@ -62,7 +64,7 @@ private func flightId(_ airline: String, _ number: String, _ dep: Place, _ depSc
     "\(airline)\(number)-\(Fmt.localDay(depSched, dep.timeZone))-\(dep.iata)"
 }
 
-// MARK: - AviationStack (free plan: HTTP only, 100 calls/month, current flights only)
+// MARK: - AviationStack (free plan: 100 calls/month, current flights only)
 
 enum AviationStack {
     struct Response: Decodable { let data: [Item]?; let error: APIErr? }
@@ -94,23 +96,33 @@ enum AviationStack {
 
     static func search(airline: String, number: String) async throws -> [Flight] {
         guard let key = Keychain.get(APIKey.aviationstack) else { throw FlightAPIError.noKey(.aviationstack) }
-        var c = URLComponents(string: "http://api.aviationstack.com/v1/flights")!
+        do {
+            return try await request(airline: airline, number: number, key: key, scheme: "https")
+        } catch FlightAPIError.needsHTTP {
+            // Older free keys only allow plain HTTP.
+            return try await request(airline: airline, number: number, key: key, scheme: "http")
+        }
+    }
+
+    private static func request(airline: String, number: String, key: String, scheme: String) async throws -> [Flight] {
+        var c = URLComponents(string: "\(scheme)://api.aviationstack.com/v1/flights")!
         c.queryItems = [URLQueryItem(name: "access_key", value: key),
                         URLQueryItem(name: "flight_iata", value: "\(airline)\(number)"),
                         URLQueryItem(name: "limit", value: "10")]
         let (data, resp) = try await URLSession.shared.data(from: c.url!)
-        Quota.record(.aviationstack)
         let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
         let decoded = try? JSONDecoder().decode(Response.self, from: data)
         if let err = decoded?.error {
             switch err.code {
             case "invalid_access_key", "missing_access_key", "inactive_user": throw FlightAPIError.badKey(.aviationstack)
             case "usage_limit_reached": Quota.set(.aviationstack, used: Quota.limit(.aviationstack)); throw FlightAPIError.quota(.aviationstack)
+            case "https_access_restricted" where scheme == "https": throw FlightAPIError.needsHTTP
             case "rate_limit_reached": throw FlightAPIError.rateLimited(.aviationstack)
             default: throw FlightAPIError.provider(err.message ?? "AviationStack error")
             }
         }
         guard code == 200, let items = decoded?.data else { throw FlightAPIError.http(code) }
+        Quota.record(.aviationstack)
         return items.compactMap { map($0, airline: airline, number: number) }
     }
 
@@ -204,7 +216,7 @@ enum AeroDataBox {
         req.setValue(key, forHTTPHeaderField: "X-RapidAPI-Key")
         req.setValue(host, forHTTPHeaderField: "X-RapidAPI-Host")
         let (data, resp) = try await URLSession.shared.data(for: req)
-        Quota.record(.aerodatabox)
+        Quota.recordAeroDataBox(resp)
         let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
         switch code {
         case 200: break
@@ -315,5 +327,81 @@ enum OpenSky {
                             speedKt: (s[9] as? Double).map { $0 * 1.94384 },
                             heading: s[10] as? Double,
                             updated: Date(timeIntervalSince1970: contact), source: "opensky")
+    }
+}
+
+// MARK: - adsb.fi (free live ADS-B positions, no key; personal use)
+
+/// Where a plane is right now, from its radio callsign or its hex address. Also says which aircraft it is.
+enum ADSB {
+    struct Plane {
+        var position: LivePosition
+        var hex: String?
+        var registration: String?
+        var model: String?
+    }
+
+    static func find(hex: String) async -> Plane? { await fetch("hex/\(hex.lowercased())") }
+
+    /// "QF 1" broadcasts as "QFA1": the airline's ICAO code and the number.
+    static func find(airline: String, number: String) async -> Plane? {
+        let icao = Airlines.find(airline).icao
+        guard icao.count == 3, icao.allSatisfy(\.isLetter), !number.isEmpty else { return nil }
+        return await fetch("callsign/\(icao)\(number)")
+    }
+
+    private static func fetch(_ path: String) async -> Plane? {
+        await pace.wait()
+        guard let url = URL(string: "https://opendata.adsb.fi/api/v2/\(path)"),
+              let (data, resp) = try? await URLSession.shared.data(from: url),
+              (resp as? HTTPURLResponse)?.statusCode == 200,
+              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let planes = json["ac"] as? [[String: Any]] else { return nil }
+        // "alt_baro" is a number in the air and the word "ground" on the ground.
+        guard let a = planes.first(where: { $0["lat"] is NSNumber && $0["lon"] is NSNumber && !($0["alt_baro"] is String) }),
+              let lat = (a["lat"] as? NSNumber)?.doubleValue, let lon = (a["lon"] as? NSNumber)?.doubleValue else { return nil }
+        let age = (a["seen_pos"] as? NSNumber)?.doubleValue ?? 0
+        let position = LivePosition(lat: lat, lon: lon,
+                                    altitudeFt: (a["alt_baro"] as? NSNumber)?.doubleValue,
+                                    speedKt: (a["gs"] as? NSNumber)?.doubleValue,
+                                    heading: (a["track"] as? NSNumber)?.doubleValue,
+                                    updated: Date.now.addingTimeInterval(-age), source: "adsb.fi")
+        // "AIRBUS A-380-800" -> "Airbus A380-800"
+        let model = (a["desc"] as? String).map { $0.capitalized.replacingOccurrences(of: "A-3", with: "A3") }
+        return Plane(position: position, hex: a["hex"] as? String, registration: a["r"] as? String, model: model)
+    }
+
+    /// adsb.fi allows one request a second.
+    private static let pace = Pace()
+    private actor Pace {
+        private var next = Date.distantPast
+        func wait() async {
+            let start = max(.now, next)
+            next = start.addingTimeInterval(1.1)
+            let delay = start.timeIntervalSinceNow
+            if delay > 0 { try? await Task.sleep(for: .seconds(delay)) }
+        }
+    }
+}
+
+// MARK: - adsb.lol standing data (real routes of flight numbers, no key, no times)
+
+enum KnownRoute {
+    /// The airports a flight number flies between, in order. Empty when unknown.
+    static func find(airline: String, number: String) async -> [Place] {
+        let icao = Airlines.find(airline).icao
+        guard icao.count == 3, icao.allSatisfy(\.isLetter) else { return [] }
+        struct R: Decodable {
+            struct A: Decodable { let iata: String?; let name: String?; let location: String?; let lat: Double?; let lon: Double? }
+            let _airports: [A]?
+        }
+        guard let url = URL(string: "https://vrs-standing-data.adsb.lol/routes/\(icao.prefix(2))/\(icao)\(number).json"),
+              let (data, resp) = try? await URLSession.shared.data(from: url),
+              (resp as? HTTPURLResponse)?.statusCode == 200,
+              let r = try? JSONDecoder().decode(R.self, from: data) else { return [] }
+        return (r._airports ?? []).compactMap { a in
+            guard let code = a.iata, code.count == 3 else { return nil }
+            return Airports.find(code) ?? makePlace(iata: code, name: a.name, city: a.location, lat: a.lat, lon: a.lon, tz: nil)
+        }
     }
 }

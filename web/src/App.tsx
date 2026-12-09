@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { actions, isActive, useAppState, useNow } from "./lib/store";
+import { actions, isActive, useAppState, useLiveRefresh, useNow } from "./lib/store";
+import { loadAirports } from "./data/airports";
 import type { Flight } from "./lib/types";
 import { depTime, phase } from "./lib/flight";
 import { ChromeCtx, type Chrome } from "./components/UI";
@@ -36,6 +37,8 @@ function useSystemDark() {
 
 export default function App() {
   const state = useAppState();
+  useLiveRefresh();
+  useEffect(() => { loadAirports(); }, []);
   const now = useNow(10_000);
   const tick = useNow(1_000);
   const systemDark = useSystemDark();
@@ -209,7 +212,7 @@ export default function App() {
               </>
             )}
 
-            {sheet === "add" && <AddFlight now={now} recent={state.flights} onClose={() => setSheet(null)} onAdd={addFlight} />}
+            {sheet === "add" && <AddFlight now={now} recent={state.flights} onClose={() => setSheet(null)} onAdd={addFlight} onKeys={() => { actions.setSettings({ developer: true }); setSheet("settings"); }} />}
             {sheet === "settings" && <Prefs settings={state.settings} onClose={() => setSheet(null)} onPreview={() => { setSheet(null); setDevice("home"); }} toast={toast} />}
             {sheet === "weather" && <WeatherLayers radar={radar} onChange={(v) => { setRadar(v); setSheet(null); }} onClose={() => setSheet(null)} />}
             {sheet === "airports" && <Airports flights={state.flights} now={now} onClose={() => setSheet(null)} onOpen={(id) => { setSheet(null); setOpenId(id); }} />}
@@ -218,7 +221,7 @@ export default function App() {
         {toastMsg && <div className="toast glass">{toastMsg}</div>}
       </div>
       </div>
-      <div className="hint">Your flights are saved in this browser. Tap the search button to add flights, or load sample flights in Settings (tap your avatar). Switch to Home Screen or Lock Screen to see the widgets, Live Activity and Dynamic Island.</div>
+      <div className="hint">Your flights are saved in this browser. Tap the search button to add real flights (your free key goes in Settings, Developer), or load sample flights in Settings (tap your avatar). Switch to Home Screen or Lock Screen to see the widgets, Live Activity and Dynamic Island.</div>
     </div>
     </ChromeCtx.Provider>
   );

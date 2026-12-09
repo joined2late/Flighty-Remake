@@ -108,6 +108,7 @@ const LINE: Record<string, React.ReactNode> = {
   widget: <><rect x="6" y="2.5" width="12" height="19" rx="3" /><rect x="8.5" y="6" width="3" height="3" rx=".8" /><rect x="12.5" y="6" width="3" height="3" rx=".8" /><rect x="8.5" y="10" width="3" height="3" rx=".8" /></>,
   lockscreen: <><rect x="6" y="2.5" width="12" height="19" rx="3" /><path d="M9 8h6M10 11h4" /></>,
   liveActivity: <><rect x="6" y="2.5" width="12" height="19" rx="3" /><rect x="8" y="13.5" width="8" height="4.5" rx="1.5" /></>,
+  key: <><circle cx="8" cy="14.5" r="4" /><path d="m11 11.5 8-8M16 6.5l2.5 2.5" /></>,
   code: <path d="m8.5 7-5 5 5 5M15.5 7l5 5-5 5M13.5 4.5l-3 15" />,
   filter: <path d="M4 6h16M7 12h10M10 18h4" />,
   list: <path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01" />,

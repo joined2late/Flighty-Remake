@@ -28,8 +28,11 @@ export interface LivePosition {
   speedKt?: number;
   track?: number;
   at: number;
-  source: "aerodatabox" | "opensky" | "estimate";
+  source: "aerodatabox" | "aviationstack" | "estimate";
 }
+
+/** Where a flight came from. "demo" is sample data; "manual" was typed in and never updates. */
+export type FlightSource = "demo" | "manual" | "aerodatabox" | "aviationstack";
 
 export interface Flight {
   id: string;
@@ -65,8 +68,10 @@ export interface Flight {
   notify?: boolean;
   shared?: boolean;
   liveActivity?: boolean;
-  source: "demo" | "live";
+  source: FlightSource;
   updatedAt: number;
+  /** Last refresh attempt that found nothing new. */
+  checkedAt?: number;
 }
 
 export interface Friend {
@@ -77,7 +82,6 @@ export interface Friend {
 }
 
 export interface Settings {
-  mode: "demo" | "live";
   units: "km" | "mi";
   theme: "system" | "light" | "dark";
   developer?: boolean;

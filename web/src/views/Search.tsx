@@ -1,8 +1,9 @@
-import { useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { Flight } from "../lib/types";
 import { AIRLINES, airlineFor, parseFlightNumber, type Airline } from "../data/airlines";
-import { AIRPORTS, airportFor, type Airport } from "../data/airports";
-import { buildFlight, demoSearch, hash, localDate, place, zonedToUtc } from "../lib/demo";
+import { AIRPORTS, airportFor, findAirports, loadAirports, type Airport } from "../data/airports";
+import { buildFlight, localDate, place, zonedToUtc } from "../lib/demo";
+import { getKey, knownRoute, NoKeyError, searchFlights, searchRoute, SOURCES } from "../lib/api";
 import { AirlineBadge } from "../components/AirlineBadge";
 import { FlightCard, Sheet } from "../components/UI";
 import { Chevron, Close, Icon } from "../components/Icons";
@@ -14,7 +15,7 @@ type Step =
   | { k: "route"; from?: Airport }
   | { k: "routeDate"; from: Airport; to: Airport }
   | { k: "routeResults"; from: Airport; to: Airport; date: string }
-  | { k: "manual" };
+  | { k: "manual"; from?: string; to?: string; date?: string; code?: string };
 
 const userTz = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
 const COUNTRY_COLORS: Record<string, string> = { AU: "#012169", NZ: "#00247d", US: "#3c3b6e", GB: "#012169", SG: "#ef3340", MY: "#010066", JP: "#bc002d", VN: "#da251d", AE: "#00732f", HK: "#de2910", CN: "#de2910", FR: "#0055a4", DE: "#000", CA: "#d52b1e", IN: "#ff9933", TH: "#2d2a4a", ID: "#ce1126", FJ: "#68bfe5", QA: "#8a1538" };
@@ -31,21 +32,9 @@ function hl(text: string, q: string): ReactNode {
   return <>{text.slice(0, i)}<mark>{text.slice(i, i + q.length)}</mark>{text.slice(i + q.length)}</>;
 }
 
-/** Demo flights between two airports on a date: three believable departures. */
-function demoRoute(from: Airport, to: Airport, date: string): Flight[] {
-  const local = AIRLINES.filter((a) => ["QF", "VA", "JQ", "NZ", "SQ", "EK", "CX", "UA", "DL", "BA", "MH", "VN"].includes(a.iata));
-  return [0, 1, 2].map((i) => {
-    const h = hash(from.iata + to.iata + i);
-    const al = local[(h >>> 3) % local.length].iata;
-    const num = String(100 + (h % 800));
-    const hh = 6 + i * 5 + ((h >>> 5) % 3);
-    return buildFlight(al, num, place(from), place(to), zonedToUtc(date, `${String(hh).padStart(2, "0")}:${["05", "20", "40"][i]}`, from.tz));
-  });
-}
-
 /** Add Flight sheet: airline/airport/flight → date → tap the flight to add. */
-export function AddFlight({ now, recent, onClose, onAdd }: {
-  now: number; recent: Flight[]; onClose: () => void; onAdd: (f: Flight, friend: boolean) => void;
+export function AddFlight({ now, recent, onClose, onAdd, onKeys }: {
+  now: number; recent: Flight[]; onClose: () => void; onKeys: () => void; onAdd: (f: Flight, friend: boolean) => void;
 }) {
   const [step, setStep] = useState<Step>({ k: "query" });
   const [q, setQ] = useState("");
@@ -67,7 +56,7 @@ export function AddFlight({ now, recent, onClose, onAdd }: {
     if (!query || parsed) return { airlines: [] as Airline[], airports: [] as Airport[] };
     const s = query.toLowerCase();
     const airlines = AIRLINES.filter((a) => a.name.toLowerCase().includes(s) || a.iata.toLowerCase().startsWith(s) || a.icao.toLowerCase().startsWith(s)).slice(0, 4);
-    const airports = AIRPORTS.filter((a) => a.iata.toLowerCase().startsWith(s) || a.city.toLowerCase().includes(s) || a.name.toLowerCase().includes(s)).slice(0, 6);
+    const airports = findAirports(query);
     return { airlines, airports };
   }, [query]);
 
@@ -118,8 +107,27 @@ export function AddFlight({ now, recent, onClose, onAdd }: {
     return null;
   };
 
-  const results = step.k === "results" ? demoSearch(step.airline, step.number, step.date).slice(0, 1)
-    : step.k === "routeResults" ? demoRoute(step.from, step.to, step.date) : [];
+  // Each date picked is one real lookup; nothing is looked up while typing.
+  const [found, setFound] = useState<{ loading: boolean; flights: Flight[]; error?: string; noKey?: boolean; route: Airport[] }>({ loading: false, flights: [], route: [] });
+  const searchKey = step.k === "results" ? `${step.airline}${step.number}/${step.date}` : step.k === "routeResults" ? `${step.from.iata}-${step.to.iata}/${step.date}` : "";
+  const lastKey = useRef("");
+  useEffect(() => {
+    lastKey.current = searchKey;
+    if (step.k !== "results" && step.k !== "routeResults") return;
+    const done = (r: Partial<typeof found>) => { if (lastKey.current === searchKey) setFound({ loading: false, flights: [], route: [], ...r }); };
+    setFound({ loading: true, flights: [], route: [] });
+    (async () => {
+      try {
+        const flights = step.k === "results" ? await searchFlights(step.airline, step.number, step.date) : await searchRoute(step.from, step.to, step.date);
+        done({ flights, route: !flights.length && step.k === "results" ? await knownRoute(step.airline, step.number) : [] });
+      } catch (e) {
+        const route = step.k === "results" ? await knownRoute(step.airline, step.number) : [];
+        done({ error: (e as Error).message, noKey: e instanceof NoKeyError, route });
+      }
+    })();
+  }, [searchKey]);
+  const results = found.flights;
+  const source = getKey("aerodatabox") ? SOURCES.aerodatabox.name : SOURCES.aviationstack.name;
 
   const field = (() => {
     if (step.k === "date" || step.k === "results") {
@@ -238,32 +246,52 @@ export function AddFlight({ now, recent, onClose, onAdd }: {
           <div className="list flush">
             {results.map((f, i) => <FlightCard key={f.id} f={f} now={now} divider={i < results.length - 1} onClick={() => onAdd(f, friend)} />)}
           </div>
-          {!results.length && <div className="sec" style={{ padding: "16px 0" }}>No flights found on this date.</div>}
+          {found.loading && <div className="sec" style={{ padding: "16px 0" }}>Searching…</div>}
+          {found.error && <div style={{ padding: "14px 0", color: found.noKey ? "var(--label)" : "var(--red)" }}>{found.error}</div>}
+          {found.noKey && <button className="bigbtn" onClick={onKeys}>Add a Free Key</button>}
+          {!found.loading && !found.error && !results.length && <div className="sec" style={{ padding: "16px 0" }}>No flights found on this date.</div>}
+          {step.k === "results" && found.route.length > 1 && (
+            <>
+              <div className="capsec">KNOWN ROUTE</div>
+              {found.route.slice(0, -1).map((a, i) => {
+                const b = found.route[i + 1];
+                return (
+                  <button key={i} className="arow" onClick={() => setStep({ k: "manual", from: a.iata, to: b.iata, date: step.date, code: step.airline + step.number })}>
+                    <span className="ic"><AirlineBadge code={step.airline} size={30} /></span>
+                    <span className="t"><b>{a.city} to {b.city}</b><span>{a.iata} → {b.iata} • Enter the times yourself</span></span>
+                    <Chevron size={13} />
+                  </button>
+                );
+              })}
+            </>
+          )}
+          {results.length > 0 && <div className="sec" style={{ fontSize: 13, paddingTop: 12 }}>Flight data: {source}</div>}
           <div className="linkrow"><span>Flight missing?</span><button onClick={() => setStep({ k: "manual" })}><Icon name="plusCircle" size={17} /> Add Manually</button></div>
         </>
       )}
 
-      {step.k === "manual" && <Manual now={now} onAdd={(f) => onAdd(f, friend)} onBack={() => setStep({ k: "query" })} />}
+      {step.k === "manual" && <Manual now={now} initial={step} onAdd={(f) => onAdd(f, friend)} onBack={() => setStep({ k: "query" })} />}
     </Sheet>
   );
 }
 
 /** Flights search can't find: airports and date are required; arrival is estimated from the distance. */
-function Manual({ now, onBack, onAdd }: { now: number; onBack: () => void; onAdd: (f: Flight) => void }) {
-  const [from, setFrom] = useState("");
-  const [to, setTo] = useState("");
-  const [date, setDate] = useState(localDate(now, userTz()));
+function Manual({ now, initial, onBack, onAdd }: { now: number; initial: { from?: string; to?: string; date?: string; code?: string }; onBack: () => void; onAdd: (f: Flight) => void }) {
+  const [from, setFrom] = useState(initial.from ?? "");
+  const [to, setTo] = useState(initial.to ?? "");
+  const [date, setDate] = useState(initial.date ?? localDate(now, userTz()));
   const [time, setTime] = useState("09:00");
-  const [code, setCode] = useState("");
+  const [code, setCode] = useState(initial.code ?? "");
   const [error, setError] = useState("");
-  const save = () => {
+  const save = async () => {
+    await loadAirports();
     const a = airportFor(from.trim()), b = airportFor(to.trim());
     if (!a || !b) { setError(`Airport ${!a ? from.toUpperCase() : to.toUpperCase()} not found. Use its 3-letter code.`); return; }
     if (a.iata === b.iata) { setError("Departure and arrival airports are the same."); return; }
     const dep = zonedToUtc(date, time, a.tz);
     const p = parseFlightNumber(code);
     const f = buildFlight(p?.airline ?? "ZZ", p?.number ?? `${a.iata}${b.iata}`, place(a), place(b), dep,
-      { depEst: dep, depGate: undefined, arrGate: undefined, baggage: undefined, depTerminal: undefined, arrTerminal: undefined, aircraftReg: undefined, aircraftModel: undefined });
+      { source: "manual", depEst: dep, depGate: undefined, arrGate: undefined, baggage: undefined, depTerminal: undefined, arrTerminal: undefined, aircraftReg: undefined, aircraftModel: undefined });
     onAdd({ ...f, arrEst: f.arrSched, id: `manual-${f.id}` });
   };
   const row = (label: string, node: ReactNode) => <label className="arow" style={{ borderBottom: "1px solid var(--sep)" }}><span className="t"><b>{label}</b></span>{node}</label>;

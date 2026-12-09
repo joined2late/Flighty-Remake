@@ -134,7 +134,7 @@ struct RootView: View {
         case "landed":
             if let f = store.flights.first(where: { $0.phase() == .landed && $0.baggage != nil }) { flightsPath = [.flight(f.id)] }
         case "preview": showPreview = true
-        case "search": tab = .search
+        case "search", "knownRoute": tab = .search
         case "friends", "friendIntro": tab = .friends
         case "passportStats", "delayReport": tab = .passport
         case "prefs": showPrefs = true

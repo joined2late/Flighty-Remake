@@ -16,6 +16,11 @@ struct SearchFlightsView: View {
     @State private var results: [Flight] = []
     @State private var error: String?
     @State private var loading = false
+    @State private var needsKey = false
+    @State private var showKeys = false
+    /// Airports this flight number is known to serve, when there are no real times to show.
+    @State private var known: [Place] = []
+    @State private var manualRoute: (from: String, to: String)?
     @State private var showManual = false
     @State private var forFriend = false
     @FocusState private var focused: Bool
@@ -44,14 +49,33 @@ struct SearchFlightsView: View {
         }
         .scrollDismissesKeyboard(.interactively)
         .toolbar(.hidden, for: .navigationBar)
-        .sheet(isPresented: $showManual) { ManualFlightView(prefill: parsed.map { "\($0.airline)\($0.number)" } ?? "") }
+        .sheet(isPresented: $showManual, onDismiss: { manualRoute = nil }) {
+            if case .results(let a, let n, let d) = step {
+                ManualFlightView(prefill: a + n, route: manualRoute, date: d)
+            } else {
+                ManualFlightView(prefill: parsed.map { "\($0.airline)\($0.number)" } ?? "")
+            }
+        }
+        .sheet(isPresented: $showKeys, onDismiss: searchAgain) {
+            NavigationStack {
+                DeveloperView().environmentObject(store)
+                    .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { showKeys = false } } }
+            }
+        }
         .sheet(isPresented: $showCalendar) {
             DatePicker("Departure date", selection: $pickDate, displayedComponents: .date)
                 .datePickerStyle(.graphical).padding()
                 .presentationDetents([.medium])
                 .onChange(of: pickDate) { _, d in showCalendar = false; choose(d) }
         }
-        .onAppear { focused = true }
+        .onAppear {
+            // Screenshot mode: a real search, as it looks before a key is added.
+            if UserDefaults.standard.string(forKey: "screen") == "knownRoute" {
+                step = .date("QF", "1"); choose(.now)
+            } else {
+                focused = true
+            }
+        }
     }
 
     @ViewBuilder private var subtitle: some View {
@@ -151,11 +175,40 @@ struct SearchFlightsView: View {
 
     @ViewBuilder private var resultList: some View {
         if loading { HStack(spacing: 10) { ProgressView(); Text("Searching…").foregroundStyle(.secondary) }.padding(.vertical, 14) }
-        if let error { Text(error).foregroundStyle(.red).padding(.vertical, 10) }
+        if let error { Text(error).foregroundStyle(needsKey ? Color.primary : Color.red).padding(.vertical, 10) }
+        if needsKey {
+            Button { showKeys = true } label: {
+                Text("Add a Free Key").font(.headline).foregroundStyle(.white)
+                    .frame(maxWidth: .infinity).frame(height: 54).background(Color.blue, in: .capsule)
+            }
+            .buttonStyle(.plain)
+        }
         if !loading && error == nil && results.isEmpty { Text("No flights found on this date.").foregroundStyle(.secondary).padding(.vertical, 14) }
         ForEach(Array(results.enumerated()), id: \.element.id) { item in
             Button { add(item.element) } label: { FlightCard(flight: item.element, now: .now, divider: item.offset < results.count - 1) }
                 .buttonStyle(.plain)
+        }
+        if known.count > 1, case .results(let airline, _, _) = step {
+            caption("KNOWN ROUTE")
+            ForEach(Array(zip(known, known.dropFirst()).enumerated()), id: \.offset) { _, leg in
+                Button { manualRoute = (leg.0.iata, leg.1.iata); showManual = true } label: {
+                    HStack(spacing: 14) {
+                        AirlineBadge(code: airline, size: 30).frame(width: 34)
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text("\(leg.0.city) to \(leg.1.city)").font(.body)
+                            Text("\(leg.0.iata) → \(leg.1.iata) • Enter the times yourself").font(.subheadline).foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        Image(systemName: "chevron.right").font(.footnote).foregroundStyle(.tertiary)
+                    }
+                    .padding(.vertical, 10)
+                    .contentShape(.rect)
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        if !results.isEmpty {
+            Text("Flight data: \(FlightService.preferred.label)").font(.footnote).foregroundStyle(.secondary).padding(.top, 12)
         }
         missing("Flight missing?")
     }
@@ -254,14 +307,23 @@ struct SearchFlightsView: View {
 
     private func search(_ airline: String, _ number: String, _ d: Date) async {
         error = nil
+        needsKey = false
+        known = []
         results = []
         loading = true
         defer { loading = false }
         do {
             results = try await FlightService.search(airline: airline, number: number, date: Fmt.localDay(d, .current))
         } catch {
+            if case FlightAPIError.noKey = error { needsKey = true }
             self.error = error.localizedDescription
         }
+        if results.isEmpty { known = await KnownRoute.find(airline: airline, number: number) }
+    }
+
+    /// After adding a key, run the search that needed it.
+    private func searchAgain() {
+        if case .results(let a, let n, let d) = step, needsKey, FlightService.isLive { Task { await search(a, n, d) } }
     }
 
     /// "today", "tomorrow", a weekday name, or day/month like "10/5".
@@ -363,7 +425,7 @@ struct ConfirmAddView: View {
             .buttonStyle(.glassProminent)
             .controlSize(.large)
             .padding(.top, 6)
-            Text(flight.source == .demo ? "Demo flight: it boards, takes off and lands on schedule." : "Updates refresh automatically within your free-plan budget.")
+            Text(flight.source == .demo ? "Sample flight, not real data." : "Updates refresh automatically within your free-plan budget.")
                 .font(.footnote).foregroundStyle(.secondary).frame(maxWidth: .infinity)
         }
         .navigationBarTitleDisplayMode(.inline)

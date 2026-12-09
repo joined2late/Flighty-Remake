@@ -4,8 +4,9 @@ import {
   arrDelay, arrTime, delayTone, depDelay, depTime, fmtDate, fmtDistance, fmtDuration, fmtTime, phase, toneColor,
 } from "../lib/flight";
 import { connections, demoInbound, groupTrips } from "../lib/extras";
+import { findInbound, isReal, SOURCES, type LiveSource } from "../lib/api";
 import { appleMapsAirport, appleMapsDirections } from "../lib/appleMaps";
-import { actions, useAppState } from "../lib/store";
+import { actions, refreshNow, useAppState } from "../lib/store";
 import { AirlineBadge } from "../components/AirlineBadge";
 import { Card, DirDot, RoundButton, Scaffold, Sheet } from "../components/UI";
 import { AircraftArt } from "../components/AircraftArt";
@@ -63,8 +64,18 @@ export function Detail({ f, now, settings, theme, readOnly, onBack, onDelete, to
   useEffect(() => {
     weatherAt(f.dep.lat, f.dep.lon).then(setWDep);
     weatherAt(f.arr.lat, f.arr.lon).then(setWArr);
-    setInbound(demoInbound(f));
   }, [f.id]);
+  useEffect(() => {
+    let gone = false;
+    setInbound(f.source === "demo" ? demoInbound(f) : null);
+    if (isReal(f)) findInbound(f).then((x) => { if (!gone) setInbound(x); }).catch(() => { /* optional detail */ });
+    return () => { gone = true; };
+  }, [f.id, f.aircraftReg]);
+  const refresh = async () => {
+    toast("Updating…");
+    try { toast((await refreshNow(f.id, true)) ? "Flight updated" : "No newer data for this flight"); }
+    catch (e) { toast((e as Error).message); }
+  };
 
   const p = phase(f, now);
   const units = settings.units;
@@ -342,6 +353,10 @@ export function Detail({ f, now, settings, theme, readOnly, onBack, onDelete, to
             <textarea className="notes" placeholder="Tap to Edit" defaultValue={f.notes ?? ""} key={f.id} onBlur={(e) => actions.updateFlight(f.id, { notes: e.target.value.trim() || undefined })} />
           </Card>
         )}
+        <div className="sec" style={{ fontSize: 13, textAlign: "center", margin: "18px 0 6px" }}>
+          {isReal(f) ? `Flight data: ${SOURCES[f.source as LiveSource].name} • Updated ${fmtTime(f.updatedAt, Intl.DateTimeFormat().resolvedOptions().timeZone)}`
+            : f.source === "manual" ? "Added by hand. This flight doesn't update." : "Sample flight, not real data."}
+        </div>
       </Scaffold>
 
       {menu && (
@@ -349,6 +364,7 @@ export function Detail({ f, now, settings, theme, readOnly, onBack, onDelete, to
           <div className="menu-catch" onClick={() => setMenu(false)} />
           <div className="menu" style={{ left: 66, bottom: 90 }} onClick={() => setMenu(false)}>
             <button onClick={() => { navigator.clipboard?.writeText(`${f.airline}${f.number}`); toast("Flight number copied"); }}><Icon name="copy" size={20} /> Copy Flight Number</button>
+            {isReal(f) && <button onClick={refresh}><Icon name="history" size={20} /> Refresh</button>}
             <div className="sep" />
             <a className="mi" href={appleMapsAirport(f.dep)} target="_blank" rel="noreferrer"><Icon name="map" size={20} /> Open {f.dep.iata} In Maps</a>
             <a className="mi" href={appleMapsDirections(f.dep)} target="_blank" rel="noreferrer"><Icon name="car" size={20} /> Directions to {f.dep.iata}</a>

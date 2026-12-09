@@ -1,11 +1,14 @@
 import SwiftUI
 
 /// Add a flight that search can't find: airports and date are required, everything else optional.
-/// Times are entered as local times at each airport. Flights added here never use API calls.
+/// Times are entered as local times at each airport. Flights added here never use the monthly API budget.
 struct ManualFlightView: View {
     @EnvironmentObject private var store: FlightStore
     @Environment(\.dismiss) private var dismiss
     var prefill: String = ""
+    /// Known route and date, when search found where a flight goes but not when.
+    var route: (from: String, to: String)?
+    var date: Date?
 
     @State private var flightNo = ""
     @State private var from = ""
@@ -37,7 +40,7 @@ struct ManualFlightView: View {
                 } header: {
                     Text("Optional")
                 } footer: {
-                    Text("Flights entered by hand keep the times you give them. They don't update live.")
+                    Text("Flights entered by hand keep the times you give them. The times don't update, but the plane's live position shows while it flies if it can be found by flight number.")
                 }
                 if let error { Text(error).foregroundStyle(.red) }
             }
@@ -52,7 +55,11 @@ struct ManualFlightView: View {
                         .disabled(from.count < 3 || to.count < 3 || saving)
                 }
             }
-            .onAppear { if flightNo.isEmpty { flightNo = prefill } }
+            .onAppear {
+                if flightNo.isEmpty { flightNo = prefill }
+                if let route, from.isEmpty, to.isEmpty { from = route.from; to = route.to }
+                if let date { day = date }
+            }
         }
     }
 

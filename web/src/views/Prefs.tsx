@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from "react";
 import type { Flight, Settings } from "../lib/types";
 import { actions, isActive } from "../lib/store";
+import { getKey, hasAnyKey, setKey, SOURCES, used, type LiveSource } from "../lib/api";
 import { arrDelay, depDelay, delayTone, toneColor } from "../lib/flight";
 import { airportFor } from "../data/airports";
 import { Sheet, Switch } from "../components/UI";
@@ -43,14 +44,42 @@ export function Prefs({ settings, onClose, onPreview, toast }: { settings: Setti
         {item("ma2", "trash", "Remove All Flights", undefined, () => { if (confirm("Remove all your flights and friends from this browser?")) { actions.clearAll(); toast("All flights and friends removed"); onClose(); } })}
 
         <div className="cap2">HELP</div>
-        {item("he1", "question", "About This Demo", undefined, undefined, <span className="sec">Your flights are saved in this browser only. Flights here are demo data: they board, take off and land on schedule without using any API calls. Weather comes from Open-Meteo and radar from RainViewer, both free.</span>)}
+        {item("he1", "question", "About This Demo", undefined, undefined, <span className="sec">Your flights are saved in this browser only. Flight data comes from AeroDataBox or AviationStack with your own free key, known routes from adsb.lol, weather from Open-Meteo and radar from RainViewer. Sample flights are made up and never use a key.</span>)}
 
         <div className="cap2">DEVELOPER</div>
         <div className="it" style={{ cursor: "default" }}><span className="ic"><Icon name="code" size={24} /></span>Developer Mode<span className="r"><Switch on={!!settings.developer} onChange={(v) => actions.setSettings({ developer: v })} /></span></div>
-        {settings.developer && <div className="sub2"><span className="sec">Flight data: Demo (browser). The iPhone app uses your AviationStack / AeroDataBox keys on its Developer page.</span></div>}
+        {settings.developer && <ApiKeys />}
         <div className="foot">Window Seat</div>
       </div>
     </Sheet>
+  );
+}
+
+/** Free API keys and this month's usage. Keys stay in this browser and go only to their own provider. */
+function ApiKeys() {
+  const [keys, setKeys] = useState({ aerodatabox: getKey("aerodatabox"), aviationstack: getKey("aviationstack") });
+  const change = (s: LiveSource, v: string) => { setKey(s, v); setKeys({ ...keys, [s]: v }); };
+  return (
+    <div style={{ padding: "16px 0 4px" }}>
+      {(Object.keys(SOURCES) as LiveSource[]).map((s) => (
+        <div key={s} style={{ marginBottom: 22 }}>
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", marginBottom: 8 }}>
+            <b style={{ fontSize: 17, fontWeight: 600 }}>{SOURCES[s].name}</b>
+            <span className="sec" style={{ fontSize: 14 }}>{used(s)} of {SOURCES[s].limit} {SOURCES[s].unit} this month</span>
+          </div>
+          <div className="bfield">
+            <Icon name="key" size={20} color="var(--sec)" />
+            <input type="password" autoComplete="off" spellCheck={false} style={{ textTransform: "none", fontSize: 17 }} aria-label={`${SOURCES[s].name} key`}
+              value={keys[s]} onChange={(e) => change(s, e.target.value)} placeholder="Paste your free key" />
+          </div>
+          <div className="sec" style={{ fontSize: 14, marginTop: 8 }}>{SOURCES[s].detail} <a href={SOURCES[s].signup} target="_blank" rel="noreferrer" style={{ color: "var(--blue)" }}>Get a free key</a></div>
+        </div>
+      ))}
+      <div className="sec" style={{ fontSize: 14 }}>
+        {hasAnyKey() ? `Searches use ${keys.aerodatabox ? "AeroDataBox" : "AviationStack"}. ` : "Without a key, search shows a flight's real route but not its times. "}
+        Keys are saved in this browser only and sent only to their provider.
+      </div>
+    </div>
   );
 }
 

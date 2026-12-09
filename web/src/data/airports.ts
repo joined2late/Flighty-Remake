@@ -99,3 +99,30 @@ export const AIRPORTS: Airport[] = RAW.map(([iata, name, city, country, lat, lon
 
 const byIata = new Map(AIRPORTS.map((a) => [a.iata, a]));
 export const airportFor = (iata: string): Airport | undefined => byIata.get(iata.toUpperCase());
+
+let loading: Promise<void> | null = null;
+let worldwide: Airport[] = AIRPORTS;
+
+/**
+ * Adds every airport with an IATA code (public/airports.json, built from github.com/mwgg/Airports),
+ * so real flights to anywhere have coordinates, a time zone and a country. Loaded once, when the app opens.
+ */
+export function loadAirports(): Promise<void> {
+  loading ??= fetch(`${import.meta.env.BASE_URL}airports.json`)
+    .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
+    .then((rows: typeof RAW) => {
+      const more = rows.filter(([iata]) => !byIata.has(iata)).map(([iata, name, city, country, lat, lon, tz]) => ({ iata, name, city, country, lat, lon, tz }));
+      more.forEach((a) => byIata.set(a.iata, a));
+      worldwide = [...AIRPORTS, ...more];
+    })
+    .catch(() => { loading = null; });
+  return loading;
+}
+
+/** Airports matching a code, city or name: the built-in major airports first. */
+export function findAirports(query: string, max = 6): Airport[] {
+  const s = query.toLowerCase();
+  const code = s.length === 3 ? airportFor(s) : undefined;
+  const rest = worldwide.filter((a) => a !== code && (a.iata.toLowerCase().startsWith(s) || a.city.toLowerCase().includes(s) || a.name.toLowerCase().includes(s)));
+  return [...(code ? [code] : []), ...rest].slice(0, max);
+}

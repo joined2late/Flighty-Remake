@@ -5,7 +5,7 @@ A flight tracker you can install on your iPhone's home screen. It runs from your
 ## Run it
 
 ```powershell
-cd C:\Users\andre\window-seat
+cd C:\Users\andre\Flighty-Remake\web
 npm run dev
 ```
 
@@ -13,22 +13,20 @@ Vite prints a **Network** address such as `http://192.168.1.20:5173`. On your iP
 
 The first time, Windows may ask whether Node.js can use the network: allow it on **Private networks**.
 
-## Demo vs Live data
+## Flight data
 
-Settings (the gear on My Flights) switches between:
+Searches return real flights, using your own free key. Open Settings (tap the avatar), turn on **Developer Mode** and paste a key:
 
-- **Demo**: any flight number gives a realistic flight on a real route. Flights board, take off and land as the clock moves. No keys needed.
-- **Live**: real schedules, gates, delays and aircraft from AeroDataBox, plus live plane positions from OpenSky.
+| Source | Free plan | What it gives |
+|---|---|---|
+| [AeroDataBox](https://rapidapi.com/aedbx-aedbx/api/aerodatabox) (RapidAPI, Basic plan) | 400 units a month, 2 per lookup | Any date, gates, delays, aircraft, Find by Route (4 units), inbound plane |
+| [AviationStack](https://aviationstack.com/signup/free) | 100 calls a month | Today's flights only |
 
-### Turning on Live data
+With both keys, AeroDataBox is used. With no key, search still shows a flight number's real route (adsb.lol community data, no times), and you can add the times yourself.
 
-1. Create a free RapidAPI account and subscribe to the **Basic (free)** plan of AeroDataBox:
-   https://rapidapi.com/aedbx-aedbx/api/aerodatabox
-2. Copy `.env.example` to `.env` and paste your key into `AERODATABOX_KEY=`.
-3. Optional: create a free OpenSky account, add an API client under Account, and put its id and secret in `.env`. Without it OpenSky still works anonymously with lower limits.
-4. Restart `npm run dev`, open Settings, choose **Live**.
+Keys stay in this browser's local storage and are sent only to their own provider. They are never in this repo. The page counts usage and stops before a limit; real flights within a day of departure refresh on their own while the page is open.
 
-Your keys stay in `.env` on the PC. The phone talks to the small relay built into `vite.config.ts` (`/api/adb`, `/api/opensky`), which adds the keys before forwarding requests. The free AeroDataBox tier has a monthly request limit, so live flights refresh every 2 minutes while in the air and every 10 minutes otherwise, and only within a day of departure.
+**Load Sample Flights** in Settings adds made-up flights for looking around. They never use a key.
 
 ## Apple Maps
 
@@ -37,7 +35,7 @@ The map in the app is a free vector map (OpenFreeMap). On a flight's detail scre
 ## Project layout
 
 - `src/data`: airlines (badge colours) and airports
-- `src/lib`: flight logic, demo engine, live API, storage
+- `src/lib`: flight logic, flight data APIs, sample flights, storage
 - `src/components`: map, bottom sheet, flight row, airline badge, icons
 - `src/views`: My Flights, Flight Detail, Add Flight, Friends, History, Settings
 

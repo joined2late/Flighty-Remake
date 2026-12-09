@@ -15,10 +15,10 @@ export function phase(f: Flight, now: number): Phase {
   if (s === "cancelled") return "cancelled";
   if (s === "diverted") return "diverted";
   if (s === "landed" || s === "arrived" || f.arrActual) return "landed";
-  if (s === "enroute" || s === "approaching") return "enroute";
-  if (s === "departed") return "departed";
-  if (s === "boarding" || s === "gateclosed") return "boarding";
   const d = depTime(f), a = arrTime(f);
+  // Saved API statuses age: once the clock passes the next milestone, trust the clock.
+  if (s === "enroute" || s === "approaching" || s === "departed") return now >= a ? "landed" : s === "departed" ? "departed" : "enroute";
+  if ((s === "boarding" || s === "gateclosed") && now < d + 15 * 60_000) return "boarding";
   if (now >= a) return "landed";
   if (now >= d + 15 * 60_000) return "enroute";
   if (now >= d) return "departed";
