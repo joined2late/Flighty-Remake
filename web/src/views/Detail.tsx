@@ -1,301 +1,480 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import type { Flight, Settings } from "../lib/types";
 import {
-  airlineName, arrDelay, arrTime, delayText, delayTone, depDelay, depTime, fmtDate, fmtDistance, fmtDuration, fmtTime,
-  headline, phase, phaseLabel, planePosition, progress, toneColor,
+  arrDelay, arrTime, delayTone, depDelay, depTime, fmtDate, fmtDistance, fmtDuration, fmtTime, phase, toneColor,
 } from "../lib/flight";
-import { demoInbound, statusLine, timeline, timeZoneChange } from "../lib/extras";
-import { appleMapsAirport, appleMapsDirections, appleMapsPoint } from "../lib/appleMaps";
-import { actions } from "../lib/store";
+import { connections, demoInbound, groupTrips } from "../lib/extras";
+import { appleMapsAirport, appleMapsDirections } from "../lib/appleMaps";
+import { actions, useAppState } from "../lib/store";
 import { AirlineBadge } from "../components/AirlineBadge";
-import { Pill, Scaffold, SectionTitle, Switch, Track, tint } from "../components/UI";
+import { Card, DirDot, RoundButton, Scaffold, Sheet } from "../components/UI";
 import { AircraftArt } from "../components/AircraftArt";
-import { airlineFor as airlineInfo } from "../data/airlines";
-import { Icon, MapPin, Share } from "../components/Icons";
+import { airlineFor } from "../data/airlines";
+import { Close, Icon, Share } from "../components/Icons";
 
-interface Weather { temp: number; code: number }
+interface Weather { temp: number; code: number; day: boolean }
 
 const weatherCache = new Map<string, Weather>();
 async function weatherAt(lat: number, lon: number): Promise<Weather | null> {
   const key = `${lat.toFixed(2)},${lon.toFixed(2)}`;
   if (weatherCache.has(key)) return weatherCache.get(key)!;
   try {
-    const r = await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&current=temperature_2m,weather_code`);
+    const r = await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&current=temperature_2m,weather_code,is_day`);
     const j = await r.json();
-    const w = { temp: j.current.temperature_2m, code: j.current.weather_code };
+    const w = { temp: j.current.temperature_2m, code: j.current.weather_code, day: j.current.is_day === 1 };
     weatherCache.set(key, w);
     return w;
   } catch {
     return null;
   }
 }
-const weatherIcon = (c: number) => (c === 0 ? "sun" : c <= 2 ? "cloudSun" : c === 3 ? "cloud" : c <= 48 ? "fog" : c <= 67 ? "rain" : c <= 77 ? "snow" : c <= 82 ? "rain" : "storm");
-const weatherText = (c: number) => (c === 0 ? "Clear" : c <= 2 ? "Partly cloudy" : c === 3 ? "Overcast" : c <= 48 ? "Fog" : c <= 67 ? "Rain" : c <= 77 ? "Snow" : c <= 82 ? "Showers" : "Thunderstorms");
+const weatherIcon = (w: Weather) => (w.code <= 1 ? (w.day ? "sun" : "moon") : w.code <= 2 ? "cloudSun" : w.code === 3 ? "cloud" : w.code <= 48 ? "fog" : w.code <= 67 ? "rain" : w.code <= 77 ? "snow" : w.code <= 82 ? "rain" : "storm");
+const weatherText = (c: number) => (c === 0 ? "clear" : c === 1 ? "mostly clear" : c === 2 ? "few clouds" : c === 3 ? "overcast" : c <= 48 ? "fog" : c <= 67 ? "rain" : c <= 77 ? "snow" : c <= 82 ? "showers" : "thunderstorms");
+const weatherColor = (w: Weather) => (w.code <= 2 ? "#ffb300" : w.code === 3 || w.code <= 48 ? "#8e8e93" : "#3d8bfd");
 
 const cleanCode = (s: string) => s.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 12);
 
-export function Detail({ f, now, settings, theme, readOnly, onBack, onExpand, toast }: {
+/** Hours between two zones at a moment, e.g. -3. */
+function tzDiff(f: Flight): number {
+  const off = (tz: string, t: number) => {
+    const s = new Intl.DateTimeFormat("en-US", { timeZone: tz, timeZoneName: "longOffset" }).format(t);
+    const m = s.match(/GMT([+-])(\d{2}):?(\d{2})?/);
+    return m ? (m[1] === "-" ? -1 : 1) * (+m[2] + +(m[3] ?? 0) / 60) : 0;
+  };
+  return off(f.arr.tz, arrTime(f)) - off(f.dep.tz, depTime(f));
+}
+
+const dayKey = (t: number, tz: string) => new Intl.DateTimeFormat("en-CA", { timeZone: tz }).format(t);
+
+/** Flight page: header, status box, times, booking and seat, Good to Know, plane, timetable, airline, history, notes. */
+export function Detail({ f, now, settings, theme, readOnly, onBack, onDelete, toast }: {
   f: Flight; now: number; settings: Settings; theme: "light" | "dark"; readOnly?: boolean;
-  onBack: () => void; onExpand: () => void; toast: (m: string) => void;
+  onBack: () => void; onDelete: () => void; onExpand?: () => void; toast: (m: string) => void;
 }) {
-  const [weather, setWeather] = useState<Weather | null>(null);
-  const [inbound, setInbound] = useState<Flight | null | undefined>(undefined);
+  const { flights } = useAppState();
+  const [wDep, setWDep] = useState<Weather | null>(null);
+  const [wArr, setWArr] = useState<Weather | null>(null);
+  const [inbound, setInbound] = useState<Flight | null>(null);
   const [ap, setAp] = useState<Flight["dep"] | null>(null);
-  const [apWeather, setApWeather] = useState<Weather | null | undefined>(undefined);
+  const [menu, setMenu] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [booking, setBooking] = useState(false);
+  const [sharing, setSharing] = useState(false);
   useEffect(() => {
-    if (!ap) return;
-    setApWeather(undefined);
-    weatherAt(ap.lat, ap.lon).then(setApWeather);
-  }, [ap]);
-  useEffect(() => {
-    weatherAt(f.arr.lat, f.arr.lon).then(setWeather);
-    setInbound(undefined);
+    weatherAt(f.dep.lat, f.dep.lon).then(setWDep);
+    weatherAt(f.arr.lat, f.arr.lon).then(setWArr);
+    setInbound(demoInbound(f));
   }, [f.id]);
 
   const p = phase(f, now);
-  const h = headline(f, now);
-  const c = tint(h.tone);
-  const flying = p === "enroute" || p === "departed";
-  const t = progress(f, now);
-  const pos = planePosition(f, now);
   const units = settings.units;
   const km = f.distanceKm ?? 0;
-  const temp = weather ? (units === "mi" ? `${Math.round(weather.temp * 9 / 5 + 32)}°F` : `${Math.round(weather.temp)}°C`) : "";
-  const model = f.aircraftModel?.match(/(A\d{3}|7\d7|E\d{3})/i)?.[1] ?? f.aircraftModel?.split(" ").pop() ?? "—";
+  const total = arrTime(f) - depTime(f);
+  const temp = (w: Weather) => (units === "mi" ? `${Math.round(w.temp * 9 / 5 + 32)}°F` : `${Math.round(w.temp)}°C`);
+  const airline = airlineFor(f.airline);
+  const overnight = dayKey(arrTime(f), f.arr.tz) !== dayKey(depTime(f), f.dep.tz);
 
-  const block = (arriving: boolean, pl: Flight["dep"], time: number, sched: number, delay: number, terminal?: string, gate?: string, belt?: string) => {
+  // Status box
+  const status = (() => {
+    const g = (s: string) => <b style={{ display: "inline", color: "var(--gtext)" }}>{s}</b>;
+    const late = (m: number) => (m >= 2 ? `${fmtDuration(m * 60_000)} Late` : m <= -2 ? `${fmtDuration(-m * 60_000)} Early` : "On Time");
+    const tone = p === "cancelled" || p === "diverted" ? "red" : delayTone(p === "landed" || p === "enroute" || p === "departed" ? arrDelay(f) : depDelay(f));
+    const color = (s: string) => <b style={{ display: "inline", color: tone === "green" ? "var(--gtext)" : toneColor[tone] }}>{s}</b>;
+    switch (p) {
+      case "cancelled": return { tone, title: <>Cancelled</>, l2: "Contact the airline to rebook." };
+      case "diverted": return { tone, title: <>Diverted</>, l2: "Waiting for an update." };
+      case "landed": return { tone, title: <>Arrived {color(late(arrDelay(f)))}</>, l2: `Total ${fmtDuration(total)} • ${fmtDistance(km, units)}` };
+      case "enroute":
+      case "departed": return { tone, title: <>Landing in {color(fmtDuration(arrTime(f) - now))}</>, l2: `Arrives at gate ${late(arrDelay(f)).toLowerCase()}` };
+      case "boarding": return { tone, title: <>Boarding {f.depGate ? <>at Gate {g(f.depGate)}</> : "now"}</>, l2: `Gate Departure in ${fmtDuration(Math.max(0, depTime(f) - now))}` };
+      default: return {
+        tone,
+        title: <>Gate Departure in {color(fmtDuration(depTime(f) - now))}</>,
+        l2: depDelay(f) >= 15 ? `Departs ${fmtDuration(depDelay(f) * 60_000)} late` : f.depGate ? `Departs from Gate ${f.depGate}` : "Gate not announced yet",
+      };
+    }
+  })();
+
+  const block = (arriving: boolean) => {
+    const pl = arriving ? f.arr : f.dep;
+    const time = arriving ? arrTime(f) : depTime(f);
+    const sched = arriving ? f.arrSched : f.depSched;
+    const delay = arriving ? arrDelay(f) : depDelay(f);
     const bad = p === "cancelled";
-    const tc = bad ? "var(--red)" : toneColor[delayTone(delay)];
+    const tone = bad ? "red" : delayTone(delay);
+    const tc = tone === "green" ? "var(--gtext)" : toneColor[tone];
     const word = bad ? "Cancelled" : delay <= -2 ? `${fmtDuration(-delay * 60_000)} Early` : delay < 2 ? "On Time" : `${fmtDuration(delay * 60_000)} Late`;
     const left = time - now;
-    const count = arriving ? (left > 0 ? `Arrives in ${fmtDuration(left)}` : `${fmtDuration(-left)} ago`) : (left > 0 ? `Departs in ${fmtDuration(left)}` : `${fmtDuration(-left)} ago`);
+    const count = left > 0 ? `${arriving ? "Arrives" : "Departs"} in ${fmtDuration(left)}` : `${fmtDuration(-left)} ago`;
+    const plus = arriving && overnight ? "+1" : "";
+    const gate = arriving ? f.arrGate : f.depGate;
+    const term = arriving ? f.arrTerminal : f.depTerminal;
     return (
-      <div className="tblock">
-        <button className="ap aplink" onClick={() => setAp(pl)}><span className={`arrow ${arriving ? "down" : "up"}`}><Icon name="external" size={10} strokeWidth={3} color="#fff" /></span>{pl.iata} • {pl.name}<span className="ter" style={{ marginLeft: 4 }}>›</span></button>
+      <div className="tb">
+        <button className="ap" onClick={() => setAp(pl)}>
+          <DirDot dir={arriving ? "down" : "up"} color="var(--label)" size={17} />
+          <b>{pl.iata}</b> • {pl.name} <span className="sec">›</span>
+        </button>
         <div className="row2">
           <div style={{ minWidth: 0 }}>
-            <div><span className="t num" style={{ color: tc }}>{fmtTime(time, pl.tz)}</span>{Math.abs(delay) >= 2 && <s className="sec was">{fmtTime(sched, pl.tz)}</s>}</div>
-            <div className="sub"><span style={{ color: tc, fontWeight: 500 }}>{word}</span><span className="sec"> • {count}</span></div>
+            <div>
+              <span className="t num" style={{ color: tc }}>{fmtTime(time, pl.tz)}{plus && <sup>{plus}</sup>}</span>
+              {Math.abs(delay) >= 2 && <span className="was">{fmtTime(sched, pl.tz)}</span>}
+            </div>
+            <div className="sub"><b style={{ color: tc }}>{word}</b> • {count}</div>
           </div>
           <div className="pills">
             <div style={{ display: "flex", gap: 6 }}>
-              {belt && <span className="ypill"><Icon name="bag" size={15} strokeWidth={2.4} />{belt}</span>}
-              {gate && <span className="ypill"><span style={{ display: "grid", transform: arriving ? "rotate(90deg)" : undefined }}><Icon name="external" size={13} strokeWidth={3} /></span>{gate}</span>}
+              {arriving && f.baggage && <span className="yp"><Icon name="bag" size={18} strokeWidth={2.4} />{f.baggage}</span>}
+              <span className="yp"><span style={{ display: "grid", transform: arriving ? "rotate(90deg)" : undefined }}><Icon name="external" size={16} strokeWidth={3} /></span>{gate ?? "--"}</span>
             </div>
-            <div className="sec" style={{ fontSize: 12 }}>{terminal ? (/terminal/i.test(terminal) ? terminal : `Terminal ${terminal}`) : gate ? "" : "Gate not set"}</div>
+            <div className="term">{term ? <>Terminal <b>{/^\d+$/.test(term) ? `T${term}` : term}</b></> : ""}</div>
           </div>
         </div>
       </div>
     );
   };
 
-  const share = async () => {
-    const text = `${f.airline} ${f.number} ${f.dep.iata}→${f.arr.iata}: ${h.title}.`;
+  const plainText = [
+    `${airline.name} ${f.number} on ${fmtDate(f.depSched, f.dep.tz, { day: "numeric", month: "short", year: "numeric" })}`,
+    "",
+    `${f.dep.city} to ${f.arr.city}`,
+    `↗ ${fmtTime(depTime(f), f.dep.tz)} ${f.dep.iata}`,
+    `(${depDelay(f) >= 2 ? `${fmtDuration(depDelay(f) * 60_000)} late` : "On Time"})`,
+    `↘ ${fmtTime(arrTime(f), f.arr.tz)} ${f.arr.iata}`,
+    `(${arrDelay(f) >= 2 ? `${fmtDuration(arrDelay(f) * 60_000)} late` : "On Time"})`,
+    "",
+    `Flight length ${fmtDuration(total)}.`,
+    "",
+    `Departing ${f.depTerminal ? `Terminal ${f.depTerminal} • ` : ""}Gate ${f.depGate ?? "--"}`,
+    `Arriving ${f.arrTerminal ? `Terminal ${f.arrTerminal} • ` : ""}Gate ${f.arrGate ?? "--"}`,
+  ].join("\n");
+
+  const doShare = async (text: string) => {
     try {
       if (navigator.share) await navigator.share({ title: `${f.airline} ${f.number}`, text });
-      else { await navigator.clipboard.writeText(text); toast("Copied to clipboard"); }
+      else { await navigator.clipboard.writeText(text); toast("Copied"); }
     } catch { /* dismissed */ }
   };
 
+  // Connection into or out of this flight (from the user's own flights).
+  const trip = groupTrips(flights.filter((x) => Math.abs(depTime(x) - depTime(f)) < 2 * 86_400_000)).find((t) => t.flights.some((x) => x.id === f.id));
+  const conn = trip ? connections(trip).find((c) => c.inbound.id === f.id) : undefined;
+  const route = flights.filter((x) => x.id !== f.id && x.dep.iata === f.dep.iata && x.arr.iata === f.arr.iata && arrTime(x) < now).sort((a, b) => depTime(b) - depTime(a));
+  const routeKm = route.reduce((a, x) => a + (x.distanceKm ?? 0), 0);
+  const routeMs = route.reduce((a, x) => a + arrTime(x) - depTime(x), 0);
+  const diff = tzDiff(f);
+
+  const header = (
+    <div className="dhead">
+      <AirlineBadge code={f.airline} size={38} />
+      <div className="grow">
+        <div className="caps">{f.airline} {f.number} • {fmtDate(f.depSched, f.dep.tz, { weekday: "short", day: "numeric", month: "short" })}</div>
+        <div className="ttl">{f.dep.city} to {f.arr.city}</div>
+      </div>
+      <RoundButton label="Close" onClick={onBack}><Close size={15} color="currentColor" /></RoundButton>
+    </div>
+  );
+
+  const footer = (
+    <div className="dfoot">
+      <button className="more" onClick={() => setMenu(true)} aria-label="More"><Icon name="dots" size={24} /></button>
+      <button className="share" onClick={() => setSharing(true)}><Share size={19} color="#fff" /> Share</button>
+    </div>
+  );
+
+  const apCard = (pl: Flight["dep"], w: Weather | null, arriving: boolean) => (
+    <>
+      <Card onClick={() => setAp(pl)}>
+        <div className="aprow"><span className="dot" style={{ background: toneColor[delayTone(arriving ? arrDelay(f) : depDelay(f))] }} /><b style={{ fontWeight: 500 }}>{pl.iata}</b> <span className="sec">›</span>
+          <span className="r">{delayTone(arriving ? arrDelay(f) : depDelay(f)) === "green" ? "Normal Operations" : "Delays on this flight"}</span></div>
+      </Card>
+      <Card>
+        <div className="gk">
+          <span className="ic">{w ? <Icon name={weatherIcon(w)} size={28} color={weatherColor(w)} strokeWidth={2} /> : <Icon name="cloud" size={28} color="var(--ter)" />}</span>
+          <div><b>{arriving ? "Arrival" : "Departure"} Weather</b><span>{w ? `${temp(w)} and ${weatherText(w.code)}` : "Loading…"}</span></div>
+        </div>
+      </Card>
+    </>
+  );
+
   return (
     <>
-      <div className="topbar">
-        <button className="gbtn glass" onClick={onBack} aria-label="Back"><Icon name="back" size={20} strokeWidth={2.4} /></button>
-        <button className="gbtn glass" onClick={share} aria-label="Share"><Share size={19} /></button>
-      </div>
-      <Scaffold flights={[f]} now={now} theme={theme} selectedId={f.id} onExpand={onExpand}>
-        <div className="list">
-          <div className="tile dcard">
-            <div className="d-head">
-              <AirlineBadge code={f.airline} size={36} />
-              <div style={{ flex: 1, minWidth: 0 }}>
-                <div className="sec caps">{f.airline} {f.number} • {fmtDate(f.depSched, f.dep.tz, { weekday: "short", day: "numeric", month: "short" })}</div>
-                <div className="d-title">{f.dep.city} to {f.arr.city}</div>
+      <Scaffold flights={[f]} now={now} theme={theme} selectedId={f.id} onFit pinned={header} footer={footer}>
+        <div className={`sbox ${status.tone === "red" ? "red" : status.tone === "orange" ? "orange" : ""}`}>
+          <b>{status.title}</b>
+          <div className="l2">{status.l2}</div>
+        </div>
+        {block(false)}
+        <div className="dmid"><Icon name="clock" size={15} /> {fmtDuration(total)} • {fmtDistance(km, units)}{overnight && <> • <Icon name="moon" size={14} /> Overnight</>}<span className="rule" /></div>
+        {block(true)}
+
+        {!readOnly && (
+          <div className="cards2">
+            <Card className="hc" onClick={() => setBooking(true)}>
+              <div className="top"><Icon name="ticket" size={26} />
+                {f.booking
+                  ? <span className="capbtn" onClick={(e) => { e.stopPropagation(); navigator.clipboard?.writeText(f.booking!); toast("Booking code copied"); }}>COPY</span>
+                  : <span className="capbtn" onClick={async (e) => {
+                    e.stopPropagation();
+                    try { const t = cleanCode(await navigator.clipboard.readText()); if (t) actions.updateFlight(f.id, { booking: t }); else toast("Clipboard has no booking code"); }
+                    catch { toast("Clipboard not available"); }
+                  }}>PASTE</span>}
               </div>
-            </div>
-            <div className="chips">
-              <button className="chip glass" onClick={share}><Share size={14} /> Share</button>
-              <button className="chip glass" onClick={onExpand}><Icon name="map" size={15} /> Map</button>
-              <button className="chip glass" onClick={() => window.open(`https://maps.apple.com/?daddr=${f.dep.lat},${f.dep.lon}`, "_blank")}><Icon name="car" size={15} /> Directions</button>
-            </div>
-            {h.tone === "red" || h.tone === "orange" ? (
-              <div className="band" style={{ background: `color-mix(in srgb, ${c} 16%, transparent)`, color: c }}>
-                <b className="num">{h.title}</b>
-                <div>{statusLine(f, now)}</div>
+              <div>{f.booking ? <><b style={{ fontFamily: "ui-monospace, Menlo, monospace" }}>{f.booking}</b><span>Booking Code</span></> : <><b>Booking Code</b><span>Tap to Edit</span></>}</div>
+            </Card>
+            <Card className="hc" onClick={() => setBooking(true)}>
+              <div className="top"><Icon name="seat" size={26} />{f.seatType && <span className="sec" style={{ fontSize: 13 }}>{f.seatType}</span>}</div>
+              <div>{f.seat ? <><b>Seat {f.seat}</b><span>{f.cabin ?? "Economy"}</span></> : <><b>Seat</b><span>Tap to Edit</span></>}</div>
+            </Card>
+          </div>
+        )}
+
+        <div className="h2">Good to Know</div>
+        <div className="stack">
+          {apCard(f.dep, wDep, false)}
+          {apCard(f.arr, wArr, true)}
+          {conn && (
+            <Card>
+              <div style={{ display: "flex", justifyContent: "space-between", fontSize: 18 }}><span>Connection Assistant</span><b style={{ color: toneColor[conn.tone], fontWeight: 600 }}>{conn.tone === "red" ? "At Risk" : conn.tone === "orange" ? "Tight" : "Relaxed"}</b></div>
+              <div className="sec" style={{ fontSize: 16, marginTop: 6 }}>{fmtDuration(conn.time)} at {conn.airport.iata} before {conn.outbound.airline} {conn.outbound.number} to {conn.outbound.arr.city}. Typical transit needs {conn.inbound.dep.tz.split("/")[0] === conn.outbound.arr.tz.split("/")[0] ? "40m" : "1h 15m"}.</div>
+            </Card>
+          )}
+          {diff !== 0 && (
+            <Card>
+              <div className="gk">
+                <span className="ic"><Icon name="history" size={26} /></span>
+                <div><b>{diff > 0 ? "+" : "-"}{Math.abs(diff)} Hours Timezone Change</b>
+                  <span>{fmtTime(arrTime(f), f.arr.tz)} arrival is {fmtTime(arrTime(f), f.dep.tz)} {f.dep.city} time</span></div>
               </div>
-            ) : (
-              <div className="band plain">
-                <b className="num">{h.title}</b>
-                <div className="sec">{statusLine(f, now)}</div>
+            </Card>
+          )}
+        </div>
+
+        <div className="wmp" style={{ marginTop: 18 }}>
+          <div className="hd"><b>Where's My Plane?</b><span>{f.aircraftModel ?? "Aircraft not assigned yet"}</span></div>
+          <div className="art"><AircraftArt model={f.aircraftModel} tail={airline.color} airline={f.airline} width={330} /></div>
+          <div className="body">
+            <div className="reg">{f.aircraftReg ? `Registration ${f.aircraftReg}` : "Registration not known yet"}</div>
+            <div className="inleg">
+              <Icon name="takeoff" size={18} />
+              <span>This Flight</span>
+              <span className="r" style={{ color: toneColor[delayTone(depDelay(f))] }}>{depDelay(f) >= 2 ? `${fmtDuration(depDelay(f) * 60_000)} late` : "On Time"}</span>
+            </div>
+            {inbound && (
+              <div className="inleg" style={{ background: "none", padding: "8px 12px 0" }}>
+                <Icon name="landing" size={18} color="var(--sec)" />
+                <span><span className="sec">Inbound </span>{inbound.dep.city} to {inbound.arr.city}</span>
+                <span className="r sec">{arrTime(inbound) > now ? `Lands in ${fmtDuration(arrTime(inbound) - now)}` : "Arrived"}</span>
               </div>
             )}
-            <div className="d-body">
-              {block(false, f.dep, depTime(f), f.depSched, depDelay(f), f.depTerminal, f.depGate, undefined)}
-              <div className="mid sec"><Icon name="clock" size={14} /> {fmtDuration(arrTime(f) - depTime(f))} • {fmtDistance(km, units)}<span className="rule" /></div>
-              {block(true, f.arr, arrTime(f), f.arrSched, arrDelay(f), f.arrTerminal, f.arrGate, f.baggage)}
-              <div style={{ marginTop: 12 }}><Track value={t} color={c} plane={flying} /></div>
-            </div>
-          </div>
-
-          {!readOnly && (
-            <div className="tile booking">
-              <Icon name="wallet" size={22} />
-              <div style={{ flex: 1, minWidth: 0 }}>
-                <div className="sec" style={{ fontSize: 12, fontWeight: 600 }}>Booking Code</div>
-                <input className="bcode" defaultValue={f.booking ?? ""} key={f.booking ?? ""} placeholder="Tap to Edit"
-                  onBlur={(e) => actions.updateFlight(f.id, { booking: cleanCode(e.target.value) || undefined })} />
-              </div>
-              <button className="paste" onClick={async () => {
-                try { const t = cleanCode(await navigator.clipboard.readText()); if (t) actions.updateFlight(f.id, { booking: t }); else toast("Clipboard has no booking code"); }
-                catch { toast("Clipboard not available"); }
-              }}>PASTE</button>
-            </div>
-          )}
-
-          <div className="tiles">
-            <div className="tile"><div className="k">Seat</div><div className="v">{f.seat || "—"}</div></div>
-            <div className="tile"><div className="k">Aircraft</div><div className="v">{model}</div></div>
-            <div className="tile"><div className="k">{flying ? "Altitude" : "Flight time"}</div><div className="v">{flying ? (f.live?.altitudeFt ? `${Math.round(f.live.altitudeFt / 1000)}k ft` : "Cruise") : fmtDuration(arrTime(f) - depTime(f))}</div></div>
-          </div>
-
-          {p === "landed" && now - arrTime(f) < 6 * 3600_000 && (
-            <div className="tile" style={{ display: "flex", gap: 14, alignItems: "center", background: "color-mix(in srgb, var(--green) 12%, transparent)" }}>
-              <Icon name="bag" size={28} color="var(--green)" />
-              <div>
-                <div style={{ fontWeight: 600 }}>Arrived in {f.arr.city}</div>
-                <div className="sec" style={{ fontSize: 15 }}>{[f.arrTerminal && `Terminal ${f.arrTerminal}`, f.arrGate && `Gate ${f.arrGate}`, f.baggage && `Bags at belt ${f.baggage}`].filter(Boolean).join(" · ") || "Baggage belt not announced yet"}</div>
-              </div>
-            </div>
-          )}
-
-          <div className="tile" style={{ display: "flex", gap: 14, alignItems: "center" }}>
-            <Icon name={weather ? weatherIcon(weather.code) : "cloud"} size={30} color="var(--cyan, #64D2FF)" />
-            <div style={{ flex: 1 }}>
-              <div style={{ fontWeight: 600, fontSize: 15 }}>In {f.arr.city}</div>
-              <div className="sec" style={{ fontSize: 13 }}>{weather ? `${temp} · ${weatherText(weather.code)}` : "Loading weather…"}</div>
-            </div>
-            <div style={{ textAlign: "right" }}>
-              <div className="num" style={{ fontWeight: 600, fontSize: 15 }}>{fmtTime(now, f.arr.tz)}</div>
-              <div className="sec" style={{ fontSize: 12 }}>{timeZoneChange(f)}</div>
-            </div>
           </div>
         </div>
 
-        <SectionTitle>Where's My Plane?</SectionTitle>
-        <div className="tile">
-          <div className="plane-hero">
-            <AircraftArt model={f.aircraftModel} tail={airlineInfo(f.airline).color} width={300} />
+        <Card style={{ marginTop: 18 }}>
+          <div className="ctitle">Detailed Timetable</div>
+          <div className="csub">Scheduled and Estimated</div>
+          <div className="tt">
+            {(() => {
+              const row = (k: string, s: number | string, e: number | string, tz: string, good: boolean) => (
+                <>
+                  <div className="k">{k}</div>
+                  <div className="v"><span>Scheduled</span>{typeof s === "number" ? fmtTime(s, tz) : s}</div>
+                  <div className="v"><span>Estimated</span><b style={{ fontWeight: 400, color: good ? "var(--gtext)" : "var(--orange)" }}>{typeof e === "number" ? fmtTime(e, tz) : e}</b></div>
+                </>
+              );
+              const taxiOut = 15 * 60_000, taxiIn = 8 * 60_000;
+              return (
+                <>
+                  <div className="cap first">DEPART</div>
+                  {row("Gate Departure", f.depSched, depTime(f), f.dep.tz, depDelay(f) < 15)}
+                  {row("Take Off", f.depSched + taxiOut, depTime(f) + taxiOut, f.dep.tz, depDelay(f) < 15)}
+                  <div className="cap">ARRIVE</div>
+                  {row("Landing", f.arrSched - taxiIn, arrTime(f) - taxiIn, f.arr.tz, arrDelay(f) < 15)}
+                  {row("Gate Arrival", f.arrSched, arrTime(f), f.arr.tz, arrDelay(f) < 15)}
+                  <div className="cap">TOTALS</div>
+                  {row("Air Time", fmtDuration(f.arrSched - f.depSched - taxiOut - taxiIn), fmtDuration(total - taxiOut - taxiIn), f.arr.tz, true)}
+                  {row("Total Time", fmtDuration(f.arrSched - f.depSched), fmtDuration(total), f.arr.tz, arrDelay(f) < 15)}
+                </>
+              );
+            })()}
           </div>
-          <div style={{ fontWeight: 600, marginTop: 6 }}>{f.aircraftModel ?? "Aircraft not assigned yet"}</div>
-          <div className="sec" style={{ fontSize: 13, marginBottom: 10 }}>{f.aircraftReg ? `Registration ${f.aircraftReg}` : "Registration not known yet"}</div>
-          {inbound === undefined ? (
-            <button style={{ color: "var(--blue)", fontWeight: 500 }} onClick={() => setInbound(demoInbound(f))}><span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}><Icon name="radar" size={17} /> Find the plane flying in for this flight</span></button>
-          ) : inbound ? (
+          <div className="sec" style={{ fontSize: 13, marginTop: 12 }}>Take off and landing use typical taxi times.</div>
+        </Card>
+
+        <Card style={{ marginTop: 18 }}>
+          <div style={{ display: "flex", gap: 12, alignItems: "center" }}>
+            <AirlineBadge code={f.airline} size={40} />
+            <div><div className="ctitle" style={{ fontSize: 22 }}>{airline.name}</div></div>
+          </div>
+          <div className="abtns">
+            <a href={`https://duckduckgo.com/?q=!ducky+${encodeURIComponent(airline.name + " official site")}`} target="_blank" rel="noreferrer">WEBSITE</a>
+            <a href={`https://x.com/search?q=${encodeURIComponent(airline.name)}`} target="_blank" rel="noreferrer">X / TWITTER</a>
+          </div>
+          <div className="kv3"><div><span>ICAO</span><b>{airline.icao}</b></div><div><span>IATA</span><b>{airline.iata}</b></div><div><span>Flight</span><b>{f.airline}{f.number}</b></div></div>
+        </Card>
+
+        <Card style={{ marginTop: 18 }}>
+          <div className="ctitle">My History on This Route</div>
+          <div className="csub">{f.dep.iata} → {f.arr.iata}</div>
+          <div className="kv3" style={{ marginTop: 14 }}>
+            <div><span>Flights</span><b><Icon name="takeoff" size={17} /> {route.length}</b></div>
+            <div><span>Distance</span><b><Icon name="compass" size={17} /> {fmtDistance(routeKm, units)}</b></div>
+            <div><span>Flight Time</span><b><Icon name="clock" size={17} /> {fmtDuration(routeMs)}</b></div>
+          </div>
+          {route.length === 0 ? <div className="sec" style={{ fontSize: 16, marginTop: 14 }}>No past flights on this route</div> : (
             <>
-              <div style={{ fontWeight: 600, fontSize: 15 }}>{inbound.airline} {inbound.number} from {inbound.dep.city}</div>
-              <div className="sec" style={{ fontSize: 13 }}>{phaseLabel(inbound, now)} · arrives {fmtTime(arrTime(inbound), inbound.arr.tz)} · {delayText(arrDelay(inbound))}</div>
-              <div className="sec" style={{ fontSize: 13, marginTop: 6 }}>{fmtDuration(depTime(f) - arrTime(inbound))} between its arrival and your departure.</div>
+              <div className="sec" style={{ fontSize: 16, marginTop: 14 }}>Most recent flights</div>
+              {route.slice(0, 3).map((x) => (
+                <div key={x.id} style={{ display: "flex", gap: 12, alignItems: "center", marginTop: 12 }}>
+                  <AirlineBadge code={x.airline} size={28} />
+                  <div style={{ flex: 1 }}><div style={{ fontSize: 18 }}>{fmtDate(x.depSched, x.dep.tz, { day: "numeric", month: "short", year: "numeric" })}</div><div className="sec" style={{ fontSize: 15 }}>{fmtDuration(arrTime(x) - depTime(x))}</div></div>
+                  <div style={{ textAlign: "right" }}><div style={{ fontSize: 18 }}>{x.airline} {x.number}</div><div className="sec" style={{ fontSize: 14 }}>{[x.aircraftReg, x.aircraftModel].filter(Boolean).join(" • ")}</div></div>
+                </div>
+              ))}
             </>
-          ) : (
-            <span className="sec">Inbound flight not found.</span>
           )}
-        </div>
-
-        <SectionTitle trailing="Local times">Timeline</SectionTitle>
-        <div className="tile">
-          {timeline(f).map((e, i, all) => {
-            const past = e.time <= now;
-            return (
-              <div className="tl" key={e.title}>
-                <div className="rail">
-                  <div className={`dot ${past ? "past" : ""}`}><Icon name={e.icon} size={16} strokeWidth={2} /></div>
-                  {i < all.length - 1 && <div className={`line ${past ? "past" : ""}`} />}
-                </div>
-                <div className="body">
-                  <div style={{ fontWeight: 600, fontSize: 15, color: past ? undefined : "var(--sec)" }}>{e.title}</div>
-                  {e.detail && <div className="sec" style={{ fontSize: 12 }}>{e.detail}</div>}
-                </div>
-                <div className="t num" style={{ color: past ? undefined : "var(--sec)" }}>{e.estimate ? "~" : ""}{fmtTime(e.time, e.tz)}</div>
-              </div>
-            );
-          })}
-        </div>
+        </Card>
 
         {!readOnly && (
-          <>
-            <SectionTitle>Live Activity</SectionTitle>
-            <div className="tile rows">
-              <div className="row"><span className="grow">Lock Screen & Dynamic Island</span><Switch on={f.liveActivity !== false} onChange={(v) => actions.updateFlight(f.id, { liveActivity: v })} /></div>
-            </div>
-          </>
-        )}
-
-        <SectionTitle>Apple Maps</SectionTitle>
-        <div className="tile rows">
-          <a className="row" href={appleMapsAirport(f.dep)} target="_blank" rel="noreferrer"><span className="grow" style={{ display: "flex", alignItems: "center", gap: 10 }}><Icon name="building" size={18} color="var(--blue)" />{f.dep.city} airport</span><span className="sec" style={{ display: "grid" }}><Icon name="external" size={14} /></span></a>
-          <a className="row" href={appleMapsAirport(f.arr)} target="_blank" rel="noreferrer"><span className="grow" style={{ display: "flex", alignItems: "center", gap: 10 }}><Icon name="building" size={18} color="var(--blue)" />{f.arr.city} airport</span><span className="sec" style={{ display: "grid" }}><Icon name="external" size={14} /></span></a>
-          <a className="row" href={appleMapsDirections(f.dep)} target="_blank" rel="noreferrer"><span className="grow" style={{ display: "flex", alignItems: "center", gap: 10 }}><Icon name="car" size={18} color="var(--blue)" />Directions to {f.dep.iata}</span><span className="sec" style={{ display: "grid" }}><Icon name="external" size={14} /></span></a>
-          {flying && <a className="row" href={appleMapsPoint(pos.lat, pos.lon, `${f.airline} ${f.number}`)} target="_blank" rel="noreferrer"><span className="grow" style={{ display: "flex", alignItems: "center", gap: 10 }}><MapPin size={17} color="var(--blue)" />Plane's position</span><span className="sec" style={{ display: "grid" }}><Icon name="external" size={14} /></span></a>}
-        </div>
-
-        {!readOnly && (
-          <>
-            <SectionTitle>Your trip</SectionTitle>
-            <div className="tile rows">
-              <label className="row"><span className="grow">Seat</span><input defaultValue={f.seat ?? ""} placeholder="Add" onBlur={(e) => actions.updateFlight(f.id, { seat: e.target.value.trim() || undefined })} /></label>
-              <div className="row"><span className="grow">Notifications</span><Switch on={!!f.notify} onChange={(v) => actions.updateFlight(f.id, { notify: v })} /></div>
-            </div>
-          </>
-        )}
-
-        <SectionTitle>Aircraft</SectionTitle>
-        <div className="tile rows">
-          <div className="row"><span className="grow">Type</span><span className="val">{f.aircraftModel ?? "Unknown"}</span></div>
-          <div className="row"><span className="grow">Registration</span><span className="val">{f.aircraftReg ?? "—"}</span></div>
-          <div className="row"><span className="grow">Distance</span><span className="val">{fmtDistance(km, units)}</span></div>
-          <div className="row"><span className="grow">Data</span><span className="val">Demo</span></div>
-        </div>
-
-        {!readOnly && (
-          <div style={{ display: "flex", gap: 10, marginTop: 16 }}>
-            <button className="btn glass" style={{ flex: 1 }} onClick={() => toast("Added to calendar (demo)")}><span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}><Icon name="calendar" size={18} /> Calendar</span></button>
-            <button className="btn glass" style={{ flex: 1, color: "var(--red)" }} onClick={() => { actions.removeFlight(f.id); onBack(); toast("Flight removed"); }}>Remove</button>
-          </div>
+          <Card style={{ marginTop: 18 }}>
+            <div className="ctitle">Notes</div>
+            <textarea className="notes" placeholder="Tap to Edit" defaultValue={f.notes ?? ""} key={f.id} onBlur={(e) => actions.updateFlight(f.id, { notes: e.target.value.trim() || undefined })} />
+          </Card>
         )}
       </Scaffold>
+
+      {menu && (
+        <>
+          <div className="menu-catch" onClick={() => setMenu(false)} />
+          <div className="menu" style={{ left: 66, bottom: 90 }} onClick={() => setMenu(false)}>
+            <button onClick={() => { navigator.clipboard?.writeText(`${f.airline}${f.number}`); toast("Flight number copied"); }}><Icon name="copy" size={20} /> Copy Flight Number</button>
+            <div className="sep" />
+            <a className="mi" href={appleMapsAirport(f.dep)} target="_blank" rel="noreferrer"><Icon name="map" size={20} /> Open {f.dep.iata} In Maps</a>
+            <a className="mi" href={appleMapsDirections(f.dep)} target="_blank" rel="noreferrer"><Icon name="car" size={20} /> Directions to {f.dep.iata}</a>
+            {!readOnly && (
+              <>
+                <div className="sep" />
+                <button onClick={() => { actions.updateFlight(f.id, { notify: !f.notify }); toast(f.notify ? "Alerts off" : "Alerts on"); }}><Icon name="bell" size={20} /> {f.notify ? "Disable Alerts" : "Enable Alerts"}</button>
+                <button onClick={() => { actions.updateFlight(f.id, { liveActivity: f.liveActivity === false }); toast(f.liveActivity === false ? "Live Activity on" : "Live Activity off"); }}><Icon name="bolt" size={20} /> {f.liveActivity === false ? "Enable Live Activities" : "Disable Live Activities"}</button>
+                <div className="sep" />
+                <button onClick={() => { actions.removeFlight(f.id); actions.addFriend({ id: "f" + Date.now(), name: "Friend", color: "#BF5AF2", flight: f }); onBack(); toast("Moved to Friends"); }}><Icon name="friendsPlane" size={20} /> Move To Friends</button>
+              </>
+            )}
+            <button className="danger" onClick={() => setConfirmDelete(true)}><Icon name="trash" size={20} /> Delete Flight</button>
+          </div>
+        </>
+      )}
+
+      {confirmDelete && (
+        <>
+          <div className="menu-catch" onClick={() => setConfirmDelete(false)} />
+          <div className="alert">
+            <p>Are you sure you want to delete this flight?</p>
+            <div className="btns">
+              <button onClick={() => setConfirmDelete(false)}>Cancel</button>
+              <button className="danger" onClick={() => {
+                onDelete();
+                onBack(); toast("Flight deleted");
+              }}>Delete Flight</button>
+            </div>
+          </div>
+        </>
+      )}
+
+      {booking && <BookingDetails f={f} onClose={() => setBooking(false)} toast={toast} />}
+
+      {sharing && <ShareSheet f={f} text={plainText} onClose={() => setSharing(false)} onShare={doShare} />}
+
       {ap && (() => {
+        const w = ap.iata === f.dep.iata ? wDep : wArr;
         const delay = f.dep.iata === ap.iata ? depDelay(f) : arrDelay(f);
         const tone = delayTone(delay);
-        const t = apWeather ? (units === "mi" ? `${Math.round(apWeather.temp * 9 / 5 + 32)}°F` : `${Math.round(apWeather.temp)}°C`) : "";
         return (
-          <>
-            <div className="sheet-backdrop" onClick={() => setAp(null)} />
-            <div className="sheet">
-              <div className="bar"><span /><h2>Airport</h2><button className="gbtn glass" style={{ width: 36, height: 36 }} onClick={() => setAp(null)} aria-label="Close"><Icon name="check" size={17} strokeWidth={2.6} /></button></div>
-              <div style={{ display: "flex", gap: 8 }}>
-                <span className="chip glass apchip">{ap.iata}</span>
-                <span className="chip glass apchip num">{fmtTime(now, ap.tz)}</span>
-              </div>
-              <h2 style={{ margin: "10px 0 2px", fontSize: 24 }}>{ap.name}</h2>
-              <div className="sec caps" style={{ fontSize: 12, fontWeight: 600 }}>{ap.city}</div>
-              <div className="list" style={{ marginTop: 14 }}>
-                <div className="tile" style={{ display: "flex", alignItems: "center", gap: 8, fontWeight: 600 }}>
-                  <span style={{ width: 9, height: 9, borderRadius: 5, background: toneColor[tone] }} />
-                  {tone === "red" ? "Major delays on your flight here" : tone === "orange" ? "Some delay on your flight here" : "Your flight here is on time"}
-                </div>
-                <div className="tile" style={{ display: "flex", alignItems: "center", gap: 14 }}>
-                  <Icon name={apWeather ? weatherIcon(apWeather.code) : "cloud"} size={28} />
-                  <div><div className="sec" style={{ fontSize: 12, fontWeight: 600 }}>Weather now</div><b>{apWeather ? `${t} · ${weatherText(apWeather.code)}` : apWeather === null ? "Weather unavailable" : "Loading…"}</b></div>
-                </div>
-                <a className="tile" href={`https://maps.apple.com/?q=${encodeURIComponent(ap.name + " Airport")}&ll=${ap.lat},${ap.lon}`} target="_blank" rel="noreferrer" style={{ display: "flex", gap: 12, alignItems: "center", color: "inherit", textDecoration: "none" }}>
-                  <Icon name="map" size={18} color="var(--blue)" /> Open {ap.iata} in Apple Maps
-                </a>
-              </div>
-              <div className="sec" style={{ fontSize: 12, marginTop: 10 }}>Delay information comes from your tracked flight, not from the airport itself.</div>
+          <Sheet title={ap.name} subtitle={<>{ap.iata} • {ap.city} • {fmtTime(now, ap.tz)} local</>} onClose={() => setAp(null)} className="half small">
+            <div className="stack">
+              <Card><div className="aprow"><span className="dot" style={{ background: toneColor[tone] }} />{tone === "green" ? "Your flight here is on time" : "Your flight here is delayed"}</div></Card>
+              {w && <Card><div className="gk"><span className="ic"><Icon name={weatherIcon(w)} size={28} color={weatherColor(w)} strokeWidth={2} /></span><div><b>Weather now</b><span>{temp(w)} and {weatherText(w.code)}</span></div></div></Card>}
+              <a className="card" href={appleMapsAirport(ap)} target="_blank" rel="noreferrer"><div className="gk"><span className="ic"><Icon name="map" size={24} color="var(--blue)" /></span><div><b>Open in Apple Maps</b><span>Terminals, parking and directions</span></div></div></a>
             </div>
-          </>
+            <div className="sec" style={{ fontSize: 13, marginTop: 12 }}>Delay information comes from your tracked flight, not from the airport.</div>
+          </Sheet>
         );
       })()}
     </>
+  );
+}
+
+/** Booking Details: booking code, seat with position chips, class and reason. */
+function BookingDetails({ f, onClose, toast }: { f: Flight; onClose: () => void; toast: (m: string) => void }) {
+  const [code, setCode] = useState(f.booking ?? "");
+  const [seat, setSeat] = useState(f.seat ?? "");
+  const [type, setType] = useState(f.seatType);
+  const [cabin, setCabin] = useState(f.cabin);
+  const [reason, setReason] = useState(f.reason);
+  const done = () => {
+    actions.updateFlight(f.id, { booking: cleanCode(code) || undefined, seat: seat.trim().toUpperCase() || undefined, seatType: type, cabin, reason });
+    onClose();
+  };
+  const chips = (opts: [string, ReactNode][], v: string | undefined, set: (x: string | undefined) => void) => (
+    <div className="optchips">
+      {opts.map(([k, icon]) => <button key={k} className={v === k ? "on" : ""} onClick={() => set(v === k ? undefined : k)}>{icon}{k}</button>)}
+    </div>
+  );
+  return (
+    <Sheet title="Booking Details" onClose={done} center trailing={<button className="donebtn" onClick={done}>Done</button>}>
+      <div className="blabel" style={{ marginTop: 4 }}>Booking Code</div>
+      <div className="bfield">
+        <Icon name="ticket" size={20} color="var(--sec)" />
+        <input value={code} onChange={(e) => setCode(e.target.value)} placeholder="Booking Code" />
+        <button className="capbtn" style={{ color: "#fff", background: "var(--sec)" }} onClick={async () => {
+          try { const t = cleanCode(await navigator.clipboard.readText()); if (t) setCode(t); } catch { toast("Clipboard not available"); }
+        }}>PASTE</button>
+      </div>
+      <div className="blabel">Seat</div>
+      <div className="bfield"><Icon name="seat" size={20} color="var(--sec)" /><input value={seat} onChange={(e) => setSeat(e.target.value)} placeholder="Seat, e.g. 42K" /></div>
+      {chips([["Aisle", <Icon name="seat" size={17} />], ["Middle", <Icon name="seat" size={17} />], ["Window", <Icon name="seat" size={17} />]], type, setType)}
+      <div className="blabel">Class</div>
+      {chips([["Economy", <span className="lt">E</span>], ["Premium Economy", <span className="lt">E+</span>], ["Business", <span className="lt">B</span>], ["First Class", <span className="lt">F</span>], ["Private", <span className="lt">P</span>]], cabin, setCabin)}
+      <div className="blabel">Reason</div>
+      {chips([["Personal", null], ["Business Trip", null], ["Crew", null]], reason, setReason)}
+    </Sheet>
+  );
+}
+
+/** Share sheet: swipe between Plain Text, a boarding-pass card and a departures-board card. */
+function ShareSheet({ f, text, onClose, onShare }: { f: Flight; text: string; onClose: () => void; onShare: (t: string) => void }) {
+  const [page, setPage] = useState(0);
+  const pages = [
+    { title: "Plain Text", sub: "Current details and status", btn: "Share Text", node: <div className="plaintext">{text}</div> },
+    {
+      title: "Boarding Pass", sub: "A pass-style card for your story", btn: "Share",
+      node: (
+        <div className="pass">
+          <div className="top"><b>{airlineFor(f.airline).name.toUpperCase()}</b><span>BOARDING PASS</span></div>
+          <div className="route">{f.dep.iata}<br />→{f.arr.iata}</div>
+          <div className="meta">DEPARTURE<b>{fmtDate(f.depSched, f.dep.tz, { day: "2-digit", month: "short", year: "2-digit" }).toUpperCase()} {fmtTime(f.depSched, f.dep.tz)}</b><br />SEAT<b>{f.seat ?? "—"}</b></div>
+        </div>
+      ),
+    },
+    {
+      title: "Flight Status", sub: "Announce your departure or arrival", btn: "Share",
+      node: (
+        <div className="board2">
+          <div className="h">✈ {f.dep.iata} Departures</div>
+          <div className="g"><span>TIME</span><span>TO</span><span>FLIGHT</span><span>REMARKS</span>
+            <b>{fmtTime(depTime(f), f.dep.tz)}</b><b>{f.arr.city}</b><b>{f.airline} {f.number}</b><b className="st">{depDelay(f) >= 15 ? "DELAYED" : "ON TIME"}</b></div>
+        </div>
+      ),
+    },
+  ];
+  return (
+    <Sheet title="Share" onClose={onClose} className="half small">
+      <div className="carousel" onScroll={(e) => { const el = e.target as HTMLDivElement; setPage(Math.round(el.scrollLeft / el.clientWidth)); }}>
+        {pages.map((p) => <div key={p.title}><h3>{p.title}</h3><p>{p.sub}</p>{p.node}</div>)}
+      </div>
+      <div className="dots">{pages.map((_, i) => <i key={i} className={i === page ? "on" : ""} />)}</div>
+      <button className="bigbtn" onClick={() => onShare(page === 0 ? text : `${f.airline} ${f.number} ${f.dep.city} to ${f.arr.city}, departs ${fmtTime(depTime(f), f.dep.tz)}`)}><Share size={19} color="#fff" /> {pages[page].btn}</button>
+    </Sheet>
   );
 }

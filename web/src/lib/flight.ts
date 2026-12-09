@@ -112,7 +112,7 @@ export function fmtDuration(ms: number): string {
   const m = Math.max(0, Math.round(ms / 60_000));
   if (m < 60) return `${m}m`;
   const h = Math.floor(m / 60);
-  if (h < 48) return `${h}h ${String(m % 60).padStart(2, "0")}m`;
+  if (h < 48) return `${h}h ${m % 60}m`;
   const d = Math.floor(h / 24);
   if (d < 7) return `${d}d ${h % 24}h`;
   return `${d} days`;
@@ -123,7 +123,7 @@ function fmtAgo(ms: number): string {
 }
 
 export function fmtTime(ms: number, tz: string): string {
-  return new Intl.DateTimeFormat("en-AU", { hour: "numeric", minute: "2-digit", timeZone: tz }).format(ms).replace(" ", " ").toUpperCase();
+  return new Intl.DateTimeFormat("en-AU", { hour: "numeric", minute: "2-digit", timeZone: tz }).format(ms).replace(" ", " ").toLowerCase();
 }
 
 export function fmtDate(ms: number, tz: string, opts: Intl.DateTimeFormatOptions = { weekday: "short", day: "numeric", month: "short" }): string {

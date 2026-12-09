@@ -1,11 +1,9 @@
-import { type ReactNode } from "react";
+import { createContext, useContext, useRef, useState, type ReactNode } from "react";
 import type { Flight } from "../lib/types";
-import { arrDelay, arrTime, depDelay, depTime, delayTone, fmtDuration, fmtTime, headline, phase, progress, relDay, toneColor, type Tone } from "../lib/flight";
-import { terminalShort } from "../lib/extras";
-import { airlineFor } from "../data/airlines";
+import { arrDelay, arrTime, depDelay, depTime, delayTone, fmtDuration, fmtTime, phase, relDay, toneColor, type Tone } from "../lib/flight";
 import { AirlineBadge } from "./AirlineBadge";
 import { MapView } from "./MapView";
-import { Icon, Plane } from "./Icons";
+import { Close, Icon, Locate, Plane, Share } from "./Icons";
 
 export const tint = (t: Tone) => (t === "neutral" ? "var(--blue)" : toneColor[t]);
 
@@ -19,26 +17,21 @@ export function Track({ value, color, plane = false }: { value: number; color: s
   );
 }
 
-export function Pill({ text, tone = "neutral" }: { text: string; tone?: Tone }) {
-  const c = tone === "neutral" ? "var(--label)" : toneColor[tone];
-  return <span className="pill glass" style={{ color: c }}>{text}</span>;
-}
-
 export function Switch({ on, onChange }: { on: boolean; onChange: (v: boolean) => void }) {
   return <button className={`switch ${on ? "on" : ""}`} role="switch" aria-checked={on} onClick={() => onChange(!on)} />;
 }
 
-function statusTone(f: Flight, now: number): Tone {
-  const p = phase(f, now);
-  if (p === "cancelled" || p === "diverted") return "red";
-  if (p === "landed" || p === "enroute" || p === "departed") return delayTone(arrDelay(f));
-  if (p === "boarding") return delayTone(depDelay(f));
-  return depDelay(f) >= 15 ? delayTone(depDelay(f)) : "neutral";
+/** Small filled circle with a white arrow: up-right for departure, down-right for arrival. */
+export function DirDot({ dir, color, size = 16 }: { dir: "up" | "down"; color: string; size?: number }) {
+  return (
+    <span className={`dirdot ${dir}`} style={{ background: color, width: size, height: size }}>
+      <Icon name="external" size={size * 0.62} strokeWidth={3.2} color="#fff" />
+    </span>
+  );
 }
 
-/** Flight card: route with big times, duration and progress, then a status strip. Same as the app. */
 /** Flight row: countdown column, airline + code with the status, "City to City", then times with arrow icons. */
-export function FlightCard({ f, now, onClick, divider = true }: { f: Flight; now: number; onClick?: () => void; divider?: boolean }) {
+export function FlightCard({ f, now, onClick, divider = true, lead: customLead }: { f: Flight; now: number; onClick?: () => void; divider?: boolean; lead?: ReactNode }) {
   const p = phase(f, now);
   const bad = p === "cancelled" || p === "diverted";
   const live = p !== "scheduled" || depTime(f) - now < 24 * 3600_000;
@@ -47,7 +40,7 @@ export function FlightCard({ f, now, onClick, divider = true }: { f: Flight; now
     const state = (label: string, icon: ReactNode) => (
       <><span className="lead-ico">{icon}</span><span className="unit">{label}</span></>
     );
-    if (p === "enroute" || p === "departed") return state("IN AIR", <Plane size={14} />);
+    if (p === "enroute" || p === "departed") return state("IN AIR", <Plane size={15} />);
     if (bad) return state(p === "cancelled" ? "CANCELLED" : "DIVERTED", <Icon name="close" size={13} strokeWidth={2.4} />);
     if (p === "landed") {
       if (now - arrTime(f) < 6 * 3600_000) return state("LANDED", <Icon name="check" size={14} strokeWidth={2.4} />);
@@ -55,7 +48,7 @@ export function FlightCard({ f, now, onClick, divider = true }: { f: Flight; now
       return <><b className="big">{d.getDate()}</b><span className="unit">{d.toLocaleString("en", { month: "short" }).toUpperCase()}</span></>;
     }
     const mins = Math.max(0, Math.ceil((depTime(f) - now) / 60_000));
-    const [big, small] = mins >= 48 * 60 ? [`${Math.floor(mins / 1440)}`, "DAYS"] : mins >= 60 ? [`${Math.floor(mins / 60)}h`, `${mins % 60} MINUTES`] : [`${mins}`, mins === 1 ? "MINUTE" : "MINUTES"];
+    const [big, small] = mins >= 48 * 60 ? [`${Math.floor(mins / 1440)}`, "DAYS"] : mins >= 10 * 60 ? [`${Math.floor(mins / 60)}`, "HOURS"] : mins >= 60 ? [`${Math.floor(mins / 60)}h`, `${mins % 60} MINUTES`] : [`${mins}`, mins === 1 ? "MINUTE" : "MINUTES"];
     return <><b className="big num">{big}</b><span className="unit">{small}</span></>;
   })();
   const status = (() => {
@@ -63,7 +56,7 @@ export function FlightCard({ f, now, onClick, divider = true }: { f: Flight; now
     switch (p) {
       case "cancelled": return <b style={{ color: "var(--red)" }}>Cancelled</b>;
       case "diverted": return <b style={{ color: "var(--red)" }}>Diverted</b>;
-      case "landed": return s("Landed ", arrDelay(f) >= 15 ? `${fmtDuration(arrDelay(f) * 60_000)} late` : "on time", toneColor[delayTone(arrDelay(f))]);
+      case "landed": return s("Landed ", arrDelay(f) >= 15 ? `${fmtDuration(arrDelay(f) * 60_000)} late` : "On Time", toneColor[delayTone(arrDelay(f))]);
       case "enroute":
       case "departed": return s("Landing in ", fmtDuration(arrTime(f) - now), toneColor[delayTone(arrDelay(f))]);
       default:
@@ -72,53 +65,153 @@ export function FlightCard({ f, now, onClick, divider = true }: { f: Flight; now
           : <span className="sec">{relDay(depTime(f), f.dep.tz, now)}</span>;
     }
   })();
-  const point = (dir: "up" | "down", code: string, time: number, tz: string, delay: number) => (
-    <span className="pt" style={{ color: col(delay) }}>
-      <span className={`arrow ${dir}`} style={{ background: col(delay) }}><Icon name="external" size={10} strokeWidth={3} color="#fff" /></span>
-      {code} <span className="num">{fmtTime(time, tz)}</span>
+  const nextDay = (t: number, tz: string, ref: number, rtz: string) => {
+    const day = (x: number, z: string) => new Intl.DateTimeFormat("en-CA", { timeZone: z, year: "numeric", month: "2-digit", day: "2-digit" }).format(x);
+    const a = day(t, tz), b = day(ref, rtz);
+    return a > b ? "+1" : a < b ? "-1" : "";
+  };
+  const point = (dir: "up" | "down", code: string, time: number, tz: string, delay: number, plus = "") => (
+    <span className="pt">
+      <DirDot dir={dir} color={col(delay)} />
+      <span className="code">{code}</span> <span className="num tm" style={{ color: col(delay) }}>{fmtTime(time, tz)}</span>{plus && <sup>{plus}</sup>}
     </span>
   );
   return (
     <button className={`frow press ${divider ? "div" : ""}`} onClick={onClick}>
-      <div className="lead">{lead}</div>
+      <div className="lead">{customLead ?? lead}</div>
       <div className="body">
         <div className="l1">
-          <AirlineBadge code={f.airline} size={18} />
+          <AirlineBadge code={f.airline} size={17} />
           <span className="sec code">{f.airline} {f.number}</span>
           <span className="st">{status}</span>
         </div>
-        <div className="l2"><b>{f.dep.city}</b> <span className="sec">to</span> <b>{f.arr.city}</b></div>
-        <div className="l3">{point("up", f.dep.iata, depTime(f), f.dep.tz, depDelay(f))}{point("down", f.arr.iata, arrTime(f), f.arr.tz, arrDelay(f))}</div>
+        <div className="l2"><b>{f.dep.city}</b> <span>to</span> <b>{f.arr.city}</b></div>
+        <div className="l3">
+          {point("up", f.dep.iata, depTime(f), f.dep.tz, depDelay(f))}
+          {point("down", f.arr.iata, arrTime(f), f.arr.tz, arrDelay(f), nextDay(arrTime(f), f.arr.tz, depTime(f), f.dep.tz))}
+        </div>
       </div>
     </button>
   );
 }
 
-/** Map across the top with a frosted panel that holds the screen's content (like the app's MapScaffold). */
-export function Scaffold({ flights, now, theme, mode = "active", selectedId, onSelect, onExpand, children }: {
-  flights: Flight[]; now: number; theme: "light" | "dark"; mode?: "active" | "history"; selectedId?: string | null;
-  onSelect?: (id: string) => void; onExpand?: () => void; children: ReactNode;
-}) {
+/** Things every screen's header and map controls can open (provided by App). */
+export interface Chrome {
+  openSettings: () => void;
+  openProfileMenu: () => void;
+  openAirports: () => void;
+  openWeather: () => void;
+  share: (text: string) => void;
+  mapStyle: "standard" | "muted";
+  toggleMapStyle: () => void;
+  radar: boolean;
+}
+export const ChromeCtx = createContext<Chrome | null>(null);
+export const useChrome = () => useContext(ChromeCtx)!;
+
+/** Round 44pt glass button used in sheet headers. */
+export function RoundButton({ label, onClick, children, className = "" }: { label: string; onClick?: () => void; children: ReactNode; className?: string }) {
+  return <button className={`rbtn ${className}`} onClick={onClick} aria-label={label}>{children}</button>;
+}
+
+/** The user's avatar: a coloured circle with a person glyph (opens the profile menu). */
+export function Avatar({ size = 44, onClick }: { size?: number; onClick?: () => void }) {
   return (
-    <div className="screen">
-      <div className="map">
-        <MapView flights={flights} now={now} selectedId={selectedId} bottomInset={120} style={mode} theme={theme} onSelect={onSelect} />
-      </div>
-      <div className="scroller">
-        <div className="map-spacer" onClick={onExpand}>
-          {onExpand && (
-            <button className="gbtn glass map-fab" onClick={(e) => { e.stopPropagation(); onExpand(); }} aria-label="Expand map"><Icon name="expand" size={18} /></button>
-          )}
-        </div>
-        <div className="panel">
-          <div className="grabber" />
-          {children}
-        </div>
-      </div>
+    <button className="avatar" style={{ width: size, height: size }} onClick={onClick} aria-label="Profile">
+      <Icon name="person" size={size * 0.5} strokeWidth={2.2} color="#fff" />
+    </button>
+  );
+}
+
+/** Big title on the left; extra buttons, share and the avatar on the right (every tab). */
+export function SheetHeader({ title, shareText, extra }: { title: string; shareText?: string; extra?: ReactNode }) {
+  const c = useChrome();
+  return (
+    <div className="sheader">
+      <h1>{title}</h1>
+      {extra}
+      <RoundButton label="Share" onClick={() => c.share(shareText ?? title)}><Share size={20} /></RoundButton>
+      <Avatar onClick={c.openProfileMenu} />
     </div>
   );
 }
 
+/** Vertical glass capsule over the map: map style, weather layers, then airports (home) or fit route (flight). */
+export function MapControls({ onFit }: { onFit?: () => void }) {
+  const c = useChrome();
+  return (
+    <div className="mapctl">
+      <div className="cap">
+        <button onClick={c.toggleMapStyle} aria-label="Map style"><Icon name="globe" size={21} strokeWidth={2} /></button>
+        <button onClick={c.openWeather} aria-label="Weather layers" className={c.radar ? "on" : ""}><Icon name="cloud" size={21} strokeWidth={2} /></button>
+        {onFit && <button onClick={onFit} aria-label="Fit route"><Locate size={19} /></button>}
+      </div>
+      {!onFit && <button className="solo" onClick={c.openAirports} aria-label="Airports"><Icon name="tower" size={21} strokeWidth={2} /></button>}
+    </div>
+  );
+}
+
+/** Map behind everything with one white sheet over it that holds the screen's content. */
+export function Scaffold({ flights, now, theme, mode = "active", selectedId, onSelect, onFit, children, pinned, footer }: {
+  flights: Flight[]; now: number; theme: "light" | "dark"; mode?: "active" | "history"; selectedId?: string | null;
+  onSelect?: (id: string) => void; onExpand?: () => void; onFit?: boolean; children: ReactNode; pinned?: ReactNode; footer?: ReactNode;
+}) {
+  const c = useChrome();
+  const [fitKey, setFitKey] = useState(0);
+  const scroller = useRef<HTMLDivElement>(null);
+  const [full, setFull] = useState(false);
+  return (
+    <div className="screen">
+      <div className="map">
+        <MapView flights={flights} now={now} selectedId={selectedId} bottomInset={470} style={mode} theme={theme} onSelect={onSelect}
+          look={c?.mapStyle ?? "standard"} radar={c?.radar ?? false} refit={fitKey} />
+      </div>
+      <MapControls onFit={onFit ? () => { setFitKey((k) => k + 1); scroller.current?.scrollTo({ top: 0, behavior: "smooth" }); } : undefined} />
+      <div className="scroller" ref={scroller} onScroll={(e) => setFull((e.target as HTMLDivElement).scrollTop > 330)}>
+        <div className="map-spacer" />
+        <div className={`panel ${full ? "full" : ""}`}>
+          {pinned && <div className={`pinned ${full ? "stuck" : ""}`}>{pinned}</div>}
+          {children}
+        </div>
+      </div>
+      {footer}
+    </div>
+  );
+}
+
+/** Bottom sheet over the map with a title, optional subtitle and a round close button. */
+export function Sheet({ title, subtitle, onClose, children, center = false, trailing, className = "" }: {
+  title: ReactNode; subtitle?: ReactNode; onClose: () => void; children: ReactNode; center?: boolean; trailing?: ReactNode; className?: string;
+}) {
+  return (
+    <>
+      <div className="sheet-backdrop" onClick={onClose} />
+      <div className={`sheet ${className}`}>
+        <div className={`sheet-head ${center ? "center" : ""}`}>
+          <div className="grow">
+            <h2>{title}</h2>
+            {subtitle && <div className="sub">{subtitle}</div>}
+          </div>
+          {trailing ?? <RoundButton label="Close" onClick={onClose}><Close size={15} color="currentColor" /></RoundButton>}
+        </div>
+        {children}
+      </div>
+    </>
+  );
+}
+
+/** Rounded white card with a light border, as used throughout the flight page. */
+export function Card({ children, className = "", onClick, style }: { children: ReactNode; className?: string; onClick?: () => void; style?: React.CSSProperties }) {
+  return onClick
+    ? <button className={`card press ${className}`} onClick={onClick} style={style}>{children}</button>
+    : <div className={`card ${className}`} style={style}>{children}</div>;
+}
+
 export function SectionTitle({ children, trailing }: { children: ReactNode; trailing?: ReactNode }) {
   return <div className="section"><span>{children}</span>{trailing && <span style={{ textTransform: "none", letterSpacing: 0 }}>{trailing}</span>}</div>;
+}
+
+/** "Share" capsule used at the top-right of each stats section. */
+export function ShareChip({ onClick }: { onClick: () => void }) {
+  return <button className="sharechip" onClick={onClick}><Share size={14} /> Share</button>;
 }

@@ -3,13 +3,12 @@ import maplibregl, { type GeoJSONSource } from "maplibre-gl";
 import "maplibre-gl/dist/maplibre-gl.css";
 import type { Flight } from "../lib/types";
 import { greatCircle } from "../lib/geo";
-
-const ROUTE_BLUE = "#409EFF";
 import { phase, planePosition, progress } from "../lib/flight";
 
-// Free vector map tiles (no key): a light style and a recoloured dark style.
-const STYLES = { light: "https://tiles.openfreemap.org/styles/liberty", dark: "https://tiles.openfreemap.org/styles/dark" };
+const ROUTE_BLUE = "#2F7BF5";
 
+// Free vector map tiles (no key): a light style and a dark style, recoloured on load.
+const STYLES = { light: "https://tiles.openfreemap.org/styles/liberty", dark: "https://tiles.openfreemap.org/styles/dark" };
 
 const planeSvg =
   '<svg width="16" height="16" viewBox="0 0 24 24"><path fill="#fff" d="M12 1.6c.9 0 1.5 1.3 1.5 3.1v5l7.8 4.6c.4.2.6.6.6 1v1.2c0 .4-.4.6-.8.5l-7.6-2.4v4.6l2.3 1.7c.2.2.3.4.3.6v1c0 .3-.3.5-.6.4L12 21.8l-3.5 1.1c-.3.1-.6-.1-.6-.4v-1c0-.2.1-.5.3-.6l2.3-1.7v-4.6l-7.6 2.4c-.4.1-.8-.1-.8-.5v-1.2c0-.4.2-.8.6-1l7.8-4.6v-5C10.5 2.9 11.1 1.6 12 1.6Z"/></svg>';
@@ -21,26 +20,48 @@ export interface MapProps {
   bottomInset: number;
   style?: "active" | "history";
   theme?: "light" | "dark";
+  /** "standard": bright physical colours (green land, blue sea). "muted": the plain base map. */
+  look?: "standard" | "muted" | "passport";
+  /** Show the free RainViewer precipitation radar. */
+  radar?: boolean;
+  /** Bump to re-frame the routes. */
+  refit?: number;
   onSelect?: (id: string) => void;
 }
 
-export function MapView({ flights, now, selectedId, bottomInset, style = "active", theme = "dark", onSelect }: MapProps) {
+/** Latest RainViewer radar frame (free, no key). */
+let radarUrl: Promise<string | null> | null = null;
+function radarTiles(): Promise<string | null> {
+  radarUrl ??= fetch("https://api.rainviewer.com/public/weather-maps.json")
+    .then((r) => r.json())
+    .then((j) => {
+      const frame = j.radar?.past?.[j.radar.past.length - 1];
+      return frame ? `${j.host}${frame.path}/256/{z}/{x}/{y}/2/1_1.png` : null;
+    })
+    .catch(() => null);
+  return radarUrl;
+}
+
+export function MapView({ flights, now, selectedId, bottomInset, style = "active", theme = "dark", look = "standard", radar = false, refit = 0, onSelect }: MapProps) {
   const themeRef = useRef(theme);
   themeRef.current = theme;
+  const lookRef = useRef(look);
+  lookRef.current = look;
   const el = useRef<HTMLDivElement>(null);
   const map = useRef<maplibregl.Map | null>(null);
   const ready = useRef(false);
   const markers = useRef(new Map<string, maplibregl.Marker>());
+  const labels = useRef(new Map<string, maplibregl.Marker>());
   const lastFit = useRef("");
-  const latest = useRef({ flights, now, selectedId, bottomInset, style, onSelect });
-  latest.current = { flights, now, selectedId, bottomInset, style, onSelect };
+  const latest = useRef({ flights, now, selectedId, bottomInset, style, onSelect, radar });
+  latest.current = { flights, now, selectedId, bottomInset, style, onSelect, radar };
 
   useEffect(() => {
     const m = new maplibregl.Map({
       container: el.current!,
       style: STYLES[themeRef.current],
-      center: [150, -20],
-      zoom: 1.6,
+      center: [140, -15],
+      zoom: 1.8,
       attributionControl: { compact: true },
       pitchWithRotate: false,
     });
@@ -52,42 +73,24 @@ export function MapView({ flights, now, selectedId, bottomInset, style = "active
       } catch {
         /* older renderers are flat already */
       }
-      // Recolour the dark style: navy sea, grey land, visible borders and labels.
-      const paint = (id: string, prop: string, value: unknown) => {
-        if (m.getLayer(id) && themeRef.current === "dark") m.setPaintProperty(id, prop, value);
-      };
-      paint("background", "background-color", "#2a2d33");
-      paint("water", "fill-color", "#0d1b2e");
-      paint("waterway", "line-color", "#0d1b2e");
-      paint("landcover_ice_shelf", "fill-color", "#3a3d44");
-      paint("landcover_glacier", "fill-color", "#3a3d44");
-      paint("landcover_wood", "fill-color", "#30343a");
-      paint("landuse_park", "fill-color", "#30343a");
-      paint("landuse_residential", "fill-color", "#33363c");
-      paint("boundary_country_z0-4", "line-color", "#5a5f69");
-      paint("boundary_country_z5-", "line-color", "#5a5f69");
-      paint("boundary_state", "line-color", "#454a52");
-      for (const id of ["place_city", "place_city_large", "place_town", "place_country_major", "place_country_minor", "place_country_other", "water_name"]) {
-        paint(id, "text-color", id === "water_name" ? "#4d6a8f" : "#b8bcc6");
-        if (m.getLayer(id)) m.setLayoutProperty(id, "text-field", ["coalesce", ["get", "name:en"], ["get", "name_en"], ["get", "name"]]);
-      }
+      recolour(m, themeRef.current, lookRef.current);
       m.addSource("remaining", { type: "geojson", data: empty() });
       m.addSource("flown", { type: "geojson", data: empty() });
       m.addSource("airports", { type: "geojson", data: empty() });
-      m.addLayer({ id: "remaining", type: "line", source: "remaining", paint: { "line-color": themeRef.current === "dark" ? "#ffffff" : "#3a3a3c", "line-opacity": 0.55, "line-width": 2.5, "line-dasharray": [1.5, 1.5] }, layout: { "line-cap": "round" } });
-      m.addLayer({ id: "flown", type: "line", source: "flown", paint: { "line-color": ["get", "color"], "line-width": ["get", "width"], "line-opacity": ["get", "opacity"] }, layout: { "line-cap": "round", "line-join": "round" } });
-      m.addLayer({ id: "airports", type: "circle", source: "airports", paint: { "circle-radius": 4.5, "circle-color": ROUTE_BLUE, "circle-stroke-color": "#fff", "circle-stroke-width": 2.5 } });
-      m.addLayer({
-        id: "airport-labels", type: "symbol", source: "airports",
-        layout: { "text-field": ["get", "code"], "text-size": 12, "text-offset": [0, 1.1], "text-anchor": "top", "text-font": ["Noto Sans Bold"] },
-        paint: { "text-color": "#fff", "text-halo-color": "#000", "text-halo-width": 1.4 },
-      });
+      m.addLayer({ id: "remaining", type: "line", source: "remaining", paint: { "line-color": ROUTE_BLUE, "line-opacity": 0.85, "line-width": 2.2 }, layout: { "line-cap": "round" } });
+      m.addLayer({ id: "flown", type: "line", source: "flown", paint: { "line-color": lookRef.current === "passport" ? "#ffd3a8" : ["get", "color"], "line-width": ["get", "width"], "line-opacity": ["get", "opacity"] }, layout: { "line-cap": "round", "line-join": "round" } });
+      m.addLayer({ id: "airports", type: "circle", source: "airports", paint: { "circle-radius": 5, "circle-color": "#fff", "circle-stroke-color": ROUTE_BLUE, "circle-stroke-width": 2.5 } });
       ready.current = true;
+      // Keep the attribution collapsed to its (i) button until tapped.
+      el.current?.querySelector(".maplibregl-compact-show")?.classList.remove("maplibregl-compact-show");
+      setRadar(m, latest.current.radar);
       draw();
     });
     return () => {
       markers.current.forEach((mk) => mk.remove());
       markers.current.clear();
+      labels.current.forEach((mk) => mk.remove());
+      labels.current.clear();
       m.remove();
     };
   }, []);
@@ -95,6 +98,21 @@ export function MapView({ flights, now, selectedId, bottomInset, style = "active
   useEffect(() => {
     draw();
   }, [flights, now, selectedId, bottomInset, style]);
+
+  useEffect(() => {
+    lastFit.current = "";
+    draw();
+  }, [refit]);
+
+  useEffect(() => {
+    const m = map.current;
+    if (m && ready.current) recolour(m, theme, look);
+  }, [look]);
+
+  useEffect(() => {
+    const m = map.current;
+    if (m && ready.current) setRadar(m, radar);
+  }, [radar]);
 
   // Switch between the light and dark map when the theme changes.
   const appliedTheme = useRef(theme);
@@ -115,7 +133,7 @@ export function MapView({ flights, now, selectedId, bottomInset, style = "active
 
     const flown: GeoJSON.Feature[] = [];
     const remaining: GeoJSON.Feature[] = [];
-    const airports = new Map<string, GeoJSON.Feature>();
+    const airports = new Map<string, { c: [number, number]; city: string }>();
     const allPts: [number, number][] = [];
 
     let ref: number | null = null;
@@ -126,20 +144,42 @@ export function MapView({ flights, now, selectedId, bottomInset, style = "active
       const shift = Math.round((line[0][0] - ref) / 360) * 360;
       if (shift) line.forEach((p) => (p[0] -= shift));
       allPts.push(...line);
-      airports.set(f.dep.iata, point(line[0], f.dep.iata));
-      airports.set(f.arr.iata, point(line[line.length - 1], f.arr.iata));
+      airports.set(f.dep.iata, { c: line[0], city: f.dep.city });
+      airports.set(f.arr.iata, { c: line[line.length - 1], city: f.arr.city });
       if (style === "history") {
         flown.push(lineFeature(line, { color: ROUTE_BLUE, width: 2, opacity: 0.85 }));
         continue;
       }
       const t = progress(f, now);
       const cut = Math.max(1, Math.round(t * (line.length - 1)));
-      if (t > 0) flown.push(lineFeature(line.slice(0, cut + 1), { color: ROUTE_BLUE, width: 3.5, opacity: 1 }));
+      if (t > 0) flown.push(lineFeature(line.slice(0, cut + 1), { color: ROUTE_BLUE, width: 3, opacity: 1 }));
       if (t < 1) remaining.push(lineFeature(line.slice(t > 0 ? cut : 0), {}));
     }
     (m.getSource("flown") as GeoJSONSource).setData(collection(flown));
     (m.getSource("remaining") as GeoJSONSource).setData(collection(remaining));
-    (m.getSource("airports") as GeoJSONSource).setData(collection([...airports.values()]));
+    (m.getSource("airports") as GeoJSONSource).setData(collection([...airports.entries()].map(([code, a]) => point(a.c, code))));
+
+    // Blue "City | CODE" capsules next to the airports when a single flight is shown.
+    const wantLabels = style === "active" && shown.length === 1;
+    const keepLabels = new Set<string>();
+    if (wantLabels) {
+      for (const [code, a] of airports) {
+        keepLabels.add(code);
+        if (labels.current.has(code)) continue;
+        const node = document.createElement("div");
+        node.className = "ap-label";
+        node.innerHTML = `<span class="c"></span><span class="k"></span>`;
+        (node.firstChild as HTMLElement).textContent = a.city;
+        (node.lastChild as HTMLElement).textContent = code;
+        labels.current.set(code, new maplibregl.Marker({ element: node, anchor: "left", offset: [10, 0] }).setLngLat(a.c).addTo(m));
+      }
+    }
+    labels.current.forEach((mk, id) => {
+      if (!keepLabels.has(id)) {
+        mk.remove();
+        labels.current.delete(id);
+      }
+    });
 
     // Plane markers for flights in the air.
     const keep = new Set<string>();
@@ -163,8 +203,6 @@ export function MapView({ flights, now, selectedId, bottomInset, style = "active
         }
         mk.setLngLat([pos.lon, pos.lat]);
         const node = mk.getElement();
-        node.classList.toggle("live", pos.live);
-        node.style.color = "#fff";
         (node.querySelector(".ico") as HTMLElement).style.transform = `rotate(${pos.heading}deg)`;
         (node.querySelector(".ico") as HTMLElement).style.display = "grid";
       }
@@ -182,11 +220,10 @@ export function MapView({ flights, now, selectedId, bottomInset, style = "active
       lastFit.current = key;
       const b = new maplibregl.LngLatBounds(allPts[0], allPts[0]);
       allPts.forEach((p) => b.extend(p));
-      const top = 70;
-      const bottom = Math.min(bottomInset + 30, m.getContainer().clientHeight - top - 80);
-      // Always fit the routes themselves, so long-haul flights (e.g. Sydney to London) are fully in view.
+      const top = 80;
+      const bottom = Math.min(bottomInset, m.getContainer().clientHeight - top - 120);
       try {
-        m.fitBounds(b, { padding: { top, bottom, left: 36, right: 36 }, maxZoom: 6.5, duration: 900 });
+        m.fitBounds(b, { padding: { top, bottom, left: 50, right: wantLabels ? 150 : 90 }, maxZoom: 6, duration: 900 });
       } catch {
         m.easeTo({ center: b.getCenter(), zoom: 0.8, padding: { top, bottom, left: 0, right: 0 }, duration: 900 });
       }
@@ -194,6 +231,53 @@ export function MapView({ flights, now, selectedId, bottomInset, style = "active
   }
 
   return <div ref={el} className="map" />;
+}
+
+/** Physical-map colours like Apple Maps' standard style: bright green land, saturated blue sea. */
+function recolour(m: maplibregl.Map, theme: "light" | "dark", look: "standard" | "muted" | "passport") {
+  if (look === "passport") {
+    for (const l of m.getStyle().layers ?? []) {
+      if (l.type === "symbol" || l.type === "line" || l.type === "raster" || l.type === "hillshade" || l.type === "fill-extrusion") m.setLayoutProperty(l.id, "visibility", "none");
+      else if (l.type === "fill" && !/water/.test(l.id)) m.setPaintProperty(l.id, "fill-color", "#6a35f0");
+    }
+    if (m.getLayer("background")) m.setPaintProperty("background", "background-color", "#6a35f0");
+    if (m.getLayer("water")) m.setPaintProperty("water", "fill-color", "#200a5e");
+    return;
+  }
+  const paint = (id: string, prop: string, value: unknown) => {
+    if (m.getLayer(id)) m.setPaintProperty(id, prop, value);
+  };
+  const dark = theme === "dark";
+  const bright = look === "standard";
+  const land = dark ? (bright ? "#24402c" : "#2a2d33") : bright ? "#bfe08a" : "#f1efe9";
+  const sea = dark ? (bright ? "#0c2c55" : "#0d1b2e") : bright ? "#3d98e8" : "#a9cdf0";
+  paint("background", "background-color", land);
+  paint("water", "fill-color", sea);
+  paint("waterway", "line-color", sea);
+  for (const id of ["landcover_wood", "landuse_park", "landcover_grass", "park"]) paint(id, "fill-color", dark ? "#2c4a33" : bright ? "#9fd36f" : "#e3ead8");
+  for (const id of ["landcover_ice_shelf", "landcover_glacier"]) paint(id, "fill-color", dark ? "#3a3d44" : "#f4f7f9");
+  paint("landcover_sand", "fill-color", dark ? "#3d3a2e" : bright ? "#f1df9a" : "#efe8d6");
+  paint("landuse_residential", "fill-color", dark ? "#33363c" : bright ? "#d8e6b5" : "#ebe8e2");
+  for (const id of ["boundary_country_z0-4", "boundary_country_z5-", "boundary_2", "boundary_3"]) paint(id, "line-color", dark ? "#6a6f79" : "#8b8f7a");
+  for (const id of ["place_city", "place_city_large", "place_town", "place_country_major", "place_country_minor", "place_country_other", "place_country_1", "place_country_2", "water_name", "water_name_point_label", "water_name_line_label"]) {
+    if (!m.getLayer(id)) continue;
+    const water = id.startsWith("water");
+    paint(id, "text-color", water ? (dark ? "#6f8fb8" : "#1c5aa6") : dark ? "#c8ccd6" : "#3d3d3d");
+    paint(id, "text-halo-color", dark ? "rgba(0,0,0,.6)" : "rgba(255,255,255,.7)");
+    m.setLayoutProperty(id, "text-field", ["coalesce", ["get", "name:en"], ["get", "name_en"], ["get", "name"]]);
+  }
+}
+
+async function setRadar(m: maplibregl.Map, on: boolean) {
+  if (!on) {
+    if (m.getLayer("radar")) m.removeLayer("radar");
+    if (m.getSource("radar")) m.removeSource("radar");
+    return;
+  }
+  const url = await radarTiles();
+  if (!url || m.getSource("radar")) return;
+  m.addSource("radar", { type: "raster", tiles: [url], tileSize: 256, maxzoom: 7, attribution: "Radar: RainViewer" });
+  m.addLayer({ id: "radar", type: "raster", source: "radar", paint: { "raster-opacity": 0.7 } }, m.getLayer("remaining") ? "remaining" : undefined);
 }
 
 const empty = (): GeoJSON.FeatureCollection => ({ type: "FeatureCollection", features: [] });

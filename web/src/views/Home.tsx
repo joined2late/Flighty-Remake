@@ -1,91 +1,50 @@
-import { useState } from "react";
 import type { Flight } from "../lib/types";
-import { arrTime, depTime, fmtDuration } from "../lib/flight";
+import { depTime, fmtDuration } from "../lib/flight";
 import { isActive } from "../lib/store";
 import { connections, groupTrips } from "../lib/extras";
-import { FlightCard, Scaffold, SectionTitle, tint } from "../components/UI";
-import { Chevron, Icon, Plus, Search as SearchIcon } from "../components/Icons";
+import { FlightCard, Scaffold, SheetHeader, tint } from "../components/UI";
+import { Chevron, Icon, Search as SearchIcon } from "../components/Icons";
 
-export function Home({ flights, now, theme, onOpen, onAdd, onSettings, onExpand }: {
-  flights: Flight[]; now: number; theme: "light" | "dark";
-  onOpen: (id: string) => void; onAdd: () => void; onSettings: () => void; onExpand: () => void;
+/** Upcoming flights only; past flights live in the Passport tab's flight log. */
+export function Home({ flights, now, theme, onOpen }: {
+  flights: Flight[]; now: number; theme: "light" | "dark"; onOpen: (id: string) => void;
 }) {
-  const [section, setSection] = useState<"upcoming" | "past">("upcoming");
   const upcoming = flights.filter((f) => isActive(f, now)).sort((a, b) => depTime(a) - depTime(b));
-  const past = flights.filter((f) => !isActive(f, now)).sort((a, b) => depTime(b) - depTime(a));
-  const months = new Map<string, Flight[]>();
-  for (const f of past) {
-    const key = new Intl.DateTimeFormat("en-AU", { month: "long", year: "numeric", timeZone: f.dep.tz }).format(depTime(f));
-    months.set(key, [...(months.get(key) ?? []), f]);
-  }
+  const share = upcoming.length
+    ? upcoming.map((f) => `${f.airline} ${f.number} ${f.dep.city} to ${f.arr.city}`).join("\n")
+    : "My Flights";
 
   return (
-    <Scaffold flights={section === "upcoming" ? upcoming : past.slice(0, 30)} now={now} theme={theme}
-      mode={section === "upcoming" ? "active" : "history"} onSelect={onOpen} onExpand={onExpand}>
-      <div className="header">
-        <div className="grow">
-          <h1 className="title">My Flights</h1>
-          <div className="subtitle">{upcoming.length ? `${upcoming.length} upcoming` : "No upcoming flights"}</div>
+    <Scaffold flights={upcoming} now={now} theme={theme} onSelect={onOpen}>
+      <SheetHeader title="My Flights" shareText={share} />
+      {upcoming.length === 0 ? (
+        <div className="empty">
+          <b>Let's Fly Somewhere</b>
+          <span>Tap <i className="inl"><SearchIcon size={10} /></i> Search to add your next flight</span>
         </div>
-        <button className="gbtn glass" onClick={onSettings} aria-label="Settings"><Icon name="person" size={20} /></button>
-      </div>
-      <button className="search-field" onClick={onAdd}><SearchIcon size={17} /> Search to add flights</button>
-      <div className="segctl">
-        <button className={section === "upcoming" ? "on" : ""} onClick={() => setSection("upcoming")}>Upcoming</button>
-        <button className={section === "past" ? "on" : ""} onClick={() => setSection("past")}>Past</button>
-      </div>
-
-      {section === "upcoming" && (
+      ) : (
         <div className="list flush">
-          {upcoming.length === 0 && (
-            <div className="tile" style={{ textAlign: "center", padding: 26 }}>
-              <div style={{ display: "grid", placeItems: "center", color: "var(--blue)" }}><Icon name="takeoff" size={36} /></div>
-              <div style={{ fontWeight: 600, marginTop: 6 }}>No upcoming flights</div>
-              <div className="sec" style={{ fontSize: 15, margin: "4px 0 12px" }}>Add a flight number to start tracking it.</div>
-              <button className="btn primary" onClick={onAdd} style={{ display: "inline-flex", alignItems: "center", gap: 6 }}><Plus size={14} /> Add Flight</button>
-            </div>
-          )}
-          {groupTrips(upcoming).map((trip) =>
-            trip.flights.length === 1 ? (
-              <FlightCard key={trip.id} f={trip.flights[0]} now={now} onClick={() => onOpen(trip.flights[0].id)} />
-            ) : (
-              <div key={trip.id} className="list flush">
-                <div style={{ display: "flex", justifyContent: "space-between", padding: "0 6px", fontSize: 15 }}>
-                  <b>{trip.flights[0].dep.city} to {trip.flights[trip.flights.length - 1].arr.city}</b>
-                  <span className="sec">{trip.flights.length} flights · {fmtDuration(arrTime(trip.flights[trip.flights.length - 1]) - depTime(trip.flights[0]))}</span>
+          {groupTrips(upcoming).map((trip) => (
+            <div key={trip.id}>
+              {trip.flights.map((f, i) => (
+                <div key={f.id}>
+                  <FlightCard f={f} now={now} divider={i === trip.flights.length - 1} onClick={() => onOpen(f.id)} />
+                  {i < trip.flights.length - 1 && (() => {
+                    const c = connections(trip)[i];
+                    return (
+                      <div className="conn-row" style={{ color: tint(c.tone) }}>
+                        <span className="grow">{fmtDuration(c.time)} at {c.airport.iata}</span>
+                        <Icon name="walk" size={15} strokeWidth={2.2} />
+                        <span>{c.tone === "red" ? "At Risk" : c.tone === "orange" ? "Tight" : "Relaxed"}</span>
+                        <Chevron size={10} />
+                      </div>
+                    );
+                  })()}
                 </div>
-                {trip.flights.map((f, i) => (
-                  <div key={f.id}>
-                    <FlightCard f={f} now={now} divider={i === trip.flights.length - 1} onClick={() => onOpen(f.id)} />
-                    {i < trip.flights.length - 1 && (() => {
-                      const c = connections(trip)[i];
-                      return (
-                        <div className="conn-row" style={{ color: tint(c.tone) }}>
-                          <span className="grow">{fmtDuration(c.time)} at {c.airport.iata}</span>
-                          <Icon name="walk" size={15} strokeWidth={2.2} />
-                          <span>{c.tone === "red" ? "At risk" : c.tone === "orange" ? "Tight" : "Relaxed"}</span>
-                          <Chevron size={10} />
-                        </div>
-                      );
-                    })()}
-                  </div>
-                ))}
-              </div>
-            ),
-          )}
-        </div>
-      )}
-
-      {section === "past" && (
-        <>
-          {past.length === 0 && <div className="tile sec" style={{ textAlign: "center", padding: 26 }}>Flights you've taken appear here.</div>}
-          {[...months.entries()].map(([month, list]) => (
-            <div key={month}>
-              <SectionTitle trailing={String(list.length)}>{month}</SectionTitle>
-              <div className="list flush">{list.map((f) => <FlightCard key={f.id} f={f} now={now} onClick={() => onOpen(f.id)} />)}</div>
+              ))}
             </div>
           ))}
-        </>
+        </div>
       )}
     </Scaffold>
   );

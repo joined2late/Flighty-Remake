@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import App from "./App";
 import { AircraftArt } from "./components/AircraftArt";
 import "./styles.css";
+import "./layout.css";
 
 // Dev-only gallery of the aircraft drawings: open /?aircraft while running `npm run dev`.
 const gallery = import.meta.env.DEV && new URLSearchParams(location.search).has("aircraft");

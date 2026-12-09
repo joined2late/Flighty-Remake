@@ -4,7 +4,7 @@ import { buildProfile, profileKey, type Fill } from "../aircraft/profiles";
 // Side view of the aircraft model, drawn to its real proportions (see aircraft/profiles.ts),
 // white with the airline's colour on the fin. The iPhone app draws the same generated shapes.
 
-export function AircraftArt({ model, tail = "#3a7bd5", width = 300, label }: { model?: string | null; tail?: string; width?: number; label?: string }) {
+export function AircraftArt({ model, tail = "#3a7bd5", width = 300, label }: { model?: string | null; tail?: string; width?: number; label?: string; airline?: string }) {
   const p = useMemo(() => buildProfile(profileKey(model)), [model]);
   const id = useId().replace(/:/g, "");
   const [x, y, w, h] = p.viewBox;

@@ -57,6 +57,11 @@ export interface Flight {
   distanceKm?: number;
   seat?: string;
   booking?: string;
+  /** Seat position chosen in Booking Details (window, aisle, …). */
+  seatType?: string;
+  cabin?: string;
+  reason?: string;
+  notes?: string;
   notify?: boolean;
   shared?: boolean;
   liveActivity?: boolean;

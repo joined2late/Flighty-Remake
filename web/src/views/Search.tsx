@@ -1,157 +1,284 @@
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState, type ReactNode } from "react";
 import type { Flight } from "../lib/types";
-import { parseFlightNumber, airlineFor } from "../data/airlines";
-import { buildFlight, demoSearch, localDate, place } from "../lib/demo";
-import { airportFor } from "../data/airports";
-import { actions } from "../lib/store";
+import { AIRLINES, airlineFor, parseFlightNumber, type Airline } from "../data/airlines";
+import { AIRPORTS, airportFor, type Airport } from "../data/airports";
+import { buildFlight, demoSearch, hash, localDate, place, zonedToUtc } from "../lib/demo";
 import { AirlineBadge } from "../components/AirlineBadge";
-import { FlightCard, SectionTitle, Switch } from "../components/UI";
-import { fmtTime, relDay } from "../lib/flight";
-import { Icon } from "../components/Icons";
+import { FlightCard, Sheet } from "../components/UI";
+import { Chevron, Close, Icon } from "../components/Icons";
 
-const POPULAR = ["QF1", "QF11", "VA815", "NZ104", "EK413", "SQ222"];
+type Step =
+  | { k: "query" }
+  | { k: "date"; airline: string; number: string }
+  | { k: "results"; airline: string; number: string; date: string }
+  | { k: "route"; from?: Airport }
+  | { k: "routeDate"; from: Airport; to: Airport }
+  | { k: "routeResults"; from: Airport; to: Airport; date: string }
+  | { k: "manual" };
 
-/** Search tab: type a flight number in the glass field at the bottom. */
-export function Search({ query, now, onAdd }: { query: string; now: number; onAdd: (f: Flight) => void }) {
-  const [day, setDay] = useState(0);
-  const [picked, setPicked] = useState<Flight | null>(null);
-  const [manual, setManual] = useState(false);
-  const days = [0, 1, 2, 3, 4, 5, 6].map((d) => now + d * 86_400_000);
-  const parsed = parseFlightNumber(query);
-  const results = useMemo(
-    () => (parsed ? demoSearch(parsed.airline, parsed.number, localDate(days[day], Intl.DateTimeFormat().resolvedOptions().timeZone)).slice(0, 1) : []),
-    [query, day],
+const userTz = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
+const COUNTRY_COLORS: Record<string, string> = { AU: "#012169", NZ: "#00247d", US: "#3c3b6e", GB: "#012169", SG: "#ef3340", MY: "#010066", JP: "#bc002d", VN: "#da251d", AE: "#00732f", HK: "#de2910", CN: "#de2910", FR: "#0055a4", DE: "#000", CA: "#d52b1e", IN: "#ff9933", TH: "#2d2a4a", ID: "#ce1126", FJ: "#68bfe5", QA: "#8a1538" };
+
+/** Round "flag" for an airport's country (country code on its main colour). */
+export function CountryDot({ country, size = 32 }: { country: string; size?: number }) {
+  return <span className="flag" style={{ width: size, height: size, background: COUNTRY_COLORS[country] ?? "#6b7280", fontSize: size * 0.34 }}>{country}</span>;
+}
+
+/** Highlights the part of `text` that matches the query in blue. */
+function hl(text: string, q: string): ReactNode {
+  const i = text.toLowerCase().indexOf(q.toLowerCase());
+  if (!q || i < 0) return text;
+  return <>{text.slice(0, i)}<mark>{text.slice(i, i + q.length)}</mark>{text.slice(i + q.length)}</>;
+}
+
+/** Demo flights between two airports on a date: three believable departures. */
+function demoRoute(from: Airport, to: Airport, date: string): Flight[] {
+  const local = AIRLINES.filter((a) => ["QF", "VA", "JQ", "NZ", "SQ", "EK", "CX", "UA", "DL", "BA", "MH", "VN"].includes(a.iata));
+  return [0, 1, 2].map((i) => {
+    const h = hash(from.iata + to.iata + i);
+    const al = local[(h >>> 3) % local.length].iata;
+    const num = String(100 + (h % 800));
+    const hh = 6 + i * 5 + ((h >>> 5) % 3);
+    return buildFlight(al, num, place(from), place(to), zonedToUtc(date, `${String(hh).padStart(2, "0")}:${["05", "20", "40"][i]}`, from.tz));
+  });
+}
+
+/** Add Flight sheet: airline/airport/flight → date → tap the flight to add. */
+export function AddFlight({ now, recent, onClose, onAdd }: {
+  now: number; recent: Flight[]; onClose: () => void; onAdd: (f: Flight, friend: boolean) => void;
+}) {
+  const [step, setStep] = useState<Step>({ k: "query" });
+  const [q, setQ] = useState("");
+  const [friend, setFriend] = useState(false);
+  const input = useRef<HTMLInputElement>(null);
+
+  const freq = useMemo(() => {
+    const al = [...new Set(recent.map((f) => f.airline))].slice(0, 2).map((c) => airlineFor(c));
+    const ap = [...new Set(recent.flatMap((f) => [f.dep.iata, f.arr.iata]))].slice(0, 2).map((c) => airportFor(c)).filter(Boolean) as Airport[];
+    return {
+      airlines: al.length ? al : [airlineFor("QF"), airlineFor("VA")],
+      airports: ap.length ? ap : [airportFor("SYD")!, airportFor("MEL")!],
+    };
+  }, [recent]);
+
+  const parsed = parseFlightNumber(q);
+  const query = q.trim();
+  const matches = useMemo(() => {
+    if (!query || parsed) return { airlines: [] as Airline[], airports: [] as Airport[] };
+    const s = query.toLowerCase();
+    const airlines = AIRLINES.filter((a) => a.name.toLowerCase().includes(s) || a.iata.toLowerCase().startsWith(s) || a.icao.toLowerCase().startsWith(s)).slice(0, 4);
+    const airports = AIRPORTS.filter((a) => a.iata.toLowerCase().startsWith(s) || a.city.toLowerCase().includes(s) || a.name.toLowerCase().includes(s)).slice(0, 6);
+    return { airlines, airports };
+  }, [query]);
+
+  const titleSub: Record<Step["k"], ReactNode> = {
+    query: "Enter airline, airport, or flight",
+    date: "Enter departure date",
+    results: <>Tap flight to add to <button onClick={() => setFriend((v) => !v)}>{friend ? "Friends' Flights" : "My Flights"} <span style={{ display: "inline-block", transform: "rotate(90deg)" }}><Chevron size={11} /></span></button></>,
+    route: step.k === "route" && step.from ? `From ${step.from.city}. Enter arrival airport` : "Enter departure airport",
+    routeDate: "Enter departure date",
+    routeResults: <>Tap flight to add to <button onClick={() => setFriend((v) => !v)}>{friend ? "Friends' Flights" : "My Flights"} <span style={{ display: "inline-block", transform: "rotate(90deg)" }}><Chevron size={11} /></span></button></>,
+    manual: "Airports and date are required",
+  };
+
+  const pickNumber = (airline: string, number: string) => { setStep({ k: "date", airline, number }); setQ(""); };
+  const pickAirline = (a: Airline) => { setQ(a.iata + " "); input.current?.focus(); };
+  const pickAirport = (a: Airport) => {
+    if (step.k === "route" && step.from) { setStep({ k: "routeDate", from: step.from, to: a }); setQ(""); return; }
+    setStep({ k: "route", from: a }); setQ(""); input.current?.focus();
+  };
+  const submit = () => {
+    if (parsed) return pickNumber(parsed.airline, parsed.number);
+    if (matches.airlines[0]) return pickAirline(matches.airlines[0]);
+    if (matches.airports[0]) return pickAirport(matches.airports[0]);
+  };
+  const pickDate = (date: string) => {
+    if (step.k === "date") setStep({ k: "results", airline: step.airline, number: step.number, date });
+    if (step.k === "routeDate") setStep({ k: "routeResults", from: step.from, to: step.to, date });
+  };
+
+  const day = (offset: number) => localDate(now + offset * 86_400_000, userTz());
+  const fmtDay = (d: string) => new Intl.DateTimeFormat("en-AU", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" }).format(new Date(d + "T12:00:00Z"));
+  const parseDay = (s: string): string | null => {
+    const t = s.trim().toLowerCase();
+    if (!t) return null;
+    if (t === "today") return day(0);
+    if (t === "tomorrow") return day(1);
+    const wd = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"].findIndex((w) => w.startsWith(t) && t.length >= 3);
+    if (wd >= 0) {
+      const cur = new Date(day(0) + "T12:00:00Z").getUTCDay();
+      return day(((wd - cur + 7) % 7) || 7);
+    }
+    const m = t.match(/^(\d{1,2})[/.-](\d{1,2})$/);
+    if (m) {
+      const y = new Date(now).getFullYear();
+      const d = `${y}-${m[2].padStart(2, "0")}-${m[1].padStart(2, "0")}`;
+      return isNaN(Date.parse(d)) ? null : d < day(-1) ? `${y + 1}${d.slice(4)}` : d;
+    }
+    return null;
+  };
+
+  const results = step.k === "results" ? demoSearch(step.airline, step.number, step.date).slice(0, 1)
+    : step.k === "routeResults" ? demoRoute(step.from, step.to, step.date) : [];
+
+  const field = (() => {
+    if (step.k === "date" || step.k === "results") {
+      return (
+        <div className="afield">
+          <button className="chipf" onClick={() => { setStep({ k: "query" }); setQ(step.airline + " "); }}>{step.airline}</button>
+          <button className="chipf" onClick={() => { setStep({ k: "query" }); setQ(step.airline + step.number); }}>{step.number}</button>
+          <div className="box">
+            {step.k === "results"
+              ? <button style={{ fontSize: 18, flex: 1, textAlign: "left" }} onClick={() => setStep({ k: "date", airline: step.airline, number: step.number })}>{fmtDay(step.date)}</button>
+              : <input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="10/5 or Friday" onKeyDown={(e) => { if (e.key === "Enter") { const d = parseDay(q); if (d) { setQ(""); pickDate(d); } } }} />}
+          </div>
+        </div>
+      );
+    }
+    if (step.k === "routeDate" || step.k === "routeResults") {
+      return (
+        <div className="afield">
+          <button className="chipf" onClick={() => { setStep({ k: "route" }); setQ(""); }}>{step.from.iata}</button>
+          <button className="chipf" onClick={() => { setStep({ k: "route", from: step.from }); setQ(""); }}>{step.to.iata}</button>
+          <div className="box">
+            {step.k === "routeResults"
+              ? <button style={{ fontSize: 18, flex: 1, textAlign: "left" }} onClick={() => setStep({ k: "routeDate", from: step.from, to: step.to })}>{fmtDay(step.date)}</button>
+              : <input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="10/5 or Friday" onKeyDown={(e) => { if (e.key === "Enter") { const d = parseDay(q); if (d) { setQ(""); pickDate(d); } } }} />}
+          </div>
+        </div>
+      );
+    }
+    if (step.k === "manual") return null;
+    return (
+      <div className="afield">
+        {step.k === "route" && step.from && <button className="chipf" onClick={() => setStep({ k: "route" })}>{step.from.iata}</button>}
+        <div className="box">
+          <input ref={input} autoFocus value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => e.key === "Enter" && submit()}
+            placeholder={step.k === "route" ? (step.from ? "Arrival airport, e.g. MEL" : "Departure airport, e.g. SYD") : "Qantas, SYD, or QF1"} />
+          {q && <button className="clear" onClick={() => setQ("")} aria-label="Clear"><Close size={8} color="currentColor" /></button>}
+        </div>
+      </div>
+    );
+  })();
+
+  const airlineRow = (a: Airline, first: boolean) => (
+    <button key={a.iata} className="arow" onClick={() => pickAirline(a)}>
+      <span className="ic"><AirlineBadge code={a.iata} size={30} /></span>
+      <span className="t"><b>{hl(a.name, query)}</b><span>{a.iata} • {a.icao}</span></span>
+      {first && <span className="go">→</span>}
+    </button>
+  );
+  const airportRow = (a: Airport, first: boolean) => (
+    <button key={a.iata} className="arow" onClick={() => pickAirport(a)}>
+      <span className="ic"><CountryDot country={a.country} /></span>
+      <span className="t"><b>{hl(`${a.name}${/intl|international|airport/i.test(a.name) ? "" : ""}`, query)}</b><span>{a.iata} • {a.city}</span></span>
+      {first && <span className="go">→</span>}
+    </button>
+  );
+  const dateRows = (
+    <>
+      {[["Today", 0, "calendarCheck"], ["Tomorrow", 1, "calendarPlus"]].map(([l, o], i) => (
+        <button key={l as string} className="arow" onClick={() => pickDate(day(o as number))}>
+          <span className="ic"><Icon name="calendar" size={24} /></span>
+          <span className="t"><b>{l as string}</b><span>{fmtDay(day(o as number))}</span></span>
+          {i === 0 && <span className="go">→</span>}
+        </button>
+      ))}
+      <label className="arow" style={{ cursor: "pointer", position: "relative" }}>
+        <span className="ic"><Icon name="calendar" size={24} /></span>
+        <span className="t"><b>Pick from Calendar</b></span>
+        <input type="date" style={{ position: "absolute", inset: 0, opacity: 0, cursor: "pointer" }} onChange={(e) => e.target.value && pickDate(e.target.value)} />
+      </label>
+    </>
   );
 
-  if (manual) return <Manual now={now} prefill={parsed ? parsed.airline + parsed.number : ""} onBack={() => setManual(false)} onAdd={onAdd} />;
-  if (picked) return <Confirm f={picked} now={now} onBack={() => setPicked(null)} onAdd={onAdd} />;
-
   return (
-    <div className="screen" style={{ overflowY: "auto", padding: "70px 18px 180px" }}>
-      <h1 className="title">Add a flight</h1>
-      <div className="subtitle">Search any flight number</div>
-      <div className="chips" style={{ marginTop: 12 }}>
-        {days.map((d, i) => (
-          <button key={i} className={`chip ${i === day ? "on" : "glass"}`} onClick={() => setDay(i)}>
-            {i === 0 ? "Today" : i === 1 ? "Tomorrow" : new Intl.DateTimeFormat("en-AU", { weekday: "short", day: "numeric" }).format(d)}
-          </button>
-        ))}
-      </div>
-      {!query && (
+    <Sheet title="Add Flight" subtitle={titleSub[step.k]} onClose={onClose}>
+      {field}
+
+      {step.k === "query" && !query && (
         <>
-          <SectionTitle>Popular from Australia</SectionTitle>
-          <div className="grid2">
-            {POPULAR.map((s) => (
-              <button key={s} className="tile press" style={{ display: "flex", gap: 10, alignItems: "center", padding: 12, borderRadius: 20 }}
-                onClick={() => window.dispatchEvent(new CustomEvent("ws-search", { detail: s }))}>
-                <AirlineBadge code={s.slice(0, 2)} size={30} /><b>{s}</b>
-              </button>
-            ))}
-          </div>
+          <div className="capsec">FREQUENTLY USED</div>
+          {freq.airlines.map((a, i) => airlineRow(a, i === 0))}
+          {freq.airports.map((a) => airportRow(a, false))}
+          <div className="capsec">MORE</div>
+          <button className="arow" onClick={() => setStep({ k: "route" })}><span className="ic"><Icon name="route" size={24} /></span><span className="t"><b>Find by Route</b></span></button>
+          <button className="arow" onClick={() => input.current?.focus()}><span className="ic"><Icon name="ticket" size={24} /></span><span className="t"><b>Find by Flight Number</b></span></button>
+          <button className="arow" onClick={() => setStep({ k: "manual" })}><span className="ic"><Icon name="note" size={24} /></span><span className="t"><b>Add Manually</b><span>For flights search can't find</span></span></button>
         </>
       )}
-      {query && !parsed && <div className="tile sec" style={{ marginTop: 12 }}>Try an airline code and a number, like QF11 or VA815.</div>}
-      {parsed && (
+
+      {(step.k === "query" || step.k === "route") && query && (
         <>
-          <SectionTitle>{airlineFor(parsed.airline).name} {parsed.airline} {parsed.number}</SectionTitle>
-          <div className="list">
-            {results.map((f) => (
-              <div key={f.id} className="tile" style={{ padding: "4px 12px" }}><FlightCard f={f} now={now} onClick={() => setPicked(f)} divider={false} /></div>
-            ))}
-          </div>
+          {parsed && step.k === "query" && (
+            <button className="arow hl" onClick={() => pickNumber(parsed.airline, parsed.number)}>
+              <span className="ic"><AirlineBadge code={parsed.airline} size={30} /></span>
+              <span className="t"><b>{airlineFor(parsed.airline).name} {parsed.number}</b><span>Detected flight number</span></span>
+              <span className="go">→</span>
+            </button>
+          )}
+          {step.k === "query" && matches.airlines.map((a, i) => airlineRow(a, i === 0))}
+          {matches.airports.map((a, i) => airportRow(a, i === 0 && (step.k === "route" || !matches.airlines.length)))}
+          {!parsed && !matches.airlines.length && !matches.airports.length && <div className="sec" style={{ padding: "16px 0" }}>No airlines, airports or flights match "{query}".</div>}
+          <div className="linkrow"><span>Something missing?</span><button onClick={() => setStep({ k: "manual" })}><Icon name="plusCircle" size={17} /> Add Manually</button></div>
         </>
       )}
-      <button className="btn glass full" style={{ marginTop: 16 }} onClick={() => setManual(true)}>Can't find it? Add manually</button>
-    </div>
+
+      {step.k === "route" && !query && (
+        <>
+          <div className="capsec">{step.from ? "ARRIVAL" : "DEPARTURE"}</div>
+          {(step.from ? AIRPORTS.filter((a) => a.iata !== step.from!.iata).slice(0, 6) : freq.airports).map((a, i) => airportRow(a, i === 0))}
+        </>
+      )}
+
+      {(step.k === "date" || step.k === "routeDate") && dateRows}
+
+      {(step.k === "results" || step.k === "routeResults") && (
+        <>
+          <div className="list flush">
+            {results.map((f, i) => <FlightCard key={f.id} f={f} now={now} divider={i < results.length - 1} onClick={() => onAdd(f, friend)} />)}
+          </div>
+          {!results.length && <div className="sec" style={{ padding: "16px 0" }}>No flights found on this date.</div>}
+          <div className="linkrow"><span>Flight missing?</span><button onClick={() => setStep({ k: "manual" })}><Icon name="plusCircle" size={17} /> Add Manually</button></div>
+        </>
+      )}
+
+      {step.k === "manual" && <Manual now={now} onAdd={(f) => onAdd(f, friend)} onBack={() => setStep({ k: "query" })} />}
+    </Sheet>
   );
 }
 
 /** Flights search can't find: airports and date are required; arrival is estimated from the distance. */
-function Manual({ now, prefill, onBack, onAdd }: { now: number; prefill: string; onBack: () => void; onAdd: (f: Flight) => void }) {
+function Manual({ now, onBack, onAdd }: { now: number; onBack: () => void; onAdd: (f: Flight) => void }) {
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
-  const [date, setDate] = useState(localDate(now, Intl.DateTimeFormat().resolvedOptions().timeZone));
+  const [date, setDate] = useState(localDate(now, userTz()));
   const [time, setTime] = useState("09:00");
-  const [code, setCode] = useState(prefill);
+  const [code, setCode] = useState("");
   const [error, setError] = useState("");
   const save = () => {
     const a = airportFor(from.trim()), b = airportFor(to.trim());
     if (!a || !b) { setError(`Airport ${!a ? from.toUpperCase() : to.toUpperCase()} not found. Use its 3-letter code.`); return; }
     if (a.iata === b.iata) { setError("Departure and arrival airports are the same."); return; }
-    const [y, m, d] = date.split("-").map(Number);
-    const [hh, mm] = time.split(":").map(Number);
-    // Local time at the departure airport: find the UTC instant whose local clock reads y-m-d hh:mm.
-    const guess = Date.UTC(y, m - 1, d, hh, mm);
-    const parts = new Intl.DateTimeFormat("en-US", { timeZone: a.tz, hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" }).formatToParts(guess);
-    const g = (t: string) => Number(parts.find((p) => p.type === t)?.value);
-    const offset = Date.UTC(g("year"), g("month") - 1, g("day"), g("hour"), g("minute")) - guess;
-    const dep = guess - offset;
+    const dep = zonedToUtc(date, time, a.tz);
     const p = parseFlightNumber(code);
     const f = buildFlight(p?.airline ?? "ZZ", p?.number ?? `${a.iata}${b.iata}`, place(a), place(b), dep,
       { depEst: dep, depGate: undefined, arrGate: undefined, baggage: undefined, depTerminal: undefined, arrTerminal: undefined, aircraftReg: undefined, aircraftModel: undefined });
     onAdd({ ...f, arrEst: f.arrSched, id: `manual-${f.id}` });
   };
+  const row = (label: string, node: ReactNode) => <label className="arow" style={{ borderBottom: "1px solid var(--sep)" }}><span className="t"><b>{label}</b></span>{node}</label>;
+  const inp: React.CSSProperties = { background: "none", border: 0, outline: 0, textAlign: "right", fontSize: 17, color: "var(--sec)", width: "50%" };
   return (
-    <div className="screen" style={{ overflowY: "auto", padding: "64px 18px 180px" }}>
-      <button className="gbtn glass" onClick={onBack} aria-label="Back"><Icon name="back" size={20} strokeWidth={2.4} /></button>
-      <h1 className="title" style={{ marginTop: 10 }}>Add manually</h1>
-      <div className="subtitle" style={{ marginBottom: 12 }}>Airports and date are required</div>
-      <div className="tile rows">
-        <label className="row"><span className="grow">From</span><input value={from} onChange={(e) => setFrom(e.target.value.toUpperCase())} placeholder="SYD" maxLength={3} /></label>
-        <label className="row"><span className="grow">To</span><input value={to} onChange={(e) => setTo(e.target.value.toUpperCase())} placeholder="MEL" maxLength={3} /></label>
-        <label className="row"><span className="grow">Date</span><input type="date" value={date} onChange={(e) => setDate(e.target.value)} /></label>
-        <label className="row"><span className="grow">Departs (local)</span><input type="time" value={time} onChange={(e) => setTime(e.target.value)} /></label>
-        <label className="row"><span className="grow">Flight number</span><input value={code} onChange={(e) => setCode(e.target.value.toUpperCase())} placeholder="Optional" /></label>
-      </div>
-      {error && <div className="tile" style={{ color: "var(--red)", marginTop: 10 }}>{error}</div>}
-      <button className="btn primary full" style={{ marginTop: 16 }} disabled={from.length < 3 || to.length < 3} onClick={save}>Add Flight</button>
-      <div className="sec" style={{ fontSize: 13, textAlign: "center", marginTop: 10 }}>The arrival time is estimated from the distance. Flights added by hand don't update live.</div>
-    </div>
-  );
-}
-
-function Confirm({ f, now, onBack, onAdd }: { f: Flight; now: number; onBack: () => void; onAdd: (f: Flight) => void }) {
-  const [seat, setSeat] = useState("");
-  const [booking, setBooking] = useState("");
-  const [notify, setNotify] = useState(true);
-  const [live, setLive] = useState(true);
-  const [friend, setFriend] = useState(false);
-  const [name, setName] = useState("");
-  return (
-    <div className="screen" style={{ overflowY: "auto", padding: "64px 18px 180px" }}>
-      <button className="gbtn glass" onClick={onBack} aria-label="Back"><Icon name="back" size={20} strokeWidth={2.4} /></button>
-      <h1 className="title" style={{ marginTop: 10 }}>Add {f.airline} {f.number}</h1>
-      <div className="subtitle" style={{ marginBottom: 12 }}>{new Intl.DateTimeFormat("en-AU", { weekday: "long", day: "numeric", month: "long", timeZone: f.dep.tz }).format(f.depSched)}</div>
-      <div className="tile" style={{ padding: "4px 12px" }}><FlightCard f={f} now={now} divider={false} /></div>
-      <div className="segctl" style={{ marginTop: 12 }}>
-        <button className={!friend ? "on" : ""} onClick={() => setFriend(false)}>My Flight</button>
-        <button className={friend ? "on" : ""} onClick={() => setFriend(true)}>Friend's Flight</button>
-      </div>
-      {friend ? (
-        <>
-          <div className="tile rows" style={{ marginTop: 10 }}>
-            <label className="row"><span className="grow">Friend</span><input value={name} onChange={(e) => setName(e.target.value)} placeholder="Name" /></label>
-          </div>
-          <button className="btn primary full" style={{ marginTop: 16 }}
-            onClick={() => { actions.addFriend({ id: "f" + Date.now(), name: name.trim() || "Friend", color: ["#FF9F0A", "#BF5AF2", "#64D2FF", "#FF375F"][Date.now() % 4], flight: f }); onBack(); }}>
-            Add Friend's Flight
-          </button>
-          <div className="sec" style={{ fontSize: 13, textAlign: "center", marginTop: 10 }}>Friends' flights appear under Friends and don't count in your Passport.</div>
-        </>
-      ) : (<>
-      <SectionTitle>Your trip</SectionTitle>
-      <div className="tile rows">
-        <label className="row"><span className="grow">Seat</span><input value={seat} onChange={(e) => setSeat(e.target.value)} placeholder="Add" /></label>
-        <label className="row"><span className="grow">Booking</span><input value={booking} onChange={(e) => setBooking(e.target.value)} placeholder="Add" /></label>
-        <div className="row"><span className="grow">Notifications</span><Switch on={notify} onChange={setNotify} /></div>
-        <div className="row"><span className="grow">Live Activity</span><Switch on={live} onChange={setLive} /></div>
-      </div>
-      <button className="btn primary full" style={{ marginTop: 16 }}
-        onClick={() => onAdd({ ...f, seat: seat.trim() || undefined, booking: booking.trim().toUpperCase() || undefined, notify, liveActivity: live })}>
-        Add Flight
-      </button>
-      <div className="sec" style={{ fontSize: 13, textAlign: "center", marginTop: 10 }}>Demo flight: it boards, takes off and lands on schedule.</div>
-      </>)}
-    </div>
+    <>
+      {row("From", <input style={inp} value={from} onChange={(e) => setFrom(e.target.value.toUpperCase())} placeholder="SYD" maxLength={3} />)}
+      {row("To", <input style={inp} value={to} onChange={(e) => setTo(e.target.value.toUpperCase())} placeholder="MEL" maxLength={3} />)}
+      {row("Date", <input style={inp} type="date" value={date} onChange={(e) => setDate(e.target.value)} />)}
+      {row("Departs (local)", <input style={inp} type="time" value={time} onChange={(e) => setTime(e.target.value)} />)}
+      {row("Flight number", <input style={inp} value={code} onChange={(e) => setCode(e.target.value.toUpperCase())} placeholder="Optional" />)}
+      {error && <div style={{ color: "var(--red)", marginTop: 10 }}>{error}</div>}
+      <button className="bigbtn" style={{ marginTop: 18 }} disabled={from.length < 3 || to.length < 3} onClick={save}>Add Flight</button>
+      <button className="bigbtn" style={{ marginTop: 10, background: "var(--field)", color: "var(--label)" }} onClick={onBack}>Back to Search</button>
+      <div className="sec" style={{ fontSize: 14, textAlign: "center", marginTop: 10 }}>The arrival time is estimated from the distance. Flights added by hand don't update live.</div>
+    </>
   );
 }

@@ -1,56 +1,117 @@
-import type { Settings } from "../lib/types";
-import { actions } from "../lib/store";
-import { SectionTitle, Switch } from "../components/UI";
-import { Icon } from "../components/Icons";
+import { useState, type ReactNode } from "react";
+import type { Flight, Settings } from "../lib/types";
+import { actions, isActive } from "../lib/store";
+import { arrDelay, depDelay, delayTone, toneColor } from "../lib/flight";
+import { airportFor } from "../data/airports";
+import { Sheet, Switch } from "../components/UI";
+import { Chevron, Icon } from "../components/Icons";
 
-/** Settings sheet: appearance, units, alerts, widgets, Developer mode (same structure as the app). */
+/** Settings: grouped list with icons and chevrons (Alerts, Extensions, Customize, Manage, Help, Developer). */
 export function Prefs({ settings, onClose, onPreview, toast }: { settings: Settings; onClose: () => void; onPreview: () => void; toast: (m: string) => void }) {
-  const look = (k: Settings["theme"], label: string, fill: string) => (
-    <button key={k} onClick={() => actions.setSettings({ theme: k })} style={{ flex: 1, textAlign: "center" }}>
-      <div style={{ height: 84, borderRadius: 14, background: fill, outline: settings.theme === k ? "3px solid var(--blue)" : "1px solid var(--sep)", display: "grid", placeItems: "center" }}>
-        <div style={{ width: 40, height: 22, borderRadius: 6, background: k === "dark" ? "rgba(255,255,255,.4)" : "rgba(0,0,0,.18)" }} />
+  const [open, setOpen] = useState<string | null>(null);
+  const item = (key: string, icon: string, label: string, right?: ReactNode, onClick?: () => void, sub?: ReactNode) => (
+    <div key={key}>
+      <button className="it" onClick={onClick ?? (() => setOpen(open === key ? null : key))}>
+        <span className="ic"><Icon name={icon} size={24} /></span>{label}
+        <span className="r">{right}<span style={{ display: "grid", transform: open === key && sub ? "rotate(90deg)" : undefined, color: "var(--ter)" }}><Chevron size={12} /></span></span>
+      </button>
+      {open === key && sub && <div className="sub2">{sub}</div>}
+    </div>
+  );
+  const seg = <K extends string>(value: K, opts: [K, string][], set: (k: K) => void) => (
+    <div className="optchips" style={{ marginTop: 0 }}>{opts.map(([k, l]) => <button key={k} className={value === k ? "on" : ""} onClick={() => set(k)}>{l}</button>)}</div>
+  );
+  const themeName = { system: "System", light: "Light", dark: "Dark" }[settings.theme];
+  return (
+    <Sheet title="Settings" center onClose={onClose}>
+      <div className="slist">
+        <div className="cap2">ALERTS</div>
+        {item("al1", "bell", "My Flights", "Per flight", undefined, <span className="sec">Turn alerts on or off for each flight from its ··· menu. The iPhone app sends gate, delay, take-off and landing alerts.</span>)}
+        {item("al2", "friendsPlane", "Friends' Flights", "Basics", undefined, <span className="sec">Friends' flights alert you when they take off and land.</span>)}
+
+        <div className="cap2">EXTENSIONS</div>
+        {item("ex1", "liveActivity", "Live Activities", undefined, onPreview)}
+        {item("ex2", "lockscreen", "Lock Screen Widgets", undefined, onPreview)}
+        {item("ex3", "widget", "Home Screen Widgets", undefined, onPreview)}
+
+        <div className="cap2">CUSTOMIZE</div>
+        {item("cu1", "appIcon", "Appearance", themeName, undefined, seg(settings.theme, [["system", "System"], ["light", "Light"], ["dark", "Dark"]], (t) => actions.setSettings({ theme: t })))}
+        {item("cu2", "units", "Units", settings.units === "km" ? "Metric" : "Imperial", undefined, seg(settings.units, [["km", "Metric (km, °C)"], ["mi", "Imperial (mi, °F)"]], (u) => actions.setSettings({ units: u })))}
+
+        <div className="cap2">MANAGE</div>
+        {item("ma1", "download", "Load Sample Flights", undefined, () => { actions.resetDemo(); toast("Sample flights loaded"); onClose(); })}
+        {item("ma2", "trash", "Remove All Flights", undefined, () => { if (confirm("Remove all your flights and friends from this browser?")) { actions.clearAll(); toast("All flights and friends removed"); onClose(); } })}
+
+        <div className="cap2">HELP</div>
+        {item("he1", "question", "About This Demo", undefined, undefined, <span className="sec">Your flights are saved in this browser only. Flights here are demo data: they board, take off and land on schedule without using any API calls. Weather comes from Open-Meteo and radar from RainViewer, both free.</span>)}
+
+        <div className="cap2">DEVELOPER</div>
+        <div className="it" style={{ cursor: "default" }}><span className="ic"><Icon name="code" size={24} /></span>Developer Mode<span className="r"><Switch on={!!settings.developer} onChange={(v) => actions.setSettings({ developer: v })} /></span></div>
+        {settings.developer && <div className="sub2"><span className="sec">Flight data: Demo (browser). The iPhone app uses your AviationStack / AeroDataBox keys on its Developer page.</span></div>}
+        <div className="foot">Window Seat</div>
       </div>
-      <div style={{ fontSize: 13, marginTop: 6, fontWeight: settings.theme === k ? 600 : 400 }}>{label}</div>
-      <div style={{ color: settings.theme === k ? "var(--blue)" : "var(--ter)" }}>{settings.theme === k ? "●" : "○"}</div>
+    </Sheet>
+  );
+}
+
+/** Weather Layers: radar from RainViewer (free) or none. */
+export function WeatherLayers({ radar, onChange, onClose }: { radar: boolean; onChange: (v: boolean) => void; onClose: () => void }) {
+  const row = (on: boolean, title: string, sub: string, cls: string, v: boolean) => (
+    <button className="wl" onClick={() => onChange(v)}>
+      <span className={`th ${cls}`} />
+      <div><b>{title}</b><span>{sub}</span></div>
+      <span className={`radio ${on ? "on" : ""}`}>{on && <Icon name="check" size={16} strokeWidth={3} />}</span>
     </button>
   );
   return (
-    <>
-      <div className="sheet-backdrop" onClick={onClose} />
-      <div className="sheet">
-        <div className="bar"><span /><h2>Settings</h2><button className="gbtn prominent" style={{ width: 36, height: 36 }} onClick={onClose} aria-label="Done"><Icon name="check" size={17} strokeWidth={2.6} /></button></div>
-        <SectionTitle>Appearance</SectionTitle>
-        <div className="group" style={{ display: "flex", gap: 10 }}>
-          {look("system", "System", "linear-gradient(90deg,#f4f4f6,#1e1e22)")}
-          {look("light", "Light", "#f4f4f6")}
-          {look("dark", "Dark", "#1e1e22")}
+    <Sheet title="Weather Layers" subtitle="See rain and snow on every map. The radar refreshes each time you turn it on." onClose={onClose} className="half small">
+      {row(radar, "Precipitation Radar", "Worldwide radar, updated every 10 minutes", "radar", true)}
+      {row(!radar, "None", "Map only", "", false)}
+    </Sheet>
+  );
+}
+
+/** Airports from your active flights, with how your flights there are doing. */
+export function Airports({ flights, now, onClose, onOpen }: { flights: Flight[]; now: number; onClose: () => void; onOpen: (id: string) => void }) {
+  const [region, setRegion] = useState("All");
+  const active = flights.filter((f) => isActive(f, now));
+  const byAirport = new Map<string, { f: Flight; delay: number }[]>();
+  active.forEach((f) => {
+    byAirport.set(f.dep.iata, [...(byAirport.get(f.dep.iata) ?? []), { f, delay: depDelay(f) }]);
+    byAirport.set(f.arr.iata, [...(byAirport.get(f.arr.iata) ?? []), { f, delay: arrDelay(f) }]);
+  });
+  const REG: Record<string, string> = { AU: "Pacific", NZ: "Pacific", FJ: "Pacific", US: "North America", CA: "North America", GB: "Europe", FR: "Europe", DE: "Europe", SG: "Asia", MY: "Asia", JP: "Asia", HK: "Asia", AE: "Middle East" };
+  const rows = [...byAirport.entries()].filter(([k]) => region === "All" || REG[airportFor(k)?.country ?? ""] === region);
+  const issues = rows.filter(([, v]) => v.some((x) => x.delay >= 15));
+  const ok = rows.filter(([, v]) => !v.some((x) => x.delay >= 15));
+  const row = ([code, v]: [string, { f: Flight; delay: number }[]]) => {
+    const worst = Math.max(...v.map((x) => x.delay));
+    const tone = delayTone(worst);
+    const ap = airportFor(code);
+    return (
+      <button key={code} className="apr" onClick={() => onOpen(v[0].f.id)}>
+        <div className="lft"><span className="halo" style={{ background: `color-mix(in srgb, ${toneColor[tone]} 22%, transparent)` }}><i style={{ background: toneColor[tone] }} /></span>{code}</div>
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <div className="nm">{ap?.name ?? code}</div>
+          {worst >= 15 && <div className="iss" style={{ color: toneColor[tone] }}>{worst >= 45 ? "Long delay on your flight" : "Delay on your flight"}</div>}
+          <div className="g3">
+            <div><span>YOUR FLIGHTS</span>{v.length}</div>
+            <div><span>WORST DELAY</span>{worst >= 2 ? `${worst}m` : "0m"}</div>
+            <div><span>CITY</span>{ap?.city ?? ""}</div>
+          </div>
         </div>
-        <SectionTitle>Units</SectionTitle>
-        <div className="segctl">
-          <button className={settings.units === "km" ? "on" : ""} onClick={() => actions.setSettings({ units: "km" })}>Metric (km, °C)</button>
-          <button className={settings.units === "mi" ? "on" : ""} onClick={() => actions.setSettings({ units: "mi" })}>Imperial (mi, °F)</button>
-        </div>
-        <SectionTitle>Widgets</SectionTitle>
-        <div className="group rows">
-          <button className="row" style={{ color: "var(--blue)" }} onClick={onPreview}><span style={{ display: "flex", alignItems: "center", gap: 10 }}><Icon name="preview" size={18} /> Preview widgets & Live Activity</span></button>
-          <div className="row sec" style={{ fontSize: 14 }}>Use the Home Screen and Lock Screen buttons above the phone to see them in place.</div>
-        </div>
-        <SectionTitle>Flights</SectionTitle>
-        <div className="group rows">
-          <button className="row" style={{ color: "var(--blue)", fontWeight: 600, justifyContent: "center" }} onClick={() => { actions.resetDemo(); toast("Sample flights loaded"); onClose(); }}>Load sample flights</button>
-          <button className="row" style={{ color: "var(--red)", fontWeight: 600, justifyContent: "center" }} onClick={() => { if (confirm("Remove all your flights and friends from this browser?")) { actions.clearAll(); toast("All flights and friends removed"); onClose(); } }}>Remove all flights and friends</button>
-        </div>
-        <SectionTitle>Developer</SectionTitle>
-        <div className="group rows">
-          <div className="row"><span className="grow">Developer mode</span><Switch on={!!settings.developer} onChange={(v) => actions.setSettings({ developer: v })} /></div>
-          {settings.developer && (
-            <>
-              <div className="row"><span className="grow">Flight data</span><span className="val">Demo (browser)</span></div>
-              <div className="row sec" style={{ fontSize: 14 }}>The iPhone app uses your AviationStack / AeroDataBox keys. This browser demo always uses demo data, so it never spends API calls.</div>
-            </>
-          )}
-        </div>
+      </button>
+    );
+  };
+  return (
+    <Sheet title="Airports" onClose={onClose}>
+      <div className="filterrow">
+        {["All", "Pacific", "Asia", "North America", "Europe", "Middle East"].map((r) => <button key={r} className={region === r ? "on" : ""} onClick={() => setRegion(r)}>{r}</button>)}
       </div>
-    </>
+      {rows.length === 0 && <div className="empty" style={{ paddingTop: 60 }}><b>No Airports Yet</b><span>Airports from your upcoming flights appear here.</span></div>}
+      {issues.length > 0 && <><div className="apsec">Delays</div><div className="apsub">Airports where one of your flights is late</div>{issues.map(row)}</>}
+      {ok.length > 0 && <><div className="apsec">For You</div><div className="apsub">Airports from your active flights</div>{ok.map(row)}</>}
+      <div className="sec" style={{ fontSize: 13, marginTop: 14 }}>Airport-wide delay numbers need a paid data feed, so this shows your own flights at each airport.</div>
+    </Sheet>
   );
 }
