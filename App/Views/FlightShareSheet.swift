@@ -60,6 +60,7 @@ struct FlightShareSheet: View {
         }
         .presentationDetents([.height(600), .large])
         .presentationDragIndicator(.visible)
+        .presentationBackground(Color(.systemBackground))
         .task { render() }
     }
 
