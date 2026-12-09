@@ -4,7 +4,7 @@
 //
 // Units: 1 metre = 10 units. x runs from the nose (0) to the tail; y points down, 0 is the fuselage centreline.
 
-export type Fill = "skin" | "belly" | "engine" | "engineDark" | "wing" | "tail" | "tailShade" | "glass" | "line" | "prop" | "none";
+export type Fill = "skin" | "belly" | "engine" | "engineDark" | "engineCore" | "lip" | "intake" | "wing" | "wingTop" | "wingUnder" | "highlight" | "tail" | "tailShade" | "glass" | "line" | "prop" | "none";
 export interface Shape { d: string; fill: Fill; stroke?: "outline" | "door" | "tail"; sw?: number }
 export interface Profile { key: string; name: string; viewBox: [number, number, number, number]; shapes: Shape[] }
 
@@ -114,15 +114,20 @@ export function buildProfile(key: string): Profile {
       add(ellipse(x0 - rr * 0.2, cy + rr * 0.07, rr * 0.22, 2.0 * u), "prop");
       return;
     }
-    // Turbofan: inlet lip, cowl, then the core nozzle and plug.
-    const fanLen = eL * (s.engine === "ultra" ? 0.78 : 0.7);
-    add(`M${P(x0, cy - rr * 0.92)}C${P(x0 + fanLen * 0.25, cy - rr * 1.02)} ${P(x0 + fanLen * 0.7, cy - rr * 1.0)} ${P(x0 + fanLen, cy - rr * 0.78)}L${P(x0 + fanLen, cy + rr * 0.78)}C${P(x0 + fanLen * 0.7, cy + rr * 1.0)} ${P(x0 + fanLen * 0.25, cy + rr * 1.02)} ${P(x0, cy + rr * 0.92)}Q${P(x0 - rr * 0.08, cy)} ${P(x0, cy - rr * 0.92)}Z`, dark ? "engineDark" : "engine", "outline", 0.6);
-    // inlet lip highlight
-    add(`M${P(x0, cy - rr * 0.92)}Q${P(x0 - rr * 0.08, cy)} ${P(x0, cy + rr * 0.92)}L${P(x0 + rr * 0.18, cy + rr * 0.9)}Q${P(x0 + rr * 0.1, cy)} ${P(x0 + rr * 0.18, cy - rr * 0.9)}Z`, "engineDark");
-    // core nozzle
+    // Turbofan seen a little from the front: cowl, exhaust sleeve and plug, then the intake lip and fan face.
+    const fanLen = eL * (s.engine === "ultra" ? 0.76 : 0.68);
     const cx0 = x0 + fanLen, coreLen = eL - fanLen;
-    add(`M${P(cx0, cy - rr * 0.55)}L${P(cx0 + coreLen * 0.7, cy - rr * 0.38)}L${P(cx0 + coreLen * 0.7, cy + rr * 0.38)}L${P(cx0, cy + rr * 0.55)}Z`, "engineDark");
-    add(`M${P(cx0 + coreLen * 0.7, cy - rr * 0.25)}Q${P(cx0 + coreLen * 1.15, cy)} ${P(cx0 + coreLen * 0.7, cy + rr * 0.25)}Z`, "engineDark");
+    // exhaust sleeve and plug (behind the cowl)
+    add(`M${P(cx0 - 2, cy - rr * 0.62)}C${P(cx0 + coreLen * 0.4, cy - rr * 0.56)} ${P(cx0 + coreLen * 0.75, cy - rr * 0.42)} ${P(cx0 + coreLen * 0.85, cy - rr * 0.3)}L${P(cx0 + coreLen * 0.85, cy + rr * 0.3)}C${P(cx0 + coreLen * 0.75, cy + rr * 0.42)} ${P(cx0 + coreLen * 0.4, cy + rr * 0.56)} ${P(cx0 - 2, cy + rr * 0.62)}Z`, "engineCore", "outline", 0.5);
+    add(`M${P(cx0 + coreLen * 0.84, cy - rr * 0.24)}Q${P(cx0 + coreLen * 1.12, cy - rr * 0.02)} ${P(cx0 + coreLen * 1.18, cy)}Q${P(cx0 + coreLen * 1.12, cy + rr * 0.02)} ${P(cx0 + coreLen * 0.84, cy + rr * 0.24)}Z`, "engineDark");
+    // cowl
+    add(`M${P(x0 + rr * 0.12, cy - rr)}C${P(x0 + fanLen * 0.35, cy - rr * 1.04)} ${P(x0 + fanLen * 0.8, cy - rr * 0.98)} ${P(x0 + fanLen, cy - rr * 0.74)}L${P(x0 + fanLen, cy + rr * 0.74)}C${P(x0 + fanLen * 0.8, cy + rr * 0.98)} ${P(x0 + fanLen * 0.35, cy + rr * 1.04)} ${P(x0 + rr * 0.12, cy + rr)}Z`, dark ? "engineDark" : "engine", "outline", 0.6);
+    // cowl highlight band
+    add(`M${P(x0 + rr * 0.3, cy - rr * 0.62)}C${P(x0 + fanLen * 0.5, cy - rr * 0.7)} ${P(x0 + fanLen * 0.8, cy - rr * 0.6)} ${P(x0 + fanLen * 0.96, cy - rr * 0.45)}L${P(x0 + fanLen * 0.96, cy - rr * 0.3)}C${P(x0 + fanLen * 0.7, cy - rr * 0.42)} ${P(x0 + fanLen * 0.4, cy - rr * 0.46)} ${P(x0 + rr * 0.3, cy - rr * 0.38)}Z`, "highlight");
+    // intake lip (a narrow ellipse: the face is turned slightly towards us) and the dark fan inside it
+    add(ellipse(x0 + rr * 0.12, cy, rr * 0.3, rr), "lip", "outline", 0.5);
+    add(ellipse(x0 + rr * 0.15, cy + rr * 0.02, rr * 0.2, rr * 0.8), "intake");
+    add(ellipse(x0 + rr * 0.14, cy + rr * 0.02, rr * 0.06, rr * 0.18), "engineDark");
     if (s.chevrons) {
       const pts: [number, number][] = [];
       const zig = 6;
@@ -131,11 +136,6 @@ export function buildProfile(key: string): Profile {
     }
   };
 
-  const engineX = s.engine === "turboprop" ? wingRootX + chord * 0.15 : wingRootX + chord * 0.05;
-  if (s.engines === 4) {
-    // outer pair, further back and higher (seen behind the inner pair)
-    engineAt(engineX + 0.13 * L, bot + s.engineD * u * 0.25, 0.9, true);
-  }
 
   // Far wing tip device peeking above the fuselage line is left out for clarity.
 
@@ -192,31 +192,6 @@ export function buildProfile(key: string): Profile {
     const x0 = wingRootX - chord * 0.3, wc = chord * 1.6;
     add(`M${P(x0 - chord * 0.6, top + 2)}C${P(x0 - chord * 0.2, top - r * 0.12)} ${P(x0, top - r * 0.42)} ${P(x0 + wc * 0.3, top - r * 0.46)}C${P(x0 + wc * 0.6, top - r * 0.46)} ${P(x0 + wc, top - r * 0.3)} ${P(x0 + wc + chord * 0.9, top + 2)}Z`, "skin", "outline", 0.7);
     add(poly([[x0 + wc * 0.05, top - r * 0.2], [x0 + wc * 0.95, top - r * 0.14], [x0 + wc * 0.95, top - r * 0.05], [x0 + wc * 0.05, top - r * 0.1]]), "wing");
-  } else {
-    // The near wing crosses in front of the body: root low on the fuselage, sweeping back and,
-    // with dihedral, up towards the tip.
-    const sweepRun = chord * 1.25;
-    const dih = r * 0.62;
-    const rootY = bot - r * 0.3;
-    add(poly([
-      [wingRootX, rootY],
-      [wingRootX + sweepRun, rootY - dih],
-      [wingRootX + sweepRun + chord * 0.3, rootY - dih + r * 0.07],
-      [wingRootX + chord * 1.02, rootY + r * 0.2],
-    ]), "wing", "outline", 0.6);
-    // Wingtip device at the outer end of the near wing, rising above the wing line.
-    const tx = wingRootX + sweepRun + chord * 0.1, ty = rootY - dih + 1;
-    const wh = { sharklet: 2.4, scimitar: 2.9, winglet: 2.0, a350: 2.6, raked: 0, none: 0 }[s.tip] * u * (s.D / 4);
-    if (wh > 0) {
-      if (s.tip === "sharklet" || s.tip === "a350") {
-        add(`M${P(tx, ty)}Q${P(tx + chord * 0.12, ty - wh * 0.3)} ${P(tx + chord * 0.2, ty - wh)}L${P(tx + chord * 0.34, ty - wh)}Q${P(tx + chord * 0.3, ty - wh * 0.2)} ${P(tx + chord * 0.32, ty + 2)}Z`, "wing", "outline", 0.6);
-      } else if (s.tip === "scimitar") {
-        add(poly([[tx, ty], [tx + chord * 0.18, ty - wh], [tx + chord * 0.3, ty - wh], [tx + chord * 0.3, ty + 2]]), "wing", "outline", 0.6);
-        add(poly([[tx + chord * 0.06, ty + 2], [tx + chord * 0.2, ty + wh * 0.45], [tx + chord * 0.28, ty + wh * 0.45], [tx + chord * 0.3, ty + 2]]), "wing", "outline", 0.6);
-      } else {
-        add(poly([[tx, ty], [tx + chord * 0.15, ty - wh], [tx + chord * 0.27, ty - wh], [tx + chord * 0.3, ty + 2]]), "wing", "outline", 0.6);
-      }
-    }
   }
 
 
@@ -227,14 +202,15 @@ export function buildProfile(key: string): Profile {
     // dark "mask" around the windscreen
     add(`M${P(n * 0.18, -r * 0.42)}C${P(n * 0.3, -r * 0.7)} ${P(n * 0.5, -r * 0.74)} ${P(n * 0.86, -r * 0.62)}L${P(n * 0.86, -r * 0.4)}C${P(n * 0.6, -r * 0.34)} ${P(n * 0.35, -r * 0.32)} ${P(n * 0.18, -r * 0.42)}Z`, "glass");
   } else {
-    const yT = s.nose === "boeing737" ? -r * 0.74 : -r * 0.7;
-    cw(n * 0.3, n * 0.52, yT, -r * 0.42, n * 0.06);
-    cw(n * 0.56, n * 0.74, yT + r * 0.02, -r * 0.42, n * 0.02);
+    const yT = s.nose === "boeing737" ? -r * 0.66 : -r * 0.62;
+    cw(n * 0.34, n * 0.5, yT, -r * 0.46, n * 0.05);
+    cw(n * 0.53, n * 0.68, yT + r * 0.01, -r * 0.46, n * 0.015);
+    cw(n * 0.71, n * 0.8, yT + r * 0.03, -r * 0.47, 0);
   }
 
   // Cabin windows (21-inch pitch), skipping the doors.
   const pitch = 0.533 * u;
-  const wH = Math.min(0.38 * u, D * 0.09), wW = wH * 0.66;
+  const wH = Math.min(0.42 * u, D * 0.1), wW = wH * 0.68;
   const rows = s.doubleDeck ? [-r * 0.47, r * 0.02] : [-r * 0.28];
   const doorW = (s.D > 5 ? 1.07 : 0.81) * u, doorH = Math.min(1.93 * u, D * 0.48);
   const doorXs = s.doors.map((d) => d * L);
@@ -277,8 +253,52 @@ export function buildProfile(key: string): Profile {
     const hx = tipLE - finRoot * 0.15;
     add(poly([[hx, finTop + 0.25 * u], [hx + finRoot * 0.9, finTop - 0.35 * u], [hx + finRoot * 1.15, finTop - 0.15 * u], [hx + finRoot * 0.95, finTop + 0.45 * u]]), "tail", "tail", 0.5);
   } else {
-    const hx = tailStart + t * 0.2;
-    add(poly([[hx, -r * 0.18], [hx + t * 0.55, -r * 0.58], [hx + t * 0.72, -r * 0.5], [hx + t * 0.5, r * 0.02]]), "wing", "outline", 0.6);
+    // Swept tailplane on the tail cone, its upper surface just visible above a darker underside.
+    const hx = tailStart + t * 0.12;
+    const tipX = L - t * 0.04, tipY = -r * 0.34;
+    add(poly([[hx, r * 0.04], [tipX - t * 0.2, tipY], [tipX, tipY + r * 0.04], [hx + t * 0.62, r * 0.2]]), "wingUnder", "outline", 0.5);
+    add(poly([[hx, r * 0.04], [tipX - t * 0.2, tipY], [tipX - t * 0.03, tipY + r * 0.02], [hx + t * 0.4, r * 0.0]]), "wingTop");
+  }
+
+  // Seams: radome joint behind the nose, rudder hinge line.
+  add(`M${P(n * 0.3, -r * 0.94)}C${P(n * 0.26, -r * 0.3)} ${P(n * 0.26, r * 0.3)} ${P(n * 0.3, r * 0.95)}`, "none", "door", 0.4);
+  add(`M${P(tipLE + tipChord * 0.58, finTop)}L${P(finTE - (finTE - finLE) * 0.2, -r * 0.82)}`, "none", "tail", 0.5);
+  // Antennas on the crown.
+  for (const ax of [0.24, 0.46, 0.58]) add(poly([[ax * L, -r + 0.5], [ax * L + 0.18 * u, -r - 0.3 * u], [ax * L + 0.3 * u, -r - 0.3 * u], [ax * L + 0.42 * u, -r + 0.5]]), "line");
+
+  // ----- near wing (low-wing jets): in front of the body, root below the centreline, rising to the tip -----
+  if (!s.highWing) {
+    const lx0 = wingRootX - chord * 0.3, ly0 = r * 0.42; // leading edge at the root fairing
+    const span = chord * (s.engines === 4 ? 1.75 : 1.6);
+    const tx = lx0 + span, ty = -r * 0.74; // leading edge at the tip
+    const tipC = chord * (s.tip === "raked" ? 0.4 : 0.36);
+    const kx = wingRootX + chord * 1.12, ky = r * 0.12; // trailing-edge kink
+    const rx = wingRootX + chord * 0.9, ry = r * 0.66; // trailing edge at the root
+    const teTipX = tx + tipC + (s.tip === "raked" ? chord * 0.2 : 0), teTipY = ty + r * 0.06;
+    // underside visible behind the trailing edge (flaps), then the upper surface
+    add(poly([[rx, ry], [kx, ky], [teTipX, teTipY], [teTipX - chord * 0.04, teTipY + r * 0.07], [kx - chord * 0.02, ky + r * 0.16], [rx - chord * 0.06, ry + r * 0.14]]), "wingUnder", "outline", 0.5);
+    add(poly([[lx0, ly0], [tx, ty], [teTipX, teTipY], [kx, ky], [rx, ry], [lx0 + chord * 0.2, ly0 + r * 0.22]]), "wingTop", "outline", 0.6);
+    // leading-edge slat line and a soft sheen
+    add(`M${P(lx0 + chord * 0.08, ly0 + r * 0.02)}L${P(tx + tipC * 0.12, ty + r * 0.05)}`, "none", "door", 0.5);
+    add(poly([[lx0 + chord * 0.25, ly0 + r * 0.02], [tx + tipC * 0.25, ty + r * 0.06], [tx + tipC * 0.6, ty + r * 0.07], [lx0 + chord * 0.55, ly0 + r * 0.03]]), "highlight");
+    // flap-track fairings hanging below the trailing edge
+    for (const k of [0.22, 0.48, 0.7]) {
+      const fx = kx + (teTipX - kx) * k, fy = ky + (teTipY - ky) * k;
+      add(`M${P(fx - chord * 0.1, fy + r * 0.04)}C${P(fx - chord * 0.04, fy + r * 0.1)} ${P(fx + chord * 0.06, fy + r * 0.1)} ${P(fx + chord * 0.1, fy + r * 0.05)}Z`, "wingUnder");
+    }
+    // wingtip device
+    const wh = { sharklet: 2.4, scimitar: 2.9, winglet: 2.1, a350: 2.6, raked: 0, none: 0 }[s.tip] * u * (s.D / 4);
+    if (wh > 0) {
+      const bx = tx + tipC * 0.15, by = ty + r * 0.02;
+      if (s.tip === "sharklet" || s.tip === "a350") {
+        add(`M${P(bx, by)}Q${P(bx + tipC * 0.55, by - wh * 0.15)} ${P(bx + tipC * 0.95, by - wh)}L${P(bx + tipC * 1.3, by - wh)}Q${P(bx + tipC * 1.05, by - wh * 0.3)} ${P(teTipX, teTipY)}Z`, "wingTop", "outline", 0.6);
+      } else if (s.tip === "scimitar") {
+        add(poly([[bx, by], [bx + tipC * 0.75, by - wh], [bx + tipC * 1.15, by - wh], [teTipX, teTipY]]), "wingTop", "outline", 0.6);
+        add(poly([[bx + tipC * 0.3, by + 2], [bx + tipC * 0.75, by + wh * 0.4], [bx + tipC * 1.0, by + wh * 0.4], [teTipX, teTipY]]), "wingUnder", "outline", 0.6);
+      } else {
+        add(poly([[bx, by], [bx + tipC * 0.7, by - wh], [bx + tipC * 1.1, by - wh], [teTipX, teTipY]]), "wingTop", "outline", 0.6);
+      }
+    }
   }
 
   // ----- near engines -----
@@ -289,18 +309,24 @@ export function buildProfile(key: string): Profile {
   } else if (s.engine === "turboprop") {
     engineAt(wingRootX - chord * 0.3 + s.engineLen * u * 0.2, top + r * 0.12, 1);
   } else {
-    const ex = engineX - s.engineLen * u * 0.12;
-    const ey = bot + s.engineD * u * 0.38;
-    // pylon
-    add(poly([[ex - s.engineLen * u * 0.05, ey - s.engineD * u * 0.4], [ex + s.engineLen * u * 0.55, bot - r * 0.2], [ex + s.engineLen * u * 0.62, bot - r * 0.15], [ex + s.engineLen * u * 0.3, ey - s.engineD * u * 0.38]]), "engine", "outline", 0.5);
-    engineAt(ex, ey, 1);
+    // Engines hang forward of the wing on pylons; the outer pair of a four-engined jet sits further out
+    // along the rising wing, so it appears further back and higher.
+    const k = 1.12;
+    const place = (cx: number, cy: number) => {
+      const eL = s.engineLen * u * k, eD = s.engineD * u * k;
+      add(poly([[cx - eL * 0.1, cy - eD * 0.42], [cx + eL * 0.5, cy - eD * 0.9], [cx + eL * 0.62, cy - eD * 0.75], [cx + eL * 0.35, cy - eD * 0.36]]), "wingUnder", "outline", 0.5);
+      engineAt(cx, cy, k);
+    };
+    const cx = wingRootX - chord * 0.02;
+    if (s.engines === 4) place(cx + chord * 0.62, r * 0.5);
+    place(cx, r * 0.98);
   }
 
   // Bounds: nose to tail, fin top to engine/gear bottom.
   const minY = Math.min(finTop, s.upperDeck ? -r - s.upperDeck.rise * u : -r) - 0.8 * u;
-  const maxY = Math.max(bot + s.engineD * u * 0.95, r * 1.2) + 0.6 * u;
+  const maxY = (s.engine === "turbofan" || s.engine === "ultra" ? Math.max(r * 0.98 + s.engineD * u * 0.62, r * 1.3) : Math.max(bot + s.engineD * u * 0.95, r * 1.2)) + 0.5 * u;
   const pad = 0.8 * u;
-  return { key, name: s.name, viewBox: [-pad, minY, L + pad * 2 + (s.engine === "turboprop" ? 0 : 0), maxY - minY], shapes };
+  return { key, name: s.name, viewBox: [-pad, minY, L + pad * 2 + t * 0.08, maxY - minY], shapes };
 }
 
 export const PROFILE_KEYS = Object.keys(SPECS);

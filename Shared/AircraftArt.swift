@@ -53,14 +53,20 @@ struct AircraftArt: View {
 
     private func shading(_ fill: String, _ box: CGRect) -> GraphicsContext.Shading? {
         switch fill {
-        case "skin": gradient([(0, .white), (0.45, grey(243)), (0.8, grey(221)), (1, grey(195))], box)
+        case "skin": gradient([(0, grey(230)), (0.14, .white), (0.5, grey(245)), (0.76, grey(223)), (1, grey(173))], box)
         case "belly": gradient([(0, grey(227)), (1, grey(185))], box)
-        case "engine": gradient([(0, grey(242)), (0.5, grey(217)), (1, grey(169))], box)
+        case "engine": gradient([(0, grey(247)), (0.35, grey(227)), (0.75, grey(195)), (1, grey(143))], box)
+        case "engineCore": gradient([(0, grey(154)), (0.45, grey(109)), (1, grey(63))], box)
+        case "lip": gradient([(0, .white), (0.6, grey(228)), (1, grey(181))], box)
+        case "intake": .color(Color(red: 0.11, green: 0.13, blue: 0.16))
         case "wing": gradient([(0, grey(210)), (1, grey(163))], box)
-        case "engineDark": .color(Color(red: 0.35, green: 0.38, blue: 0.42))
-        case "tail": .color(tail)
-        case "tailShade": .color(.black.opacity(0.14))
-        case "glass": .color(Color(red: 0.16, green: 0.19, blue: 0.23))
+        case "wingTop": gradient([(0, grey(238)), (1, grey(198))], box)
+        case "wingUnder": gradient([(0, grey(142)), (1, grey(93))], box)
+        case "highlight": .color(.white.opacity(0.55))
+        case "engineDark": .color(Color(red: 0.24, green: 0.26, blue: 0.3))
+        case "tail": gradient([(0, tail), (0.75, tail), (1, tail.opacity(0.82))], box)
+        case "tailShade": .color(.black.opacity(0.12))
+        case "glass": .color(Color(red: 0.12, green: 0.14, blue: 0.17))
         case "line": .color(Color(red: 0.27, green: 0.3, blue: 0.34).opacity(0.35))
         case "prop": .color(Color(red: 0.22, green: 0.24, blue: 0.27).opacity(0.42))
         default: nil
@@ -69,9 +75,9 @@ struct AircraftArt: View {
 
     private func strokeColor(_ kind: String) -> Color {
         switch kind {
-        case "door": Color(red: 0.66, green: 0.69, blue: 0.73)
-        case "tail": .black.opacity(0.25)
-        default: Color(red: 0.6, green: 0.63, blue: 0.67)
+        case "door": Color(red: 0.64, green: 0.67, blue: 0.71)
+        case "tail": .black.opacity(0.28)
+        default: Color(red: 0.5, green: 0.53, blue: 0.57)
         }
     }
 
