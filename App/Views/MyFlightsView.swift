@@ -108,14 +108,18 @@ struct FlightCard: View {
     let flight: Flight
     let now: Date
     var divider = true
+    /// Replaces the countdown column (Friends shows the friend's avatar there).
+    var lead: AnyView?
 
     var body: some View {
         let f = flight
         let p = f.phase(at: now)
         VStack(spacing: 0) {
             HStack(alignment: .center, spacing: 12) {
-                LeadColumn(flight: f, phase: p, now: now)
-                    .frame(width: 68)
+                Group {
+                    if let lead { lead } else { LeadColumn(flight: f, phase: p, now: now) }
+                }
+                .frame(width: 68)
                 VStack(alignment: .leading, spacing: 5) {
                     HStack(spacing: 6) {
                         AirlineBadge(code: f.airline, size: 18)

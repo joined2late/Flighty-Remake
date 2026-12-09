@@ -1,142 +1,131 @@
 import SwiftUI
 
-/// Summary cards for past flights: a passport-style data page, time lost to delays, and the most flown aircraft.
+/// Summary cards for past flights: the passport data page, time lost to delays, and the most flown aircraft.
+/// Each card's button opens the full-screen stats.
 struct PassportCards: View {
     let past: [Flight]
     let periodLabel: String
-    var onAllStats: (() -> Void)?
+    var openStats: ((FullStats) -> Void)?
+    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
-        VStack(spacing: 12) {
-            passportPage
-            delayCard
-            aircraftCard
+        let s = PassportNumbers(past)
+        VStack(spacing: 10) {
+            passportPage(s)
+            delayCard(s)
+            aircraftCard(s)
         }
+    }
+
+    private func statsButton(_ title: String, _ which: FullStats, fill: Color = .white.opacity(0.12), stroke: Color = .white.opacity(0.14)) -> some View {
+        Button { openStats?(which) } label: {
+            HStack {
+                Text(title)
+                Spacer()
+                Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold))
+            }
+            .font(.system(size: 17, weight: .medium))
+            .padding(.horizontal, 14)
+            .frame(height: 48)
+            .background(fill, in: .rect(cornerRadius: 12, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(stroke))
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .padding(.top, 14)
     }
 
     // MARK: Passport page
 
-    private var km: Double { past.reduce(0) { $0 + $1.routeKm } }
-    private var seconds: Double { past.reduce(0) { $0 + max(0, $1.duration) } }
-    private var airports: Int { Set(past.flatMap { [$0.dep.iata, $0.arr.iata] }).count }
-    private var airlines: Int { Set(past.map(\.airline)).count }
-    private var longHaul: Int { past.filter { $0.routeKm > 3940 }.count }
-
-    private var passportPage: some View {
-        VStack(alignment: .leading, spacing: 14) {
+    private func passportPage(_ s: PassportNumbers) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .top) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("\(periodLabel.uppercased()) WINDOW SEAT PASSPORT")
-                        .font(.system(size: 15, weight: .heavy)).kerning(0.4)
-                    Text("PASSPORT • PASS • PASAPORTE").font(.system(size: 9, weight: .semibold)).kerning(0.8).opacity(0.7)
+                    Text("\(periodLabel.uppercased()) PASSPORT").font(.system(size: 21, weight: .medium)).kerning(0.6)
+                    Text("▭ PASSPORT • PASS • PASAPORTE").font(.system(size: 12)).kerning(0.8).opacity(0.75)
                 }
                 Spacer()
-                ShareLink(item: shareText) {
-                    Image(systemName: "square.and.arrow.up").font(.system(size: 15, weight: .semibold))
+                Button { openStats?(.flights) } label: {
+                    Image(systemName: "square.and.arrow.up").font(.system(size: 18, weight: .medium)).opacity(0.85)
                 }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Share")
             }
-
             Grid(alignment: .leading, horizontalSpacing: 18, verticalSpacing: 12) {
                 GridRow {
-                    field("FLIGHTS", "\(past.count)", "\(longHaul) Long Haul")
-                    field("DISTANCE", Fmt.distance(km, SharedStore.unit), String(format: "%.1fx around the world", km / 40075))
+                    field("FLIGHTS", "\(past.count)", "\(s.longHaul) Long Haul")
+                    field("DISTANCE", Fmt.distance(s.km, SharedStore.unit), String(format: "%.1fx around the world", s.km / 40075))
                 }
                 GridRow {
-                    field("FLIGHT TIME", hoursMinutes(seconds), nil)
-                    HStack(spacing: 18) {
-                        field("AIRPORTS", "\(airports)", nil)
-                        field("AIRLINES", "\(airlines)", nil)
+                    field("FLIGHT TIME", PassportNumbers.dayHours(s.seconds), nil)
+                    HStack(spacing: 22) {
+                        field("AIRPORTS", "\(s.airports.count)", nil)
+                        field("AIRLINES", "\(s.airlines.count)", nil)
                     }
                 }
             }
-
-            Text(mrz).font(.system(size: 10, weight: .medium, design: .monospaced)).opacity(0.55)
-                .lineLimit(1).minimumScaleFactor(0.5)
-
-            if let onAllStats {
-                Divider().overlay(.white.opacity(0.25))
-                Button(action: onAllStats) {
-                    HStack { Text("All Flight Stats"); Spacer(); Image(systemName: "chevron.right") }
-                        .font(.subheadline.weight(.semibold))
-                }
-                .buttonStyle(.plain)
-            }
+            .padding(.top, 14)
+            statsButton("All Flight Stats", .flights)
         }
         .foregroundStyle(.white)
-        .padding(18)
+        .padding(20)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(LinearGradient(colors: [Color(red: 0.24, green: 0.13, blue: 0.52), Color(red: 0.13, green: 0.07, blue: 0.33)],
+        .background(LinearGradient(colors: [Color(hex: "#1d1f6b"), Color(hex: "#2a1d7a"), Color(hex: "#3b1a8c")],
                                    startPoint: .topLeading, endPoint: .bottomTrailing),
-                    in: .rect(cornerRadius: 26, style: .continuous))
-        .glassEffect(.clear, in: .rect(cornerRadius: 26, style: .continuous))
+                    in: .rect(cornerRadius: 24, style: .continuous))
     }
 
     private func field(_ label: String, _ value: String, _ detail: String?) -> some View {
         VStack(alignment: .leading, spacing: 1) {
-            Text(label).font(.system(size: 10, weight: .semibold)).kerning(0.6).opacity(0.65)
-            Text(value).font(.system(size: 26, weight: .bold, design: .rounded)).lineLimit(1).minimumScaleFactor(0.6)
-            if let detail { Text(detail).font(.caption2).opacity(0.65) }
+            Text(label).font(.system(size: 13)).opacity(0.75)
+            Text(value).font(.system(size: 34, weight: .medium)).lineLimit(1).minimumScaleFactor(0.5)
+            if let detail { Text(detail).font(.system(size: 14)).opacity(0.75).lineLimit(1).minimumScaleFactor(0.7) }
         }
-    }
-
-    /// Machine-readable-zone style line made from the stats.
-    private var mrz: String {
-        let code = "P<WSEAT<<\(past.count)FLT<<\(Int(km))KM<<\(Int(seconds / 3600))H<<\(airports)APT<<\(airlines)AL"
-        return (code + String(repeating: "<", count: 44)).prefix(44).description
-    }
-
-    private var shareText: String {
-        "\(periodLabel): \(past.count) flights, \(Fmt.distance(km, SharedStore.unit)), \(hoursMinutes(seconds)) in the air, \(airports) airports, \(airlines) airlines."
     }
 
     // MARK: Delays
 
-    private var delayCard: some View {
-        let late = past.filter { $0.arrDelay >= 15 }
-        let lost = past.reduce(0) { $0 + max(0, $1.arrDelay) }
-        let avg = late.isEmpty ? 0 : late.reduce(0) { $0 + $1.arrDelay } / late.count
-        return VStack(alignment: .leading, spacing: 4) {
-            Text(lost >= 120 ? "\(lost / 60)h \(lost % 60)m" : "\(lost)")
-                .font(.system(size: 40, weight: .bold, design: .rounded))
-            Text(lost >= 120 ? "lost to delays" : "minutes lost to delays").font(.headline)
-            Text(late.isEmpty ? "No flight arrived 15m or more late." : "\(late.count) delayed flight\(late.count == 1 ? "" : "s") averaged \(Fmt.duration(Double(avg) * 60)) late.")
-                .font(.subheadline).opacity(0.8)
+    private func delayCard(_ s: PassportNumbers) -> some View {
+        let hours = s.lostMin >= 120
+        return VStack(alignment: .leading, spacing: 0) {
+            Text(hours ? "\(Int((Double(s.lostMin) / 60).rounded()))" : "\(s.lostMin)").font(.system(size: 64, weight: .semibold))
+            Text(hours ? "hours lost from delays" : "minutes lost from delays").font(.system(size: 20, weight: .medium)).padding(.top, 6)
+            Text(s.late.isEmpty ? "No flight arrived 15m or more late" : "Delayed flights averaged \(Fmt.duration(Double(s.avgLate) * 60)) late")
+                .font(.system(size: 17)).opacity(0.75)
+            statsButton("All Delay Stats", .delays)
         }
         .foregroundStyle(.white)
-        .padding(18)
+        .padding(20)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(LinearGradient(colors: [Color(red: 0.55, green: 0.10, blue: 0.14), Color(red: 0.33, green: 0.05, blue: 0.09)],
-                                   startPoint: .topLeading, endPoint: .bottomTrailing),
-                    in: .rect(cornerRadius: 26, style: .continuous))
-        .glassEffect(.clear, in: .rect(cornerRadius: 26, style: .continuous))
+        .background(LinearGradient(colors: [Color(hex: "#9b1622"), Color(hex: "#6d0d16")], startPoint: .topLeading, endPoint: .bottomTrailing),
+                    in: .rect(cornerRadius: 24, style: .continuous))
     }
 
     // MARK: Aircraft
 
-    private var aircraftCard: some View {
-        let byType = Dictionary(grouping: past.filter { ($0.aircraftModel ?? "").isEmpty == false }) { $0.aircraftModel! }
-        let top = byType.max { $0.value.count < $1.value.count }
-        return VStack(alignment: .leading, spacing: 4) {
-            Text("Most flown aircraft").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
+    private func aircraftCard(_ s: PassportNumbers) -> some View {
+        let dark = scheme == .dark
+        let ink = dark ? Color(hex: "#e6e8ff") : Color(hex: "#26305a")
+        let top = s.types.first
+        return VStack(alignment: .leading, spacing: 0) {
+            Text("Most flown aircraft").font(.system(size: 20, weight: .medium))
+            Text(top.map { PassportNumbers.shortType($0.0) } ?? "None yet").font(.system(size: 38, weight: .light))
+                .lineLimit(1).minimumScaleFactor(0.6).padding(.top, 2)
+            Text(top.map { "\($0.1) flight\($0.1 == 1 ? "" : "s")" } ?? "No flights with a known aircraft yet.").font(.system(size: 17)).opacity(0.7)
             if let top {
-                Text(top.key).font(.title2.weight(.bold)).lineLimit(1).minimumScaleFactor(0.7)
-                let hours = top.value.reduce(0) { $0 + max(0, $1.duration) } / 3600
-                Text("\(top.value.count) flight\(top.value.count == 1 ? "" : "s") • \(Int(hours.rounded())) hours")
-                    .font(.footnote).foregroundStyle(.secondary)
-                AircraftArt(model: top.key, tail: Color(hex: Airlines.find(top.value[0].airline).color))
-                    .frame(maxWidth: 280)
+                AircraftArt(model: top.0, tail: .white)
                     .frame(maxWidth: .infinity)
                     .padding(.top, 8)
-            } else {
-                Text("No aircraft yet").font(.title2.weight(.bold))
-                Text("Aircraft types appear once flights report them.").font(.footnote).foregroundStyle(.secondary)
             }
+            statsButton("All Aircraft Stats", .flights, fill: Color(red: 0.31, green: 0.43, blue: 0.78).opacity(0.18), stroke: .clear)
         }
-        .glassCard(tint: .purple)
-    }
-
-    private func hoursMinutes(_ s: Double) -> String {
-        "\(Int(s / 3600))h \(String(format: "%02d", Int(s.truncatingRemainder(dividingBy: 3600) / 60)))m"
+        .foregroundStyle(ink)
+        .padding(20)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(LinearGradient(colors: dark ? [Color(hex: "#3c3670"), Color(hex: "#2b3f70")]
+                                               : [Color(hex: "#d6cff7"), Color(hex: "#c0d2f6"), Color(hex: "#a9c9ef")],
+                                   startPoint: .topLeading, endPoint: .bottomTrailing),
+                    in: .rect(cornerRadius: 24, style: .continuous))
     }
 }
 
@@ -156,7 +145,7 @@ struct ProfileSheet: View {
                         Image(systemName: "person.crop.circle.fill").font(.system(size: 44)).foregroundStyle(.secondary)
                         VStack(alignment: .leading, spacing: 1) {
                             Text("My Flight Log").font(.title2.weight(.bold))
-                            Text("\(PassportRange.allTime.filter(store.flights).count) past flights").font(.subheadline).foregroundStyle(.secondary)
+                            Text("\(PassportPeriod.all.filter(store.flights).count) past flights").font(.subheadline).foregroundStyle(.secondary)
                         }
                     }
                     GlassEffectContainer(spacing: 8) {
@@ -167,7 +156,7 @@ struct ProfileSheet: View {
                         .font(.footnote.weight(.semibold))
                         .buttonStyle(.glass)
                     }
-                    PassportCards(past: PassportRange.allTime.filter(store.flights), periodLabel: "All-time") {
+                    PassportCards(past: PassportPeriod.all.filter(store.flights), periodLabel: "All-Time") { _ in
                         dismiss(); openPassport()
                     }
                 }

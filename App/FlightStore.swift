@@ -75,6 +75,13 @@ final class FlightStore: ObservableObject {
         persist()
     }
 
+    /// Removes every flight and friend.
+    func removeAll() {
+        flights.forEach { LiveActivityManager.end($0.id) }
+        flights = []; friends = []
+        persist()
+    }
+
     func resetDemo() {
         let seed = Demo.seed()
         flights = seed.flights; friends = seed.friends

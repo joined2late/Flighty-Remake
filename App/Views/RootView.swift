@@ -18,7 +18,8 @@ struct RootView: View {
     @State private var searchPath: [Route] = []
     @State private var showSettings = false
     @State private var showPreview = false
-    @State private var passportRange: PassportRange = .thisYear
+    @State private var passportRange: PassportPeriod = .all
+    @State private var showPrefs = false
     @State private var banner: String?
     @State private var addedCount = 0
 
@@ -64,6 +65,7 @@ struct RootView: View {
             ProfileSheet(openPassport: { tab = .passport }, openFriends: { tab = .friends })
                 .environmentObject(store)
         }
+        .sheet(isPresented: $showPrefs) { SettingsView().environmentObject(store) }
         .fullScreenCover(isPresented: $showPreview) {
             PreviewGalleryView()
         }
@@ -123,7 +125,7 @@ struct RootView: View {
     /// Screenshot mode: `-screen flights|detail|search|friends|passport|settings`.
     private func openScreenFromLaunchArguments() {
         switch UserDefaults.standard.string(forKey: "screen") {
-        case "detail":
+        case "detail", "share":
             if let f = store.flights.first(where: { $0.phase().isAirborne }) ?? store.flights.first {
                 flightsPath = [.flight(f.id)]
             }
@@ -133,7 +135,9 @@ struct RootView: View {
             if let f = store.flights.first(where: { $0.phase() == .landed && $0.baggage != nil }) { flightsPath = [.flight(f.id)] }
         case "preview": showPreview = true
         case "search": tab = .search
-        case "friends": tab = .friends
+        case "friends", "friendIntro": tab = .friends
+        case "passportStats", "delayReport": tab = .passport
+        case "prefs": showPrefs = true
         case "passport": tab = .passport
         case "settings": showSettings = true
         default: break

@@ -1,7 +1,7 @@
 import SwiftUI
 import ActivityKit
 
-/// Everyday settings: look and feel, units, alerts. API details live on the Developer page.
+/// Settings: a plain list with icons and section captions. API details live on the Developer page.
 struct SettingsView: View {
     @EnvironmentObject private var store: FlightStore
     @Environment(\.dismiss) private var dismiss
@@ -9,118 +9,157 @@ struct SettingsView: View {
     @AppStorage("developerMode") private var developerMode = false
     @State private var unit = SharedStore.unit
     @State private var showPreview = false
+    /// Row whose details are expanded under it.
+    @State private var open: String?
+    @State private var confirmLoad = false
+    @State private var confirmRemove = false
+
+    private var version: String { Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0" }
 
     var body: some View {
         NavigationStack {
-            Form {
-                Section {
-                    HStack(spacing: 10) {
-                        ForEach(AppearanceSetting.allCases) { a in
-                            AppearanceChoice(setting: a, selected: appearance == a) { appearance = a }
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    caption("ALERTS")
+                    expanding("al1", "bell", "My Flights", value: "Per flight") {
+                        Text("Turn alerts on or off for each flight from its ··· menu: gate, delay, take-off and landing.")
+                        Link("Open iOS Settings", destination: URL(string: UIApplication.openSettingsURLString)!)
+                    }
+                    expanding("al2", "person.2", "Friends' Flights", value: "Basics") {
+                        Text("Friends' flights alert you when they take off and land.")
+                    }
+
+                    caption("EXTENSIONS")
+                    action("iphone.gen3", "Live Activities",
+                           value: ActivityAuthorizationInfo().areActivitiesEnabled ? "On" : "Off in iOS Settings") { showPreview = true }
+                    action("lock.iphone", "Lock Screen Widgets") { showPreview = true }
+                    action("apps.iphone", "Home Screen Widgets") { showPreview = true }
+
+                    caption("CUSTOMIZE")
+                    expanding("cu1", "circle.lefthalf.filled", "Appearance", value: appearance.label) {
+                        chips(AppearanceSetting.allCases.map { ($0, $0.label) }, selected: appearance) { appearance = $0 }
+                    }
+                    expanding("cu2", "ruler", "Units", value: unit == .km ? "Metric" : "Imperial") {
+                        chips([(DistanceUnit.km, "Metric (km, °C)"), (DistanceUnit.mi, "Imperial (mi, °F)")], selected: unit) {
+                            unit = $0
+                            SharedStore.unit = $0
                         }
                     }
-                    .padding(.vertical, 6)
-                } header: {
-                    Text("Appearance")
-                }
 
-                Section("Units") {
-                    Picker("Distance & temperature", selection: $unit) {
-                        Text("Metric (km, °C)").tag(DistanceUnit.km)
-                        Text("Imperial (mi, °F)").tag(DistanceUnit.mi)
+                    caption("MANAGE")
+                    action("square.and.arrow.down", "Load Sample Flights") { confirmLoad = true }
+                    action("trash", "Remove All Flights") { confirmRemove = true }
+
+                    caption("HELP")
+                    expanding("he1", "questionmark.circle", "About Window Seat", value: version) {
+                        Text("Window Seat runs on free services only: AviationStack and AeroDataBox free plans for flights, OpenSky for live positions, Open-Meteo for weather and Apple Maps. It stops before any monthly limit.")
                     }
-                    .onChange(of: unit) { _, v in SharedStore.unit = v }
-                }
 
-                Section {
-                    LabeledContent("Live Activities", value: ActivityAuthorizationInfo().areActivitiesEnabled ? "On" : "Off in iOS Settings")
-                    LabeledContent("Notifications", value: "Per flight")
-                    Link(destination: URL(string: UIApplication.openSettingsURLString)!) {
-                        Label("Open iOS Settings", systemImage: "gear")
+                    caption("DEVELOPER")
+                    HStack(spacing: 18) {
+                        icon("chevron.left.forwardslash.chevron.right")
+                        Toggle("Developer Mode", isOn: $developerMode.animation())
                     }
-                } header: {
-                    Text("Alerts")
-                } footer: {
-                    Text("Turn notifications and Live Activities on or off for each flight from its page.")
-                }
-
-                Section {
-                    Button { showPreview = true } label: {
-                        Label("Preview widgets & Live Activity", systemImage: "rectangle.on.rectangle")
-                    }
-                    Text("Touch and hold the Home Screen or Lock Screen, tap Edit, then Add Widget, and choose Window Seat.")
-                        .font(.subheadline).foregroundStyle(.secondary)
-                } header: {
-                    Text("Widgets")
-                }
-
-                Section {
-                    Toggle("Developer mode", isOn: $developerMode.animation())
+                    .font(.system(size: 19))
+                    .padding(.vertical, 11)
+                    .overlay(alignment: .bottom) { Divider() }
                     if developerMode {
                         NavigationLink {
                             DeveloperView().environmentObject(store)
                         } label: {
-                            Label("Developer", systemImage: "hammer")
+                            rowLabel("hammer", "Developer", value: "Sources, keys, limits", expanded: false)
                         }
+                        .buttonStyle(.plain)
                     }
-                } footer: {
-                    Text("Flight data sources, API keys and monthly call limits.")
-                }
 
-                Section {
-                    LabeledContent("Version", value: Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0")
-                } footer: {
-                    Text("Window Seat runs entirely on free services.")
+                    Text("Window Seat \(version)")
+                        .font(.footnote).italic().foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity)
+                        .padding(.top, 28)
                 }
+                .padding(.horizontal, 20)
+                .padding(.bottom, 30)
             }
             .fullScreenCover(isPresented: $showPreview) { PreviewGalleryView() }
             .navigationTitle("Settings")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Done", systemImage: "checkmark") { dismiss() }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button { dismiss() } label: { Image(systemName: "xmark") }
+                        .accessibilityLabel("Close")
                 }
+            }
+            .confirmationDialog("Replace your flights and friends with sample flights?", isPresented: $confirmLoad, titleVisibility: .visible) {
+                Button("Load Sample Flights", role: .destructive) { store.resetDemo(); dismiss() }
+            }
+            .confirmationDialog("Remove all your flights and friends?", isPresented: $confirmRemove, titleVisibility: .visible) {
+                Button("Remove All", role: .destructive) { store.removeAll(); dismiss() }
             }
         }
     }
-}
 
-/// Phone-shaped preview for System / Light / Dark.
-private struct AppearanceChoice: View {
-    let setting: AppearanceSetting
-    let selected: Bool
-    let action: () -> Void
+    // MARK: Rows
 
-    var body: some View {
-        Button(action: action) {
-            VStack(spacing: 8) {
-                ZStack {
-                    RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        .fill(fill)
-                        .frame(height: 84)
-                    VStack(spacing: 5) {
-                        Capsule().frame(width: 34, height: 6)
-                        Capsule().frame(width: 44, height: 6)
-                        Capsule().frame(width: 28, height: 6)
-                    }
-                    .foregroundStyle(setting == .dark ? Color.white.opacity(0.5) : Color.black.opacity(0.25))
-                }
-                .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous)
-                    .stroke(selected ? Color.accentColor : Color.secondary.opacity(0.25), lineWidth: selected ? 3 : 1))
-                Text(setting.label).font(.footnote.weight(selected ? .semibold : .regular))
-                Image(systemName: selected ? "checkmark.circle.fill" : "circle")
-                    .foregroundStyle(selected ? Color.accentColor : Color.secondary)
-            }
-            .frame(maxWidth: .infinity)
-        }
-        .buttonStyle(.plain)
+    private func caption(_ t: String) -> some View {
+        Text(t).font(.system(size: 15)).kerning(0.4).padding(.top, 28).padding(.bottom, 6)
     }
 
-    private var fill: AnyShapeStyle {
-        switch setting {
-        case .light: AnyShapeStyle(Color(white: 0.96))
-        case .dark: AnyShapeStyle(Color(white: 0.12))
-        case .system: AnyShapeStyle(LinearGradient(colors: [Color(white: 0.96), Color(white: 0.12)], startPoint: .leading, endPoint: .trailing))
+    private func icon(_ symbol: String) -> some View {
+        Image(systemName: symbol).font(.system(size: 20)).frame(width: 28)
+    }
+
+    private func rowLabel(_ symbol: String, _ title: String, value: String?, expanded: Bool) -> some View {
+        HStack(spacing: 18) {
+            icon(symbol)
+            Text(title).font(.system(size: 19))
+            Spacer(minLength: 8)
+            if let value { Text(value).font(.system(size: 16)).foregroundStyle(.secondary).lineLimit(1) }
+            Image(systemName: "chevron.right").font(.system(size: 12, weight: .semibold)).foregroundStyle(.tertiary)
+                .rotationEffect(.degrees(expanded ? 90 : 0))
+        }
+        .padding(.vertical, 15)
+        .contentShape(.rect)
+        .overlay(alignment: .bottom) { if !expanded { Divider() } }
+    }
+
+    private func action(_ symbol: String, _ title: String, value: String? = nil, perform: @escaping () -> Void) -> some View {
+        Button(action: perform) { rowLabel(symbol, title, value: value, expanded: false) }
+            .buttonStyle(.plain)
+    }
+
+    private func expanding<Content: View>(_ key: String, _ symbol: String, _ title: String, value: String?,
+                                          @ViewBuilder content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Button { withAnimation(.snappy) { open = open == key ? nil : key } } label: {
+                rowLabel(symbol, title, value: value, expanded: open == key)
+            }
+            .buttonStyle(.plain)
+            if open == key {
+                VStack(alignment: .leading, spacing: 10) { content() }
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .padding(.leading, 46)
+                    .padding(.top, 4)
+                    .padding(.bottom, 14)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .overlay(alignment: .bottom) { Divider() }
+            }
+        }
+    }
+
+    private func chips<V: Hashable>(_ options: [(V, String)], selected: V, set: @escaping (V) -> Void) -> some View {
+        HStack(spacing: 8) {
+            ForEach(options, id: \.0) { o in
+                Button { set(o.0) } label: {
+                    Text(o.1)
+                        .font(.system(size: 16))
+                        .foregroundStyle(o.0 == selected ? Color.blue : Color.primary)
+                        .padding(.horizontal, 14).frame(height: 42)
+                        .background(o.0 == selected ? Color.blue.opacity(0.1) : Color(.systemBackground), in: .capsule)
+                        .overlay(Capsule().stroke(o.0 == selected ? Color.blue.opacity(0.45) : Color.primary.opacity(0.12), lineWidth: o.0 == selected ? 1.5 : 1))
+                }
+                .buttonStyle(.plain)
+            }
         }
     }
 }

@@ -1,150 +1,75 @@
 import SwiftUI
 
-enum PassportRange: String, CaseIterable, Identifiable {
-    case thisYear, lastYear, allTime
-    var id: String { rawValue }
-
-    var label: String {
-        let y = Calendar.current.component(.year, from: .now)
-        switch self {
-        case .thisYear: return String(y)
-        case .lastYear: return String(y - 1)
-        case .allTime: return "All Time"
-        }
-    }
-
-    func filter(_ flights: [Flight], now: Date = .now) -> [Flight] {
-        let y = Calendar.current.component(.year, from: now)
-        return flights.filter { f in
-            guard f.arrTime <= now, f.phase(at: now) != .cancelled else { return false }
-            let fy = Calendar.current.component(.year, from: f.depSched)
-            switch self {
-            case .thisYear: return fy == y
-            case .lastYear: return fy == y - 1
-            case .allTime: return true
-            }
-        }
-    }
-}
-
-/// Your flying life: distance, hours aloft, airports, airlines, routes, records.
+/// Passport tab: period chips, the passport, delay and aircraft cards (each opens full-screen stats), then the Past Flights log.
 struct PassportView: View {
     @EnvironmentObject private var store: FlightStore
-    @Binding var range: PassportRange
+    @Binding var range: PassportPeriod
     @Binding var path: [Route]
+    @State private var full: FullStats?
 
     var body: some View {
+        let done = PassportPeriod.all.filter(store.flights)
         let past = range.filter(store.flights)
         let km = past.reduce(0) { $0 + $1.routeKm }
-        let airports = Dictionary(grouping: past.flatMap { [$0.dep, $0.arr] }, by: \.iata)
-        let longest = past.max { $0.duration < $1.duration }
-        let shortest = past.min { $0.duration < $1.duration }
-        let topAirport = airports.max { $0.value.count < $1.value.count }
-        let routes = Dictionary(grouping: past) { "\($0.dep.iata) → \($0.arr.iata)" }
-            .map { (key: $0.key, flights: $0.value) }
-            .sorted { $0.flights.count > $1.flights.count }
-            .prefix(5)
-        let airlines = Dictionary(grouping: past, by: \.airline).map { ($0.key, $0.value.count) }.sorted { $0.1 > $1.1 }
 
         MapScaffold(flights: past, mode: .history, onSelect: { path = [.flight($0)] }) {
-            SheetHeader(title: "Passport", shareText: "\(past.count) flights · \(Fmt.distance(km, SharedStore.unit))")
+            SheetHeader(title: "Passport", shareText: "\(past.count) flights • \(Fmt.distance(km, SharedStore.unit))")
 
-            Picker("Range", selection: $range) {
-                ForEach(PassportRange.allCases) { Text($0.label).tag($0) }
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 4) {
+                    ForEach(PassportPeriod.options(store.flights)) { p in
+                        Button { range = p } label: {
+                            Text(p.label).font(.system(size: 17))
+                                .padding(.horizontal, 16).frame(height: 40)
+                                .foregroundStyle(range == p ? Color.primary : Color.secondary)
+                                .overlay(Capsule().stroke(range == p ? Color.primary.opacity(0.15) : Color.clear))
+                                .contentShape(.capsule)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
             }
-            .pickerStyle(.segmented)
-            .padding(.vertical, 4)
+            .padding(.bottom, 4)
 
             if past.isEmpty {
-                Text("Flights you've taken in this period appear here.")
-                    .foregroundStyle(.secondary).frame(maxWidth: .infinity).glassCard(padding: 28)
+                VStack(spacing: 4) {
+                    Text("No Past Flights").font(.headline).foregroundStyle(.secondary)
+                    Text("Flights you've taken appear here with your stats.").font(.subheadline).foregroundStyle(.tertiary)
+                }
+                .frame(maxWidth: .infinity)
+                .padding(.top, 80)
             } else {
-                PassportCards(past: past, periodLabel: range.label)
-                FlightsPerChart(past: past)
+                PassportCards(past: past, periodLabel: range.label) { full = $0 }
+            }
 
-                AirHeader("Records")
-                if let l = longest { record("Longest flight", l, symbol: "arrow.up.right") }
-                if let s = shortest, s.id != longest?.id { record("Shortest flight", s, symbol: "arrow.down.right") }
-                if let a = topAirport {
-                    HStack(spacing: 14) {
-                        Image(systemName: "star.fill").foregroundStyle(.yellow).frame(width: 34)
-                        VStack(alignment: .leading, spacing: 1) {
-                            Text("Most visited airport").font(.caption).foregroundStyle(.secondary)
-                            Text("\(a.key) · \(a.value.first?.city ?? "")").font(.headline)
-                        }
-                        Spacer()
-                        Text("\(a.value.count) visits").font(.footnote).foregroundStyle(.secondary)
-                    }
-                    .glassCard()
-                }
-
-                AirHeader("Top routes")
-                ForEach(Array(routes), id: \.key) { r in
-                    Button { if let f = r.flights.last { path.append(.flight(f.id)) } } label: {
-                        HStack(spacing: 12) {
-                            AirlineBadge(code: r.flights[0].airline, size: 34)
-                            VStack(alignment: .leading) {
-                                Text(r.key).font(.headline)
-                                Text("\(r.flights.count) flight\(r.flights.count == 1 ? "" : "s")").font(.footnote).foregroundStyle(.secondary)
-                            }
-                            Spacer()
-                        }
-                        .glassButtonCard(radius: 24, padding: 14)
-                    }
-                    .buttonStyle(.plain)
-                }
-
-                AirHeader("Airlines")
-                VStack(spacing: 12) {
-                    ForEach(airlines, id: \.0) { item in
-                        let (code, n) = item
-                        HStack(spacing: 12) {
-                            AirlineBadge(code: code, size: 30)
-                            Text(Airlines.find(code).name)
-                            Spacer()
-                            Text("\(n)").foregroundStyle(.secondary).monospacedDigit()
-                        }
-                    }
-                }
-                .glassCard()
-
-                PastFlightsLog(flights: past) { path.append(.flight($0)) }
+            if !done.isEmpty {
+                PastFlightsLog(flights: done) { path.append(.flight($0)) }
             }
         }
         .toolbar(.hidden, for: .navigationBar)
-    }
-
-    private func record(_ title: String, _ f: Flight, symbol: String) -> some View {
-        Button { path.append(.flight(f.id)) } label: {
-            HStack(spacing: 14) {
-                Image(systemName: symbol).foregroundStyle(.blue).frame(width: 34)
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(title).font(.caption).foregroundStyle(.secondary)
-                    Text("\(f.dep.iata) → \(f.arr.iata) · \(Fmt.duration(f.duration))").font(.headline)
+        .fullScreenCover(item: $full) { which in
+            Group {
+                switch which {
+                case .flights:
+                    PassportStatsView(all: store.flights, period: range) { id in
+                        full = nil
+                        path.append(.flight(id))
+                    }
+                case .delays:
+                    DelayReportView(all: store.flights, period: range)
                 }
-                Spacer()
-                Text(f.code).font(.footnote).foregroundStyle(.secondary)
             }
-            .glassButtonCard()
         }
-        .buttonStyle(.plain)
+        .onAppear {
+            // Screenshot mode opens the full-screen pages directly.
+            switch UserDefaults.standard.string(forKey: "screen") {
+            case "passportStats": full = .flights
+            case "delayReport": full = .delays
+            default: break
+            }
+        }
     }
 }
-
-private struct Stat: View {
-    let value: String
-    let label: String
-    let symbol: String
-    var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Image(systemName: symbol).font(.footnote).foregroundStyle(.secondary)
-            Text(value).font(.system(size: 24, weight: .semibold, design: .rounded)).lineLimit(1).minimumScaleFactor(0.6)
-            Text(label).font(.footnote).foregroundStyle(.secondary)
-        }
-        .glassCard(radius: 24, padding: 16)
-    }
-}
-
 
 /// "Past Flights": every past flight, sorted by date, airport, airline, aircraft or tail, grouped by year or key.
 struct PastFlightsLog: View {

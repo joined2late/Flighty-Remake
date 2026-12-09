@@ -11,6 +11,7 @@ struct FlightDetailView: View {
     @State private var airport: Place?
     @State private var confirmDelete = false
     @State private var showBooking = false
+    @State private var showShare = false
 
     private var isMine: Bool { store.flights.contains { $0.id == flightId } }
 
@@ -31,6 +32,8 @@ struct FlightDetailView: View {
                     Button("Cancel", role: .cancel) {}
                 }
                 .sheet(isPresented: $showBooking) { BookingDetailsSheet(flightId: f.id).environmentObject(store) }
+                .sheet(isPresented: $showShare) { FlightShareSheet(flight: f) }
+                .onAppear { if UserDefaults.standard.string(forKey: "screen") == "share" { showShare = true } }
             } else {
                 ContentUnavailableView("Flight removed", systemImage: "airplane")
             }
@@ -321,7 +324,7 @@ struct FlightDetailView: View {
             }
             .buttonStyle(.glass).buttonBorderShape(.circle)
             Spacer()
-            ShareLink(item: FlightLink.url(for: f), subject: Text(f.code), message: Text(shareText(f, .now))) {
+            Button { showShare = true } label: {
                 Label("Share", systemImage: "square.and.arrow.up").font(.headline).padding(.horizontal, 10).frame(height: 40)
             }
             .buttonStyle(.glassProminent)
@@ -343,10 +346,6 @@ struct FlightDetailView: View {
             parts.append("\(Fmt.duration(f.duration)) flight")
         }
         return parts.joined(separator: " · ")
-    }
-
-    private func shareText(_ f: Flight, _ now: Date) -> String {
-        "\(f.code) \(f.dep.iata)→\(f.arr.iata): \(f.headline(at: now).title). Departs \(Fmt.time(f.depTime, f.dep.timeZone)) \(f.dep.city), arrives \(Fmt.time(f.arrTime, f.arr.timeZone)) \(f.arr.city). Track it in Window Seat:"
     }
 
     private func mapLink(_ title: String, _ symbol: String, _ url: URL) -> some View {
