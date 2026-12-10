@@ -29,6 +29,33 @@ export function notify(title: string, body: string) {
   try { if (typeof Notification !== "undefined" && Notification.permission === "granted") new Notification(title, { body }); } catch { /* not supported here */ }
 }
 
+const REMINDED = "window-seat:reminded";
+/** Reminders at known times (3 hours to go, boarding, time to leave, landing soon) while the page is open. Each is sent once. */
+export function remind(flights: Flight[], now = Date.now()) {
+  let sent: string[] = [];
+  try { sent = JSON.parse(localStorage.getItem(REMINDED) ?? "[]"); } catch { /* start again */ }
+  const before = sent.length;
+  for (const f of flights) {
+    if (f.notify === false || f.source === "demo" || f.apiStatus === "cancelled" || arrTime(f) < now) continue;
+    const code = `${f.airline} ${f.number}`, dep = depTime(f), arr = arrTime(f);
+    const gate = f.depGate ? ` from gate ${f.depGate}` : "";
+    const due: [string, number, string, string][] = [
+      ["3h", dep - 180 * 60_000, `${code} departs in 3 hours`, `To ${f.arr.city}${gate} at ${fmtTime(dep, f.dep.tz)}.`],
+      ["board", dep - 40 * 60_000, `${code} boarding`, `Boarding should start now${f.depGate ? ` at gate ${f.depGate}` : ""}.`],
+      ["land", arr - 30 * 60_000, `${code} landing soon`, `Lands in ${f.arr.city} at ${fmtTime(arr, f.arr.tz)}${f.baggage ? `. Bags on belt ${f.baggage}` : ""}.`],
+    ];
+    if (f.leave) due.push(["leave", dep - (f.leave.buffer + f.leave.drive) * 60_000, `Leave for ${f.dep.iata} now`, `${fmtDuration(f.leave.drive * 60_000)} drive for ${code}.`]);
+    for (const [key, at, title, body] of due) {
+      const id = `${f.id}-${key}`;
+      // Only within 10 minutes of the time, so opening the page late doesn't send old reminders.
+      if (now < at || now - at > 10 * 60_000 || sent.includes(id)) continue;
+      notify(title, body);
+      sent.push(id);
+    }
+  }
+  if (sent.length !== before) localStorage.setItem(REMINDED, JSON.stringify(sent.slice(-200)));
+}
+
 /* ------------------------------------------------------------------ Friends */
 
 /** The friend's flight that matters now: in the air or next, else the latest one. */

@@ -3,7 +3,7 @@ import type { AppState, Flight, Friend, Settings } from "./types";
 import { seed } from "./demo";
 import { mergeLive, refreshEvery, refreshFlight } from "./api";
 import { arrTime } from "./flight";
-import { notify } from "./more";
+import { notify, remind } from "./more";
 
 const KEY = "window-seat:v3";
 const VERSION = 3;
@@ -134,6 +134,7 @@ export function useLiveRefresh() {
   useEffect(() => {
     let busy = false;
     const tick = async () => {
+      remind(state.flights);
       if (busy || document.hidden) return;
       busy = true;
       try {
