@@ -10,3 +10,6 @@ How the images in `web/public/aircraft` were made. Only needed to render them ag
 3. Run `python render/serve.py .`, open http://127.0.0.1:5191/render/index.html and call `exportAll(Object.keys(LEN))` in the console.
    Images land in `out/` as `x-<key>.webp` and `x-<key>-fin.webp`.
 4. Copy them to `web/public/aircraft` without the `x-`, and update the sizes in `web/src/aircraft/models.json`.
+
+## Fitting paint to other types
+`flat()` and `skin()` in render.js write flat paint maps and masks. `paint-transfer.py` fits them to another type, `paint-hand.py` draws the airlines that had no paint, and `paint-batch.py` makes everything in the fleet list (`fleets.py`) that is missing. Fleets are a working list, not an official source.

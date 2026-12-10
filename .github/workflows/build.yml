@@ -205,13 +205,17 @@ jobs:
             sleep 12
             xcrun simctl io "$DEVICE" screenshot "shots/$name.png"
           }
+          # Without a connection, before the next screens remove the sample flights
+          for look in light dark; do
+            xcrun simctl ui "$DEVICE" appearance "$look"
+            shot "$look-offline" -offline YES -screen flights -appearance "$look"
+            shot "$look-offline-detail" -offline YES -screen detail -appearance "$look"
+          done
           for look in light dark; do
             xcrun simctl ui "$DEVICE" appearance "$look"
             # No flights at all
             shot "$look-empty-flights" -scenario empty -screen flights -appearance "$look"
             shot "$look-empty-friends" -scenario empty -screen friends -appearance "$look"
-            shot "$look-offline" -offline YES -screen flights -appearance "$look"
-            shot "$look-offline-detail" -offline YES -screen detail -appearance "$look"
             # Gate while boarding, baggage belt after landing
             shot "$look-boarding" -scenario showcase -screen boarding -appearance "$look"
             shot "$look-landed" -scenario showcase -screen landed -appearance "$look"

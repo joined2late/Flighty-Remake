@@ -26,7 +26,9 @@ final class AirlineLogos {
     }
 
     private static var folder: URL? {
-        guard let base = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: SharedStore.appGroup) else { return nil }
+        // Without the shared folder the app keeps its own copy; only the widgets go without logos then.
+        guard let base = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: SharedStore.appGroup)
+            ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first else { return nil }
         let url = base.appendingPathComponent("AirlineLogos", isDirectory: true)
         try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
         return url

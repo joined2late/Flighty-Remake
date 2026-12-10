@@ -2,7 +2,13 @@ import Foundation
 
 /// Storage shared between the app and its widgets / Live Activities through an App Group.
 enum SharedStore {
-    static let appGroup = "group.com.windowseat.shared"
+    /// Storage shared by the app and its widgets. SideStore and AltStore give it another name when they sign the app
+    /// and list that name in Info.plist.
+    static let appGroup: String = {
+        let name = "group.com.windowseat.shared"
+        let renamed = Bundle.main.object(forInfoDictionaryKey: "ALTAppGroups") as? [String] ?? []
+        return renamed.first { $0.hasPrefix(name) } ?? name
+    }()
     private static let flightsKey = "flights.v1"
     private static let friendsKey = "friends.v1"
     private static let appearanceKey = "appearance"

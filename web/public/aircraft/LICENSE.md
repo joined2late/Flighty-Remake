@@ -14,5 +14,5 @@ the manufacturer's published figure, and a separate fin image (`*-fin.webp`) so 
 The scripts are in `web/aircraft-render/`.
 
 ## Airline paint and variants
-- `liveries/`: the same models with the airline paint textures from the FGMEMBERS aircraft (FlightGear, GPL-2.0). Airline names and logos belong to the airlines and only identify who flies the plane.
+- `liveries/`: the same models with the airline paint textures from the FGMEMBERS aircraft (FlightGear, GPL-2.0). Types without their own paint use the same airline's paint from another type, fitted to their shape. The paint of Aer Lingus, AirAsia, Iberia, LATAM, Scoot, Southwest and WestJet was drawn for this project. Airline names and logos belong to the airlines and only identify who flies the plane.
 - `b38m`, `b39m` (737 MAX 8 and 9): the 737-800 model with the A320neo's LEAP engine scaled to size and split winglets. `a35k` (A350-1000) and `b78j` (787-10): the A350-900 and 787-9 lengthened by whole window spaces.

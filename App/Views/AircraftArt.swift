@@ -62,12 +62,13 @@ enum AircraftImages {
 /// Screenshot mode only: the images as the cards show them.
 struct AircraftGallery: View {
     var body: some View {
-        VStack(spacing: 14) {
-            AircraftArt(model: "Airbus A380-800", airline: "QF")
-            AircraftArt(model: "Boeing 737 MAX 8", airline: "AA")
-            AircraftArt(model: "A35K", tail: Color(hex: Airlines.find("CX").color), airline: "CX")
-            AircraftArt(model: "Boeing 787-9", tail: .white)
-            AircraftArt(model: "ATR 72-600", tail: Color(hex: Airlines.find("QF").color))
+        VStack(spacing: 10) {
+            AircraftArt(model: "Airbus A350-900", airline: "SQ")
+            AircraftArt(model: "Boeing 737-800", airline: "VA")
+            AircraftArt(model: "Airbus A321neo", airline: "LA")
+            AircraftArt(model: "Boeing 787-10", airline: "BA")
+            AircraftArt(model: "ATR 72-600", airline: "NZ")
+            AircraftArt(model: "Airbus A320neo", airline: "ZZ")
         }
         .padding()
         .frame(maxWidth: .infinity, maxHeight: .infinity)

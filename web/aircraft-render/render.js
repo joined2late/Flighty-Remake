@@ -27,10 +27,10 @@ let R;export function studio(){if(R)return R;const r=new THREE.WebGLRenderer({al
   const c=document.createElement('canvas');c.width=64;c.height=512;const x=c.getContext('2d');const g=x.createLinearGradient(0,0,0,512);[[0,'#ffffff'],[.32,'#f4f7fb'],[.49,'#dde5ee'],[.52,'#a7adb4'],[.7,'#7d838a'],[1,'#62676e']].forEach(([o,k])=>g.addColorStop(o,k));x.fillStyle=g;x.fillRect(0,0,64,512);const t=new THREE.CanvasTexture(c);t.mapping=THREE.EquirectangularReflectionMapping;t.colorSpace=THREE.SRGBColorSpace;
   const env=new THREE.PMREMGenerator(r).fromEquirectangular(t).texture;return R={r,env}}
 // side: +1 looks from +x. Nose must point right.
-export function shoot(m,{w=1600,flip=false,tilt=0,sun=1.5,envI=.95,ss=2,pad=.01}={}){const{r,env}=studio();const s=new THREE.Scene();s.environment=env;s.add(m.root);m.root.updateMatrixWorld(true);
+export function shoot(m,{w=1600,flip=false,tilt=0,sun=1.5,envI=.95,ss=2,pad=.01,near=.1,far=1000}={}){const{r,env}=studio();const s=new THREE.Scene();s.environment=env;s.add(m.root);m.root.updateMatrixWorld(true);
   for(const k of Object.values(m.mats)){k.envMapIntensity=envI}
   const b=new THREE.Box3().setFromObject(m.root,true),z=b.getSize(new THREE.Vector3()),c=b.getCenter(new THREE.Vector3());
-  const L=z.z*(1+pad*2),H=z.y*(1+pad*4);const h=Math.round(w*H/L);const cam=new THREE.OrthographicCamera(-L/2,L/2,H/2,-H/2,.1,1000);const dir=flip?-1:1;
+  const L=z.z*(1+pad*2),H=z.y*(1+pad*4);const h=Math.round(w*H/L);const cam=new THREE.OrthographicCamera(-L/2,L/2,H/2,-H/2,near,far);const dir=flip?-1:1;
   cam.position.set(c.x+dir*300*Math.cos(tilt),c.y+300*Math.sin(tilt),c.z);cam.lookAt(c);
   const sunL=new THREE.DirectionalLight(0xfffaf0,sun);sunL.position.set(c.x+dir*60,c.y+110,c.z+(flip?1:-1)*25);sunL.target.position.copy(c);sunL.castShadow=true;sunL.shadow.mapSize.set(4096,4096);const sc=sunL.shadow.camera;sc.left=sc.bottom=-45;sc.right=sc.top=45;sc.far=400;sunL.shadow.bias=-.0004;sunL.shadow.normalBias=.04;sunL.shadow.radius=4;s.add(sunL,sunL.target);
   r.setSize(w*ss,h*ss,false);r.setClearColor(0,0);r.render(s,cam);
@@ -64,13 +64,13 @@ const fin=(g)=>{const r=new THREE.Group();g.rotation.y=-Math.PI/2;r.add(g);const
 const slab=(g,x,y)=>{const m=new THREE.Mesh(new THREE.BoxGeometry(x[1]-x[0],y[1]-y[0],.05),new THREE.MeshBasicMaterial({color:0x1d232b}));m.position.set((x[0]+x[1])/2,(y[0]+y[1])/2,0);m.name='cabin';g.add(m)};
 const NEO={a319neo:['A319neo-blank.png',32.0212,30.1236],a320neo:['A320neo-Blank.png',34.1512,32.2536],a321neo:['../paint/w_a321.png',36.8212,34.9236]};
 async function neo(k){const B='/planes/neo/',[paint,h,v]=NEO[k];const P=await img(B+paint),W=await img(B+'wings_texture.png'),N=await img(B+'neo.png'),C=await img(B+'chrome.png');const T={'A320neo.png':P,'A319neo.png':P,'A321neo.png':P,'wings_texture.png':W,'neo.png':N,'NWA.png':await img(B+'A320neo_flat.png')};
-  const sk=/NGAct|^doorl|slat2|Seat|cockpit|Strut|Tire/i,g=new THREE.Group();g.add(await ac(B+k+'.fuselage.ac',T,sk));g.add(at(await ac(B+'a320.wings.ac',T),15.28,-1.06019));g.add(at(await ac(B+'a320neo.winglets.ac',T),15.28,-1.06019));g.add(at(await ac(B+'a320.hstab.ac',T),h));g.add(at(await ac(B+'a320.vstab.ac',T),v));
+  const sk=window.__doors?/NGAct|slat2|Seat|cockpit|Strut|Tire/i:/NGAct|^doorl|slat2|Seat|cockpit|Strut|Tire/i,g=new THREE.Group();g.add(await ac(B+k+'.fuselage.ac',T,sk));g.add(at(await ac(B+'a320.wings.ac',T),15.28,-1.06019));g.add(at(await ac(B+'a320neo.winglets.ac',T),15.28,-1.06019));g.add(at(await ac(B+'a320.hstab.ac',T),h));g.add(at(await ac(B+'a320.vstab.ac',T),v));
   for(const s of[-1,1]){const e=new THREE.Group();e.add(await ac(B+'a320.nacelle.cfmleapx.ac',T));e.add(await ac(B+'cfmleapx.ac',T));e.add(await ac(B+'a320.pylon.cfmleapx.left.ac',T));g.add(at(e,15.28-1.38,-1.06019-1.017,s*5.755,-2.2))}slab(g,k==='a320neo'?[6.5,32]:k==='a319neo'?[8.3,29]:[6,37],[-.6,1.5]);return fin(g)}
 async function atr(){const B='/planes/atr/',P=await img(B+'blank.png'),T={'EXK.png':P,'wheel.png':P,'propblur4.png':null};const g=new THREE.Group();g.add(at(await ac(B+'ATR-72-500.ac',T,/Gear|Int$|Stair|NoWindows|Well/),-10.45,-2.566));for(const s of[-1,1])g.add(at(await ac(B+'ATR-72-500-engine.ac',T,/Blur|Blades4/),-4.827-10.45,-.61-2.566,s*3.86));slab(g,[-10.45-9.5,-10.45+7],[-2.566-1.9,-2.566-.7]);slab(g,[-10.45-12.1,-10.45-10.8],[-2.566-1.75,-2.566-1.15]);{const b=new THREE.Mesh(new THREE.BoxGeometry(1.02,.55,.5),new THREE.MeshBasicMaterial({color:0xe6e8eb}));b.name='bay';g.add(b);window.__bay=b;b.position.set(-10.45+window.__bx,-2.566+window.__by,0)}return fin(g)}
 
 // ---- blank paint for the models that come in a manufacturer's demo colours
 const PAINT={a321:{'A321-House':'w_a321'},a343:{'House':'w_a343'},a346:{'Default':'w_a346'},a359:{'a350xwb':'w_a350','wings':'w_a350w'},a380:{'F-WWDD':'w_a380'},b744:{'BOE':'w_b744'},b752:{'FIN':'w_b757'},b772:{'paint1':'w_b777'},b788:{'BOE':'w_b788'},b789:{'BOE':'w_b789'},q400:{'Q400_House':'w_q400'}};
-export async function plane(n){if(NEO[n])return neo(n);if(n==='atr72')return atr();const m=await load(n);for(const[k,f]of Object.entries(PAINT[n]||{})){const t=await img('/planes/paint/'+f+'.png');t.flipY=false;t.needsUpdate=true;for(const x of Object.values(m.mats))if(x.map&&x.map.userData.src?.startsWith(k)){x.map=t;x.needsUpdate=true}}return m}
+export async function plane(n){if(NEO[n])return neo(n);if(n==='atr72')return atr();const m=await load(n);if(window.__max===n){window.__max=null;await toMax(m)}for(const[k,f]of Object.entries(PAINT[n]||{})){const t=await img('/planes/paint/'+f+'.png');t.flipY=false;t.needsUpdate=true;for(const x of Object.values(m.mats))if(x.map&&x.map.userData.src?.startsWith(k)){x.map=t;x.needsUpdate=true}}return m}
 Object.assign(window,{plane,ac});
 
 // ---- final pass
@@ -118,6 +118,7 @@ async function renderModel(m,n,w,painted){m.flipSafe=false;clean(m,n,painted);co
   // keep only the fin itself, not antennas on the roof
   {const M=mask.getContext('2d').getImageData(0,0,W,H),q4=M.data,lab=new Int32Array(W*H);let best=0,bl=0,L=0;for(let s0=0;s0<W*H;s0++){if(lab[s0]||q4[s0*4+3]<40)continue;L++;let n=0;const st=[s0];lab[s0]=L;while(st.length){const q=st.pop();n++;for(const t of[q-1,q+1,q-W,q+W])if(t>=0&&t<W*H&&!lab[t]&&q4[t*4+3]>=40){lab[t]=L;st.push(t)}}if(n>best){best=n;bl=L}}for(let q=0;q<W*H;q++)if(lab[q]!==bl&&!(lab[q]&&false))q4[q*4+3]=lab[q]?0:(q4[q*4+3]);mask.getContext('2d').putImageData(M,0,0)}
   const h=Math.round(w*bodyH/LEN[n]);const fit=c=>{let s=cv(w*2,h*2),x=s.getContext('2d');x.imageSmoothingQuality='high';x.drawImage(c,x0,y0,x1-x0+1,y1-y0+1,0,0,w*2,h*2);const o=cv(w,h);x=o.getContext('2d');x.imageSmoothingQuality='high';x.drawImage(s,0,0,w,h);return o};
+  if(window.__extra)return await window.__extra({m,n,fit,port,W,H,B,C,keep});
   const B2=fit(base),M2=fit(mask),c2=B2.getContext('2d');c2.imageSmoothingQuality='high';
   // row-by-row patch: continue the skin shading from just left of the box
   const patch=(x,y,bw,bh)=>{const d=c2.getImageData(x-3,y,1,bh);for(let i=0;i<bh;i++){if(d.data[i*4+3]<250){c2.clearRect(x,y+i,bw,1)}c2.fillStyle=`rgba(${d.data[i*4]},${d.data[i*4+1]},${d.data[i*4+2]},${d.data[i*4+3]/255})`;c2.fillRect(x,y+i,bw,1)}};
@@ -141,3 +142,25 @@ window.livery=livery;
 
 export async function exportLiveries(list,w=900){const bad=[];for(const[k,a]of list){try{const f=await livery(k,a,w);const b=await new Promise(q=>f.base.toBlob(q,'image/webp',.86));await fetch('/v-'+k+'-'+a+'.webp',{method:'POST',body:b})}catch(e){bad.push(k+a+String(e&&e.message))}}return bad}
 window.exportLiveries=exportLiveries;
+
+// ---- 737 MAX: the 737-800/900 with the neo's LEAP engine (scaled to the LEAP-1B fan), moved forward and up, and split winglets
+async function toMax(m){const eng=/^(engnose|ductinner|engcore|fan|tailpipe|No2|lreverserib|fwdpylon|fairing3$)/;m.root.updateMatrixWorld(true);m.root.traverse(q=>{if(q.isMesh&&eng.test(q.name.split('|')[0]))q.visible=false});
+  for(const q of[...m.root.children])(function w(q){for(const c of[...q.children])w(c);if(q.isMesh&&!q.visible)q.removeFromParent()})(q);
+  const s=await plane('a320neo');s.root.updateMatrixWorld(true);const g=new THREE.Group(),K=.885;s.root.traverse(q=>{if(q.isMesh&&/^(Nacelle|Reverser|cone|fan|Pylon)$/.test(q.name)){const c=new THREE.Mesh(q.geometry.clone().applyMatrix4(q.matrixWorld),q.material.clone());c.name='max'+q.name;c.castShadow=c.receiveShadow=true;if(c.material.map&&c.material.opacity<.8){c.material.map=null;c.material.opacity=.9}g.add(c);m.mats['max'+c.uuid]=c.material}});
+  g.scale.setScalar(K);const b=new THREE.Box3().setFromObject(g),z=b.min.z;for(const c of[...g.children]){const side=new THREE.Box3().setFromObject(c).getCenter(new THREE.Vector3()).x>0?1:-1;c.position.x+=side*(5.15/K-5.75)}
+  g.position.set(0,window.__my??.78,(window.__mz??-7.05)-z);m.root.add(g);
+  const add=[];m.root.traverse(q=>{if(q.isMesh&&q.name.startsWith('WingletL'))add.push(q)});for(const q of add){const geo=q.geometry.clone().applyMatrix4(q.matrixWorld),B=new THREE.Box3().setFromBufferAttribute(geo.getAttribute('position'));geo.applyMatrix4(new THREE.Matrix4().makeTranslation(0,B.min.y+.05,0).multiply(new THREE.Matrix4().makeScale(1,-.42,1)).multiply(new THREE.Matrix4().makeTranslation(0,-B.min.y,0)));const c=new THREE.Mesh(geo,q.material);c.name='maxwinglet';m.root.add(c)}
+  return m}
+window.maxOf=async(n,al,w=1200)=>{window.__max=n;try{return al?await livery(n,al,w):await final(n,{w})}finally{window.__max=null}};
+window.save=async(c,name,q=.9)=>{const b=await new Promise(r=>c.toBlob(r,'image/webp',q));await fetch('/'+name,{method:'POST',body:b})};
+window.toMax=toMax;
+
+// ---- paint transfer: flat paint maps (no light, wings and engines cut away) and masks of the skin that can be painted
+const RAD={a319:1.98,a320:1.98,a321:1.98,a319neo:1.98,a320neo:1.98,a321neo:1.98,a332:2.82,a333:2.82,a343:2.82,a346:2.82,a359:2.98,a380:3.57,b737:1.88,b738:1.88,b739:1.88,b38m:1.88,b744:3.25,b748:3.25,b752:1.88,b753:1.88,b762:2.52,b763:2.52,b764:2.52,b772:3.1,b773:3.1,b788:2.89,b789:2.89,bae146:1.78,atr42:1.44,atr72:1.44,crj700:1.35,crj900:1.35,cs100:1.85,cs300:1.85,e170:1.51,e190:1.51,q400:1.35};
+const put=async(c,name)=>{const b=await new Promise(r=>c.toBlob(r,'image/png'));await fetch('/'+name,{method:'POST',body:b})};
+async function withExtra(fn,run){window.__extra=fn;try{return await run()}finally{window.__extra=null}}
+window.flat=(n,al)=>withExtra(async({m,fit,port,keep})=>{for(const[q,mt]of keep){q.material=new THREE.MeshBasicMaterial({map:mt.map||null,color:mt.userData.glass?0x1b222b:mt.map?0xffffff:mt.color,side:THREE.DoubleSide,transparent:!!mt.userData.glass})}
+  const c=port({root:m.root,mats:{}},{w:4200,ss:1,pad:.01,near:300-(RAD[n]+.22),far:300.02});await put(mirror(fit(c)),`flat-${n}-${al||'blank'}.png`);return 1},()=>al?livery(n,al,2400):final(n,{w:2400}));
+window.skin=(n)=>withExtra(async({m,fit,port,keep,C})=>{const mk=new THREE.ShaderMaterial({side:THREE.DoubleSide,uniforms:{r:{value:RAD[n]+.22},x:{value:C.x}},vertexShader:'varying vec3 w;void main(){w=(modelMatrix*vec4(position,1.)).xyz;gl_Position=projectionMatrix*viewMatrix*vec4(w,1.);}',fragmentShader:'varying vec3 w;uniform float r,x;void main(){float f=abs(w.x-x)<r?1.:0.;gl_FragColor=vec4(f,f,f,1.);}'});
+  for(const[q]of keep)q.material=mk;await put(mirror(fit(port({root:m.root,mats:{}},{w:4200,ss:1,pad:.01}))),`skin-${n}.png`);return 1},()=>n==='b38m'?maxOf('b738',null,1200):final(n,{w:1200}));
+window.RAD=RAD;
