@@ -12,3 +12,7 @@ These images are renders of 3D aircraft models published under the GNU General P
 Changes made for Window Seat: repainted plain white, cabin and cockpit windows darkened, landing gear left out, length set to
 the manufacturer's published figure, and a separate fin image (`*-fin.webp`) so the airline's colour can be applied.
 The scripts are in `web/aircraft-render/`.
+
+## Airline paint and variants
+- `liveries/`: the same models with the airline paint textures from the FGMEMBERS aircraft (FlightGear, GPL-2.0). Airline names and logos belong to the airlines and only identify who flies the plane.
+- `b38m`, `b39m` (737 MAX 8 and 9): the 737-800 model with the A320neo's LEAP engine scaled to size and split winglets. `a35k` (A350-1000) and `b78j` (787-10): the A350-900 and 787-9 lengthened by whole window spaces.
