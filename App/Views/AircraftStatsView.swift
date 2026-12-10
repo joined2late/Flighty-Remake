@@ -53,8 +53,10 @@ struct AircraftStatsView: View {
 
     private func rows(_ known: [Flight]) -> [TypeRow] {
         let groups = Dictionary(grouping: known) { PassportNumbers.shortType($0.aircraftModel ?? "") }
-        return groups.map { TypeRow(model: $0.key, flights: $0.value) }
-            .sorted { $0.flights.count == $1.flights.count ? $0.seconds > $1.seconds : $0.flights.count > $1.flights.count }
+        var all: [TypeRow] = []
+        for (model, flights) in groups { all.append(TypeRow(model: model, flights: flights)) }
+        all.sort { (a: TypeRow, b: TypeRow) -> Bool in a.flights.count == b.flights.count ? a.seconds > b.seconds : a.flights.count > b.flights.count }
+        return all
     }
 
     private static func percent(_ n: Int, _ total: Int) -> Int { Int((Double(n) / Double(max(1, total)) * 100).rounded()) }
@@ -194,8 +196,10 @@ struct AircraftStatsView: View {
 
     private func tailSection(_ known: [Flight]) -> some View {
         let groups = Dictionary(grouping: known.filter { $0.aircraftReg != nil }) { $0.aircraftReg ?? "" }
-        let tails: [Tail] = Array(groups.map { Tail(id: $0.key, flights: $0.value) }.filter { $0.flights.count > 1 }
-            .sorted { $0.flights.count == $1.flights.count ? $0.id < $1.id : $0.flights.count > $1.flights.count }.prefix(5))
+        var all: [Tail] = []
+        for (reg, flights) in groups where flights.count > 1 { all.append(Tail(id: reg, flights: flights)) }
+        all.sort { (a: Tail, b: Tail) -> Bool in a.flights.count == b.flights.count ? a.id < b.id : a.flights.count > b.flights.count }
+        let tails: [Tail] = Array(all.prefix(5))
         let share = tails.isEmpty ? "No repeat planes yet" : tails.map { "\($0.id): \($0.flights.count)" }.joined(separator: "\n")
         return StatsSection(title: "Most Frequent Tails", share: share) {
             if tails.isEmpty { Text("None, no repeat planes yet").foregroundStyle(.secondary).padding(.top, 12) }
@@ -220,7 +224,12 @@ struct AircraftStatsView: View {
 
     private func count(_ list: [Flight], _ key: KeyPath<Flight, String?>) -> [Count] {
         let values = list.compactMap { $0[keyPath: key] }
-        return Dictionary(grouping: values) { $0 }.map { Count(id: $0.key, n: $0.value.count) }.sorted { $0.n == $1.n ? $0.id < $1.id : $0.n > $1.n }
+        var n: [String: Int] = [:]
+        for v in values { n[v, default: 0] += 1 }
+        var all: [Count] = []
+        for (k, v) in n { all.append(Count(id: k, n: v)) }
+        all.sort { (a: Count, b: Count) -> Bool in a.n == b.n ? a.id < b.id : a.n > b.n }
+        return all
     }
 
     /// Blueprint panel: cabin outline with the class counts, then the favourite seat.
@@ -257,12 +266,20 @@ struct AircraftStatsView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private struct Donut: Identifiable { let id: String; let rows: [Count] }
+    private struct Donut: Identifiable {
+        let id: String, rows: [Count]
+        var line: String { id + ": " + rows.map { "\($0.id) \($0.n)" }.joined(separator: ", ") }
+    }
+
+    private func donuts(_ list: [Flight]) -> [Donut] {
+        let all: [Donut] = [Donut(id: "Class", rows: count(list, \.cabin)), Donut(id: "Seat", rows: count(list, \.seatType)), Donut(id: "Reason", rows: count(list, \.reason))]
+        return all.filter { !$0.rows.isEmpty }
+    }
 
     @ViewBuilder private func seatSection(_ list: [Flight]) -> some View {
-        let donuts = [Donut(id: "Class", rows: count(list, \.cabin)), Donut(id: "Seat", rows: count(list, \.seatType)), Donut(id: "Reason", rows: count(list, \.reason))].filter { !$0.rows.isEmpty }
+        let donuts = donuts(list)
         if !donuts.isEmpty {
-            StatsSection(title: "Class and Seat", share: donuts.map { d in d.id + ": " + d.rows.map { "\($0.id) \($0.n)" }.joined(separator: ", ") }.joined(separator: "\n")) {
+            StatsSection(title: "Class and Seat", share: donuts.map(\.line).joined(separator: "\n")) {
                 ForEach(donuts) { d in DonutRow(title: d.id, rows: d.rows.map { ($0.id, $0.n) }) }
             }
         }
