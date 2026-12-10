@@ -47,6 +47,7 @@ export function AddFlight({ now, recent, onClose, onAdd, onKeys, initialRoute, t
   });
   const [q, setQ] = useState("");
   const [friend, setFriend] = useState(false);
+  const [calendar, setCalendar] = useState(false);
   const input = useRef<HTMLInputElement>(null);
 
   const freq = useMemo(() => {
@@ -207,11 +208,12 @@ export function AddFlight({ now, recent, onClose, onAdd, onKeys, initialRoute, t
           {i === 0 && <span className="go">→</span>}
         </button>
       ))}
-      <label className="arow" style={{ cursor: "pointer", position: "relative" }}>
+      <button className="arow" aria-expanded={calendar} onClick={() => setCalendar(!calendar)}>
         <span className="ic"><Icon name="calendar" size={24} /></span>
         <span className="t"><b>Pick from Calendar</b></span>
-        <input type="date" style={{ position: "absolute", inset: 0, opacity: 0, cursor: "pointer" }} onChange={(e) => e.target.value && pickDate(e.target.value)} />
-      </label>
+        <span style={{ display: "grid", transform: calendar ? "rotate(90deg)" : undefined }}><Chevron size={13} /></span>
+      </button>
+      {calendar && <MonthPicker today={day(0)} onPick={(d) => { setCalendar(false); setQ(""); pickDate(d); }} />}
     </>
   );
 
@@ -299,6 +301,31 @@ export function AddFlight({ now, recent, onClose, onAdd, onKeys, initialRoute, t
   );
 }
 
+/** One month at a time. The browser's own date field only opens from a small icon on computers, so this replaces it. */
+function MonthPicker({ today, onPick }: { today: string; onPick: (date: string) => void }) {
+  const [at, setAt] = useState(() => ({ y: +today.slice(0, 4), m: +today.slice(5, 7) - 1 }));
+  const move = (n: number) => setAt(({ y, m }) => { const d = new Date(Date.UTC(y, m + n, 1)); return { y: d.getUTCFullYear(), m: d.getUTCMonth() }; });
+  const first = new Date(Date.UTC(at.y, at.m, 1)), days = new Date(Date.UTC(at.y, at.m + 1, 0)).getUTCDate();
+  // Weeks start on Monday.
+  const gap = (first.getUTCDay() + 6) % 7, iso = (d: number) => new Date(Date.UTC(at.y, at.m, d)).toISOString().slice(0, 10);
+  const name = (d: number) => new Intl.DateTimeFormat("en-AU", { weekday: "long", day: "numeric", month: "long", year: "numeric", timeZone: "UTC" }).format(Date.UTC(at.y, at.m, d));
+  return (
+    <div className="monthpick">
+      <div className="mhead">
+        <button onClick={() => move(-1)} aria-label="Previous month"><span style={{ display: "grid", transform: "rotate(180deg)" }}><Chevron size={14} /></span></button>
+        <b aria-live="polite">{new Intl.DateTimeFormat("en-AU", { month: "long", year: "numeric", timeZone: "UTC" }).format(first)}</b>
+        <button onClick={() => move(1)} aria-label="Next month"><Chevron size={14} /></button>
+      </div>
+      <div className="mgrid">
+        {["M", "T", "W", "T", "F", "S", "S"].map((d, i) => <span key={i}>{d}</span>)}
+        {Array.from({ length: days }, (_, i) => i + 1).map((d) => (
+          <button key={d} className={iso(d) === today ? "today" : iso(d) < today ? "past" : ""} style={d === 1 ? { gridColumnStart: gap + 1 } : undefined} aria-label={name(d)} onClick={() => onPick(iso(d))}>{d}</button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 /** Finds the flight on a boarding pass picture, then adds it or saves its seat and booking code. */
 function PassImport({ recent, onAdd, onManual }: { recent: Flight[]; onAdd: (f: Flight) => void; onManual: (leg: PassLeg) => void }) {
   const [legs, setLegs] = useState<PassLeg[]>([]);
@@ -369,8 +396,8 @@ function Manual({ now, initial, onBack, onAdd }: { now: number; initial: { from?
       {initial.pass && <div className="sec" style={{ marginBottom: 8 }}>A boarding pass doesn't hold the departure time. Enter it below.</div>}
       {row("From", <input style={inp} value={from} onChange={(e) => setFrom(e.target.value.toUpperCase())} placeholder="SYD" maxLength={3} />)}
       {row("To", <input style={inp} value={to} onChange={(e) => setTo(e.target.value.toUpperCase())} placeholder="MEL" maxLength={3} />)}
-      {row("Date", <input style={inp} type="date" value={date} onChange={(e) => setDate(e.target.value)} />)}
-      {row("Departs (local)", <input style={inp} type="time" value={time} onChange={(e) => setTime(e.target.value)} />)}
+      {row("Date", <input style={inp} type="date" onClick={(e) => { try { e.currentTarget.showPicker(); } catch { /* typed instead */ } }} value={date} onChange={(e) => setDate(e.target.value)} />)}
+      {row("Departs (local)", <input style={inp} type="time" onClick={(e) => { try { e.currentTarget.showPicker(); } catch { /* typed instead */ } }} value={time} onChange={(e) => setTime(e.target.value)} />)}
       {row("Flight number", <input style={inp} value={code} onChange={(e) => setCode(e.target.value.toUpperCase())} placeholder="Optional" />)}
       {error && <div style={{ color: "var(--red)", marginTop: 10 }}>{error}</div>}
       <button className="bigbtn" style={{ marginTop: 18 }} disabled={from.length < 3 || to.length < 3} onClick={save}>Add Flight</button>
