@@ -154,7 +154,7 @@ struct FlightDetailView: View {
                 Text(f.aircraftModel ?? "Aircraft not assigned yet").font(.title3).foregroundStyle(Color(red: 0.84, green: 0.91, blue: 1))
             }
             .padding([.horizontal, .top], 18)
-            AircraftArt(model: f.aircraftModel, tail: Color(hex: Airlines.find(f.airline).color))
+            AircraftArt(model: f.aircraftModel, tail: Color(hex: Airlines.find(f.airline).color), airline: f.airline)
                 .padding(.horizontal, 6).padding(.vertical, 12)
             VStack(alignment: .leading, spacing: 10) {
                 Text(f.aircraftReg.map { "Registration \($0)" } ?? "Registration not known yet")

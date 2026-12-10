@@ -75,7 +75,7 @@ export function MapView({ flights, now, selectedId, bottomInset, style = "active
       // A real globe: spin it any way, zoom in and it flattens into a street map.
       m.setProjection({ type: lookRef.current === "passport" ? "mercator" : "globe" });
       setAir(m, themeRef.current);
-      recolour(m, themeRef.current, lookRef.current);
+      recolour(m, themeRef.current, lookRef.current, true);
       m.addSource("remaining", { type: "geojson", data: empty() });
       m.addSource("flown", { type: "geojson", data: empty() });
       m.addSource("airports", { type: "geojson", data: empty() });
@@ -248,7 +248,7 @@ function setAir(m: maplibregl.Map, theme: "light" | "dark") {
 const landColour = new WeakMap<maplibregl.Map, string>();
 
 /** Physical-map colours like Apple Maps' standard style: bright green land, saturated blue sea. */
-function recolour(m: maplibregl.Map, theme: "light" | "dark", look: "standard" | "muted" | "passport") {
+function recolour(m: maplibregl.Map, theme: "light" | "dark", look: "standard" | "muted" | "passport", fresh = false) {
   if (look === "passport") {
     for (const l of m.getStyle().layers ?? []) {
       if (l.type === "symbol" || l.type === "line" || l.type === "raster" || l.type === "hillshade" || l.type === "fill-extrusion") m.setLayoutProperty(l.id, "visibility", "none");
@@ -266,7 +266,7 @@ function recolour(m: maplibregl.Map, theme: "light" | "dark", look: "standard" |
   const land = dark ? (bright ? "#24402c" : "#2a2d33") : bright ? "#bfe08a" : "#f1efe9";
   const sea = dark ? (bright ? "#0c2c55" : "#0d1b2e") : bright ? "#3d98e8" : "#a9cdf0";
   // Sea first: the tiles only hold water shapes, so an empty globe would otherwise be all land until they arrive.
-  paint("background", "background-color", m.areTilesLoaded() ? land : sea);
+  paint("background", "background-color", fresh ? sea : land);
   landColour.set(m, land);
   m.once("idle", () => paint("background", "background-color", landColour.get(m) ?? land));
   paint("water", "fill-color", sea);
