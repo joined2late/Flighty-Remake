@@ -35,22 +35,22 @@ enum Quota {
     static func remaining(_ s: DataSource) -> Int { max(0, limit(s) - used(s)) }
 
     /// Automatic refreshes keep a reserve for searches and manual refreshes.
-    static func canSpend(_ s: DataSource, manual: Bool) -> Bool {
-        remaining(s) >= cost(s) + (manual ? 0 : reserve(s))
+    static func canSpend(_ s: DataSource, manual: Bool, cost units: Int? = nil) -> Bool {
+        remaining(s) >= (units ?? cost(s)) + (manual ? 0 : reserve(s))
     }
 
     /// Guards the read-and-increment so calls made at the same time are all counted.
     private static let lock = NSLock()
 
-    static func record(_ s: DataSource) {
+    static func record(_ s: DataSource, cost units: Int? = nil) {
         lock.lock(); defer { lock.unlock() }
-        UserDefaults.standard.set(used(s) + cost(s), forKey: key(s))
+        UserDefaults.standard.set(used(s) + (units ?? cost(s)), forKey: key(s))
     }
 
     /// Counts one AeroDataBox lookup. When the response says how many units are left, that number wins,
     /// because the same key may also be used in the browser.
-    static func recordAeroDataBox(_ response: URLResponse) {
-        record(.aerodatabox)
+    static func recordAeroDataBox(_ response: URLResponse, cost units: Int = 2) {
+        record(.aerodatabox, cost: units)
         if let h = response as? HTTPURLResponse,
            let left = h.value(forHTTPHeaderField: "x-ratelimit-api-units-remaining").flatMap({ Int($0) }) {
             set(.aerodatabox, used: limit(.aerodatabox) - left)

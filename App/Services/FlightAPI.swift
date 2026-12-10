@@ -239,6 +239,61 @@ enum AeroDataBox {
         }
     }
 
+    /// Any other AeroDataBox request, as plain JSON. Returns nil when it has no data. Counts `cost` units.
+    static func get(_ path: String, cost: Int) async throws -> Any? {
+        guard let key = Keychain.get(APIKey.aerodatabox) else {
+            if FlightService.hasKey(.aviationstack) { throw FlightAPIError.provider("This needs a free AeroDataBox key.") }
+            throw FlightAPIError.noKey(.aerodatabox)
+        }
+        guard Quota.canSpend(.aerodatabox, manual: true, cost: cost) else { throw FlightAPIError.quota(.aerodatabox) }
+        var req = URLRequest(url: URL(string: "https://\(host)\(path)")!)
+        req.setValue(key, forHTTPHeaderField: "X-RapidAPI-Key")
+        req.setValue(host, forHTTPHeaderField: "X-RapidAPI-Host")
+        let (data, resp) = try await URLSession.shared.data(for: req)
+        let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
+        switch code {
+        case 200: Quota.recordAeroDataBox(resp, cost: cost)
+        case 204, 404: Quota.recordAeroDataBox(resp, cost: cost); return nil
+        case 401, 403: throw FlightAPIError.badKey(.aerodatabox)
+        case 429: throw FlightAPIError.rateLimited(.aerodatabox)
+        default: throw FlightAPIError.http(code)
+        }
+        return try JSONSerialization.jsonObject(with: data)
+    }
+
+    private static var listings: [String: [Flight]] = [:]
+    /// What a route search costs: two half-day listings.
+    static let routeCost = 4
+
+    /// Every departure from one airport to another on a local date. Looked up once per airport and day.
+    static func route(from: Place, to: Place, date: String) async throws -> [Flight] {
+        let key = "\(from.iata)-\(date)"
+        if listings[key] == nil {
+            var all: [Flight] = []
+            for (i, half) in [("00:00", "11:59"), ("12:00", "23:59")].enumerated() {
+                if i > 0 { try? await Task.sleep(for: .seconds(1.1)) }   // the free plan allows one request a second
+                let path = "/flights/airports/iata/\(from.iata)/\(date)T\(half.0)/\(date)T\(half.1)?direction=Departure&withLeg=true&withCancelled=true&withCodeshared=false&withCargo=false&withPrivate=false"
+                guard let json = try await get(path, cost: 2) as? [String: Any], let list = json["departures"] as? [[String: Any]] else { continue }
+                // Listings leave out the airport they are for.
+                let filled = list.map { x -> [String: Any] in
+                    var x = x
+                    var d = x["departure"] as? [String: Any] ?? [:]
+                    if (d["airport"] as? [String: Any])?["iata"] == nil {
+                        d["airport"] = ["iata": from.iata, "name": from.name, "municipalityName": from.city, "timeZone": from.tz,
+                                        "location": ["lat": from.lat, "lon": from.lon]] as [String: Any]
+                    }
+                    x["departure"] = d
+                    return x
+                }
+                all += decodeLegs((try? JSONSerialization.data(withJSONObject: filled)) ?? Data())
+            }
+            listings[key] = all
+        }
+        var seen = Set<String>()
+        let found = (listings[key] ?? []).filter { $0.arr.iata == to.iata && seen.insert($0.id).inserted }
+        return await FlightService.completeAirports(found).sorted { $0.depSched < $1.depSched }
+    }
+
     private static func place(_ s: Side) -> Place {
         makePlace(iata: s.airport?.iata, name: s.airport?.shortName ?? s.airport?.name, city: s.airport?.municipalityName,
                   lat: s.airport?.location?.lat, lon: s.airport?.location?.lon, tz: s.airport?.timeZone)

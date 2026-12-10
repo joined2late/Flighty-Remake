@@ -7,16 +7,19 @@ struct FriendsView: View {
     @State private var adding = false
     /// Friend picked in the Jump To menu; nil shows everyone.
     @State private var selected: String?
+    @State private var editing: Friend?
+    @AppStorage("userName") private var userName = ""
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 30)) { ctx in
             let now = ctx.date
             let shown = store.friends.filter { selected == nil || $0.id == selected }
-            let withFlights = shown
-                .filter { fr in fr.flight.map { $0.arrTime > now.addingTimeInterval(-6 * 3600) } ?? false }
-                .sorted { $0.flight!.depTime < $1.flight!.depTime }
+            // One row per upcoming flight; friends without one are listed underneath.
+            let withFlights = shown.flatMap { fr in fr.flights.filter { $0.isActive(at: now) }.map { FriendFlight(friend: fr, flight: $0) } }
+                .sorted { $0.flight.depTime < $1.flight.depTime }
+            let idle = shown.filter { fr in !fr.flights.contains { $0.isActive(at: now) } }
 
-            MapScaffold(flights: withFlights.compactMap(\.flight), onSelect: { id in
+            MapScaffold(flights: withFlights.map(\.flight), onSelect: { id in
                 path = [.flight(id)]
             }) {
                 SheetHeader(title: "Friends", shareText: "Friends' flights") {
@@ -45,7 +48,7 @@ struct FriendsView: View {
                     .buttonStyle(.plain).foregroundStyle(.blue)
                     Spacer()
                 }
-                if withFlights.isEmpty {
+                if withFlights.isEmpty && idle.isEmpty {
                     VStack(spacing: 4) {
                         Text("Add Friends' Flights").font(.headline).foregroundStyle(.secondary)
                         (Text("Add a friend to follow their flights, or tap ") + Text(Image(systemName: "magnifyingglass.circle.fill")) + Text(" Search to add a flight"))
@@ -55,29 +58,53 @@ struct FriendsView: View {
                 } else {
                     VStack(spacing: 0) {
                         ForEach(Array(withFlights.enumerated()), id: \.element.id) { i, fr in
-                            row(fr, last: i == withFlights.count - 1, now: now)
+                            row(fr, last: i == withFlights.count - 1 && idle.isEmpty, now: now)
+                        }
+                        ForEach(idle) { fr in
+                            Button { if let f = fr.flight { path.append(.flight(f.id)) } else { editing = fr } } label: {
+                                HStack(spacing: 14) {
+                                    FriendAvatar(name: fr.name, colorHex: fr.colorHex)
+                                    VStack(alignment: .leading, spacing: 1) {
+                                        Text(fr.name).font(.body.weight(.semibold))
+                                        Text(fr.flight.map { "Last flight \($0.code) to \($0.arr.city)" } ?? "No flights yet").font(.subheadline).foregroundStyle(.secondary)
+                                    }
+                                    Spacer()
+                                }
+                                .padding(.vertical, 10).contentShape(.rect)
+                            }
+                            .buttonStyle(.plain)
+                            .contextMenu { friendActions(fr) }
                         }
                     }
                 }
             }
         }
         .toolbar(.hidden, for: .navigationBar)
+        .sheet(item: $editing) { EditFriendSheet(friend: $0).environmentObject(store) }
         .sheet(isPresented: $adding) { FriendIntroSheet().environmentObject(store) }
         .sensoryFeedback(.selection, trigger: selected)
-        .onAppear { if UserDefaults.standard.string(forKey: "screen") == "friendIntro" { adding = true } }
+        .onAppear { 
+            let screen = UserDefaults.standard.string(forKey: "screen")
+            if screen == "friendIntro" { adding = true }
+            if screen == "editFriend" { editing = store.friends.first }
+        }
     }
 
-    @ViewBuilder private func row(_ fr: Friend, last: Bool, now: Date) -> some View {
-        if let f = fr.flight {
-            Button { path.append(.flight(f.id)) } label: {
+    private struct FriendFlight: Identifiable { let friend: Friend; let flight: Flight; var id: String { friend.id + flight.id } }
+
+    @ViewBuilder private func friendActions(_ fr: Friend) -> some View {
+        Button { editing = fr } label: { Label("Edit \(firstName(fr.name))", systemImage: "pencil") }
+        Button(role: .destructive) { remove(fr.id) } label: { Label("Remove \(firstName(fr.name))", systemImage: "trash") }
+    }
+
+    @ViewBuilder private func row(_ item: FriendFlight, last: Bool, now: Date) -> some View {
+        let f = item.flight, fr = item.friend
+        Button { path.append(.flight(f.id)) } label: {
                 FlightCard(flight: f, now: now, divider: !last,
                            lead: AnyView(FriendLead(friend: fr, airborne: f.phase(at: now).isAirborne)))
             }
             .buttonStyle(.plain)
-            .contextMenu {
-                Button(role: .destructive) { remove(fr.id) } label: { Label("Remove \(firstName(fr.name))", systemImage: "trash") }
-            }
-        }
+            .contextMenu { friendActions(fr) }
     }
 
     private var selectedName: String? {
@@ -99,8 +126,11 @@ struct FriendsView: View {
         }
         Section {
             Button { adding = true } label: { Label("Add Friend", systemImage: "person.badge.plus") }
-            ShareLink(item: "Follow my flights on Window Seat") { Label("Share My Flights", systemImage: "square.and.arrow.up") }
+            ShareLink(item: myFlights) { Label("Share My Flights", systemImage: "square.and.arrow.up") }
             if !store.friends.isEmpty {
+                Menu {
+                    ForEach(store.friends) { fr in Button(fr.name) { editing = fr } }
+                } label: { Label("Edit Friend", systemImage: "pencil") }
                 Menu {
                     ForEach(store.friends) { fr in
                         Button(role: .destructive) { remove(fr.id) } label: { Text(fr.name) }
@@ -108,6 +138,14 @@ struct FriendsView: View {
                 } label: { Label("Remove Friend", systemImage: "trash") }
             }
         }
+    }
+
+    /// My next flights, one line and one link each.
+    private var myFlights: String {
+        let next = SharedStore.upcoming(store.flights).filter { $0.arrTime > .now }.prefix(5)
+        if next.isEmpty { return "No upcoming flights" }
+        return next.map { "\($0.code) \($0.dep.city) to \($0.arr.city), \(Fmt.date($0.depSched, $0.dep.timeZone))\n\(WebLink.url(for: $0, name: userName).absoluteString)" }
+            .joined(separator: "\n\n")
     }
 
     private func remove(_ id: String) {

@@ -2,7 +2,7 @@ import { useRef, useState, type ReactNode } from "react";
 import type { Flight, Friend } from "../lib/types";
 import { airportDelays, arrivalForecast, forecastKey, keptDelay, NoKeyError, type AirportDelay, type DelaySide, type Forecast } from "../lib/api";
 import { arrDelay, arrTime, depTime, fmtDate, fmtDistance, fmtDuration, fmtTime, phase, toneColor } from "../lib/flight";
-import { driveMinutes, fromCsv, fromIcs, toCsv } from "../lib/more";
+import { driveMinutes, fromCsv, fromIcs, shareLink, toCsv } from "../lib/more";
 import { actions, useAppState } from "../lib/store";
 import { airlineFor } from "../data/airlines";
 import { Card, FlightCard, Sheet, useChrome } from "../components/UI";
@@ -173,6 +173,7 @@ export function SharedFlight({ f, name, now, onClose, onFriend, onMine }: { f: F
       <FlightCard f={f} now={now} divider={false} />
       <button className="bigbtn" onClick={onFriend}>Add to Friends</button>
       <button className="bigbtn" style={{ marginTop: 10, background: "var(--field)", color: "var(--label)" }} onClick={onMine}>Add to My Flights</button>
+      {/iPhone|iPad/.test(navigator.userAgent) && <a className="morelink" style={{ display: "block", textAlign: "center" }} href={shareLink(f, name).replace(/^.*#/, "windowseat://open#")}>Open in the iPhone App</a>}
       <div className="sec" style={{ fontSize: 13, marginTop: 10, textAlign: "center" }}>Times are from when the link was made.</div>
     </Sheet>
   );

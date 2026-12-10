@@ -16,42 +16,57 @@ enum Notifications {
     }
 
     /// Schedule time-based reminders for upcoming flights (replaces earlier ones).
-    static func schedule(_ flights: [Flight], now: Date = .now) {
+    static func schedule(_ flights: [Flight], friends: [Friend] = [], now: Date = .now) {
         let center = UNUserNotificationCenter.current()
         center.removeAllPendingNotificationRequests()
-        // iOS keeps at most 64 pending notifications; 3 per flight, soonest flights first.
-        for f in flights.filter({ $0.notify && $0.arrTime > now }).sorted(by: { $0.depTime < $1.depTime }).prefix(20) {
-            guard f.phase(at: now) != .cancelled else { continue }
-            let items: [(Date, String, String)] = [
-                (f.depTime.addingTimeInterval(-3 * 3600), "\(f.code) departs in 3 hours", "\(f.code) to \(f.arr.city) leaves from \(gate(f.depTerminal, f.depGate)) at \(Fmt.time(f.depTime, f.dep.timeZone))."),
-                (f.depTime.addingTimeInterval(-40 * 60), "\(f.code) boarding", "Boarding should start now\(f.depGate.map { " at gate \($0)" } ?? "")."),
-                (f.arrTime.addingTimeInterval(-30 * 60), "\(f.code) landing soon", "Lands in \(f.arr.city) in about 30 minutes at \(Fmt.time(f.arrTime, f.arr.timeZone))\(f.baggage.map { ". Bags on belt \($0)" } ?? "")."),
-            ]
-            for (i, item) in items.enumerated() where item.0 > now {
-                let content = UNMutableNotificationContent()
-                content.title = item.1
-                content.body = item.2
-                content.sound = .default
-                let trigger = UNTimeIntervalNotificationTrigger(timeInterval: item.0.timeIntervalSince(now), repeats: false)
-                center.add(UNNotificationRequest(identifier: "\(f.id)-\(i)", content: content, trigger: trigger))
+        var items: [(at: Date, id: String, title: String, body: String)] = []
+        func add(_ at: Date, _ id: String, _ title: String, _ body: String) { items.append((at: at, id: id, title: title, body: body)) }
+        for f in flights where f.notify && f.arrTime > now && f.phase(at: now) != .cancelled {
+            add(f.depTime.addingTimeInterval(-3 * 3600), "\(f.id)-0", "\(f.code) departs in 3 hours", "\(f.code) to \(f.arr.city) leaves from \(gate(f.depTerminal, f.depGate)) at \(Fmt.time(f.depTime, f.dep.timeZone)).")
+            add(f.depTime.addingTimeInterval(-40 * 60), "\(f.id)-1", "\(f.code) boarding", "Boarding should start now\(f.depGate.map { " at gate \($0)" } ?? "").")
+            add(f.arrTime.addingTimeInterval(-30 * 60), "\(f.id)-2", "\(f.code) landing soon", "Lands in \(f.arr.city) in about 30 minutes at \(Fmt.time(f.arrTime, f.arr.timeZone))\(f.baggage.map { ". Bags on belt \($0)" } ?? "").")
+            if let leave = f.leaveTime, let plan = f.leave {
+                add(leave, "\(f.id)-3", "Leave for \(f.dep.iata) now", "\(Fmt.duration(Double(plan.drive) * 60)) drive for \(f.code) at \(Fmt.time(f.depTime, f.dep.timeZone)).")
             }
+        }
+        // Free sideloaded apps can't receive push messages, so these go out at the expected times even if the app stays closed.
+        for fr in friends where fr.alerts != .off {
+            for f in fr.flights where f.arrTime > now && f.phase(at: now) != .cancelled && f.source != .demo {
+                add(f.depTime, "\(f.id)-f0", "\(fr.name) is due to take off", "\(f.code) \(f.dep.city) to \(f.arr.city), due at \(Fmt.time(f.arrTime, f.arr.timeZone)).")
+                add(f.arrTime, "\(f.id)-f1", "\(fr.name) is due to land", "\(f.code) is expected in \(f.arr.city) now\(f.arrTerminal.map { ", Terminal \($0)" } ?? "").")
+            }
+        }
+        // iOS keeps at most 64 pending notifications: the soonest ones win.
+        for item in items.filter({ $0.at > now }).sorted(by: { $0.at < $1.at }).prefix(60) {
+            let content = UNMutableNotificationContent()
+            content.title = item.title
+            content.body = item.body
+            content.sound = .default
+            let trigger = UNTimeIntervalNotificationTrigger(timeInterval: max(1, item.at.timeIntervalSince(now)), repeats: false)
+            center.add(UNNotificationRequest(identifier: item.id, content: content, trigger: trigger))
         }
     }
 
-    /// Compare old and new data for a flight and notify about what changed.
-    static func notifyChanges(old: Flight, new: Flight) {
-        guard new.notify else { return }
+    /// Compare old and new data for a flight and notify about what changed. Friends' flights follow the friend's alert level.
+    static func notifyChanges(old: Flight, new: Flight, friend: Friend? = nil) {
+        guard friend.map({ $0.alerts != .off }) ?? new.notify else { return }
         var lines: [String] = []
-        if old.depGate != new.depGate, let g = new.depGate { lines.append("Departure gate is now \(g)") }
-        if old.depTerminal != new.depTerminal, let t = new.depTerminal { lines.append("Departure terminal is now \(t)") }
-        if abs(old.depDelay - new.depDelay) >= 10 { lines.append("Departure \(Fmt.delay(new.depDelay).lowercased()): \(Fmt.time(new.depTime, new.dep.timeZone))") }
-        if abs(old.arrDelay - new.arrDelay) >= 10 { lines.append("Arrival \(Fmt.delay(new.arrDelay).lowercased()): \(Fmt.time(new.arrTime, new.arr.timeZone))") }
-        if old.baggage != new.baggage, let b = new.baggage { lines.append("Baggage belt \(b)") }
-        if !old.phase().isAirborne && new.phase().isAirborne {
+        if friend?.alerts != .basics {
+            if old.depGate != new.depGate, let g = new.depGate { lines.append("Departure gate is now \(g)") }
+            if old.depTerminal != new.depTerminal, let t = new.depTerminal { lines.append("Departure terminal is now \(t)") }
+            if abs(old.depDelay - new.depDelay) >= 10 { lines.append("Departure \(Fmt.delay(new.depDelay).lowercased()): \(Fmt.time(new.depTime, new.dep.timeZone))") }
+            if abs(old.arrDelay - new.arrDelay) >= 10 { lines.append("Arrival \(Fmt.delay(new.arrDelay).lowercased()): \(Fmt.time(new.arrTime, new.arr.timeZone))") }
+            if old.baggage != new.baggage, let b = new.baggage { lines.append("Baggage belt \(b)") }
+        }
+        // The phase before this refresh, judged at the time of that data, so a landing is noticed however late the refresh is.
+        let before = old.phase(at: old.updatedAt), after = new.phase()
+        if before != after, alreadyTold("\(new.id)-\(after.isAirborne ? "air" : after.rawValue)") {
+            // Said once already.
+        } else if !before.isAirborne && after.isAirborne {
             lines.append("Took off from \(new.dep.city)")
-        } else if old.phase() != new.phase() {
-            switch new.phase() {
-            case .landed: lines.append("Landed in \(new.arr.city)")
+        } else if before != after {
+            switch after {
+            case .landed where new.arrTime > .now.addingTimeInterval(-3 * 3600): lines.append("Landed in \(new.arr.city)")
             case .cancelled: lines.append("Flight cancelled")
             case .diverted: lines.append("Flight diverted")
             default: break
@@ -59,10 +74,19 @@ enum Notifications {
         }
         guard !lines.isEmpty else { return }
         let content = UNMutableNotificationContent()
-        content.title = "\(new.code) · \(new.dep.iata) → \(new.arr.iata)"
+        content.title = (friend.map { "\($0.name): " } ?? "") + "\(new.code) · \(new.dep.iata) → \(new.arr.iata)"
         content.body = lines.joined(separator: "\n")
         content.sound = .default
         UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil))
+    }
+
+    /// True the second time it's asked about the same take-off, landing or cancellation.
+    private static func alreadyTold(_ key: String) -> Bool {
+        var told = UserDefaults.standard.stringArray(forKey: "alerts.told") ?? []
+        if told.contains(key) { return true }
+        told.append(key)
+        UserDefaults.standard.set(Array(told.suffix(300)), forKey: "alerts.told")
+        return false
     }
 
     private static func gate(_ terminal: String?, _ gate: String?) -> String {

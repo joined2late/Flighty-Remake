@@ -12,6 +12,8 @@ struct FlightDetailView: View {
     @State private var confirmDelete = false
     @State private var showBooking = false
     @State private var showShare = false
+    @State private var moving = false
+    @State private var alternates = false
     /// Detailed Timetable open or closed, remembered for every flight.
     @AppStorage("timetableOpen") private var timetableOpen = false
 
@@ -28,13 +30,21 @@ struct FlightDetailView: View {
                 .overlay(alignment: .bottom) { bottomBar(f) }
                 .confirmationDialog("Are you sure you want to delete this flight?", isPresented: $confirmDelete, titleVisibility: .visible) {
                     Button("Delete Flight", role: .destructive) {
-                        if isMine { store.remove(f.id) } else if let fr = store.friends.first(where: { $0.flight?.id == f.id }) { store.removeFriend(fr.id) }
+                        if isMine { store.remove(f.id) } else { store.removeFriendFlight(f.id) }
                         dismiss()
                     }
                     Button("Cancel", role: .cancel) {}
                 }
                 .sheet(isPresented: $showBooking) { BookingDetailsSheet(flightId: f.id).environmentObject(store) }
                 .sheet(isPresented: $showShare) { FlightShareSheet(flight: f) }
+                .sheet(isPresented: $moving) { ChooseFriendSheet(flight: f) { dismiss() }.environmentObject(store) }
+                .sheet(isPresented: $alternates) {
+                    RouteSearchSheet(title: "Alternate Flights", from: f.dep, to: f.arr, date: f.depSched) { new in
+                        store.add(new)
+                        message = "\(new.code) added to My Flights"
+                    }
+                    .environmentObject(store)
+                }
                 .onAppear { if UserDefaults.standard.string(forKey: "screen") == "share" { showShare = true } }
             } else {
                 ContentUnavailableView("Flight removed", systemImage: "airplane")
@@ -111,6 +121,8 @@ struct FlightDetailView: View {
             .padding(.top, 8)
         }
 
+        if isMine, LeaveCard.fits(f, now: now) { LeaveCard(f: f, now: now) }
+
         Text("Good to Know").font(.title2.weight(.bold)).padding(.top, 10)
         VStack(spacing: 12) {
             AirportStatusCard(place: f.dep, delay: f.depDelay) { airport = f.dep }
@@ -146,6 +158,8 @@ struct FlightDetailView: View {
                 .detailCard()
             }
         }
+
+        if f.source != .demo || ScreenshotMode.isOn, p != .landed, p != .cancelled { ForecastCard(f: f) }
 
         // Where's My Plane?
         VStack(alignment: .leading, spacing: 0) {
@@ -283,6 +297,8 @@ struct FlightDetailView: View {
         }
         .detailCard()
 
+        if f.source != .demo { UpdatesCard(f: f) }
+
         if isMine {
             VStack(alignment: .leading, spacing: 10) {
                 Text("Notes").font(.title2.weight(.semibold))
@@ -304,6 +320,7 @@ struct FlightDetailView: View {
         HStack {
             Menu {
                 Button { UIPasteboard.general.string = "\(f.airline)\(f.number)" } label: { Label("Copy Flight Number", systemImage: "doc.on.doc") }
+                Button { alternates = true } label: { Label("Alternate Flights", systemImage: "arrow.triangle.swap") }
                 Divider()
                 Link(destination: AppleMaps.airport(f.dep)) { Label("Open \(f.dep.iata) In Maps", systemImage: "map") }
                 Link(destination: AppleMaps.directions(f.dep)) { Label("Directions to \(f.dep.iata)", systemImage: "car") }
@@ -331,6 +348,7 @@ struct FlightDetailView: View {
                             }
                         }
                     } label: { Label("Add to Calendar", systemImage: "calendar.badge.plus") }
+                    Button { moving = true } label: { Label("Move To Friends", systemImage: "person.2") }
                 }
                 Divider()
                 Button(role: .destructive) { confirmDelete = true } label: { Label("Delete Flight", systemImage: "trash") }

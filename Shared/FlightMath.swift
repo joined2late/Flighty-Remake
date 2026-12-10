@@ -113,6 +113,42 @@ extension Flight {
         }
     }
 
+    /// What is different in newer data for the same flight, in words.
+    func changes(to new: Flight, at: Date = .now) -> [FlightUpdate] {
+        var out: [FlightUpdate] = []
+        func add(_ text: String, _ tone: Tone = .blue) { out.append(FlightUpdate(at: at, text: text, tone: tone)) }
+        if new.apiStatus != apiStatus {
+            switch new.apiStatus {
+            case .boarding: add("Boarding", .green)
+            case .gateClosed: add("Gate closed", .green)
+            case .departed: add("Departed", .green)
+            case .landed: add("Landed", .green)
+            case .arrived: add("Arrived at the gate", .green)
+            case .cancelled: add("Cancelled", .red)
+            case .diverted: add("Diverted", .red)
+            default: break
+            }
+        }
+        func late(_ m: Int) -> String { m >= 2 ? " (\(Fmt.duration(Double(m) * 60)) late)" : "" }
+        if abs(new.depTime.timeIntervalSince(depTime)) >= 120 {
+            add("Departure now \(Fmt.time(new.depTime, new.dep.timeZone))\(late(new.depDelay))", new.depDelay >= 15 ? .orange : .green)
+        }
+        if abs(new.arrTime.timeIntervalSince(arrTime)) >= 300 {
+            add("Arrival now \(Fmt.time(new.arrTime, new.arr.timeZone))\(late(new.arrDelay))", new.arrDelay >= 15 ? .orange : .green)
+        }
+        func field(_ old: String?, _ now: String?, _ label: String) {
+            guard let now, now != old else { return }
+            add(old.map { "\(label) changed from \($0) to \(now)" } ?? "\(label) \(now)", old == nil ? .blue : .orange)
+        }
+        field(depTerminal, new.depTerminal, "Departure terminal"); field(depGate, new.depGate, "Departure gate")
+        field(arrTerminal, new.arrTerminal, "Arrival terminal"); field(arrGate, new.arrGate, "Arrival gate")
+        field(baggage, new.baggage, "Baggage belt"); field(aircraftReg, new.aircraftReg, "Aircraft")
+        return out
+    }
+
+    /// When to leave for the airport, if a drive is planned.
+    var leaveTime: Date? { leave.map { depTime.addingTimeInterval(-Double($0.buffer + $0.drive) * 60) } }
+
     /// Flights worth showing on the main list and widgets.
     func isActive(at now: Date = .now) -> Bool {
         arrTime > now.addingTimeInterval(-6 * 3600)

@@ -20,6 +20,11 @@ struct RootView: View {
     @State private var showPreview = false
     @State private var passportRange: PassportPeriod = .all
     @State private var showPrefs = false
+    @State private var shared: SharedItem?
+    @State private var showReview = false
+
+    private struct SharedItem: Identifiable { let flight: Flight; let name: String?; var id: String { flight.id } }
+
     @State private var showAircraft = false
     @State private var banner: String?
     @State private var addedCount = 0
@@ -61,10 +66,23 @@ struct RootView: View {
         .tabBarMinimizeBehavior(.onScrollDown)
         .sensoryFeedback(.success, trigger: addedCount)
         .sensoryFeedback(.selection, trigger: tab)
-        .environment(\.openProfile, { showSettings = true })
-        .sheet(isPresented: $showSettings) {
-            ProfileSheet(openPassport: { tab = .passport }, openFriends: { tab = .friends })
-                .environmentObject(store)
+        .environment(\.openProfile, { action in
+            switch action {
+            case .friends: tab = .friends
+            case .log: tab = .passport
+            case .settings: showPrefs = true
+            case .refresh: Task { await store.refresh(manual: true) }
+            }
+        })
+        .sheet(item: $shared) { s in
+            SharedFlightSheet(flight: s.flight, name: s.name) { mine in
+                tab = mine ? .flights : .friends
+                show("\(s.flight.code) added")
+            }
+            .environmentObject(store)
+        }
+        .fullScreenCover(isPresented: $showReview) {
+            YearReviewView(year: 2026, flights: PassportPeriod.all.filter(store.flights))
         }
         .sheet(isPresented: $showPrefs) { SettingsView().environmentObject(store) }
         .fullScreenCover(isPresented: $showAircraft) { AircraftGallery() }
@@ -111,6 +129,7 @@ struct RootView: View {
 
     /// windowseat://add?flight=QF11&date=2026-12-10 links shared by friends.
     private func openLink(_ url: URL) async {
+        if let s = await WebLink.parse(url) { shared = SharedItem(flight: s.flight, name: s.name); return }
         guard let link = FlightLink.parse(url) else { return }
         do {
             let legs = try await FlightService.search(airline: link.airline, number: link.number, date: link.date)
@@ -136,13 +155,15 @@ struct RootView: View {
         case "landed":
             if let f = store.flights.first(where: { $0.phase() == .landed && $0.baggage != nil }) { flightsPath = [.flight(f.id)] }
         case "preview": showPreview = true
-        case "search", "knownRoute": tab = .search
-        case "friends", "friendIntro": tab = .friends
+        case "search", "knownRoute", "route": tab = .search
+        case "friends", "friendIntro", "editFriend": tab = .friends
         case "passportStats", "delayReport": tab = .passport
         case "prefs": showPrefs = true
         case "aircraft": showAircraft = true
         case "passport": tab = .passport
-        case "settings": showSettings = true
+        case "settings": showPrefs = true
+        case "review": showReview = true
+        case "sharedFlight": if let f = store.flights.first { shared = SharedItem(flight: f, name: "Alex") }
         default: break
         }
     }

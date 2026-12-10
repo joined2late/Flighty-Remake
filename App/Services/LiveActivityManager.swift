@@ -35,6 +35,7 @@ enum LiveActivityManager {
     private static func state(_ f: Flight) -> FlightActivityAttributes.ContentState {
         var slim = f
         slim.notes = nil
+        slim.updates = nil; slim.leave = nil
         slim.booking = f.booking.map { String($0.prefix(12)) }
         return FlightActivityAttributes.ContentState(flight: slim)
     }

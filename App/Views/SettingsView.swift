@@ -6,6 +6,7 @@ struct SettingsView: View {
     @EnvironmentObject private var store: FlightStore
     @Environment(\.dismiss) private var dismiss
     @AppStorage("appearance") private var appearance: AppearanceSetting = .system
+    @AppStorage("userName") private var userName = ""
     @AppStorage("developerMode") private var developerMode = false
     @State private var unit = SharedStore.unit
     @State private var showPreview = false
@@ -20,13 +21,29 @@ struct SettingsView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
+                    caption("PROFILE")
+                    expanding("pr1", "person", "Your Name", value: userName.isEmpty ? "Not set" : userName) {
+                        TextField("Shown on flights you share", text: $userName).textInputAutocapitalization(.words)
+                            .padding(.horizontal, 14).frame(height: 46).background(Color(.tertiarySystemFill), in: .rect(cornerRadius: 12, style: .continuous))
+                    }
+
                     caption("ALERTS")
                     expanding("al1", "bell", "My Flights", value: "Per flight") {
-                        Text("Turn alerts on or off for each flight from its ··· menu: gate, delay, take-off and landing.")
+                        Text("Turn alerts on or off for each flight from its ··· menu: gate, delay, take-off, landing and time to leave.")
                         Link("Open iOS Settings", destination: URL(string: UIApplication.openSettingsURLString)!)
                     }
-                    expanding("al2", "person.2", "Friends' Flights", value: "Basics") {
-                        Text("Friends' flights alert you when they take off and land.")
+                    expanding("al2", "person.2", "Friends' Flights", value: "Per friend") {
+                        Text("Each friend has their own alerts: everything, only take-off and landing, or off. You also get a reminder at the expected times, even when the app is closed.")
+                        ForEach(store.friends) { fr in
+                            HStack {
+                                Text(fr.name).foregroundStyle(.primary)
+                                Spacer()
+                                Picker(fr.name, selection: Binding(get: { fr.alerts }, set: { v in store.updateFriend(fr.id) { $0.alerts = v } })) {
+                                    ForEach(FriendAlerts.allCases) { Text($0.label).tag($0) }
+                                }
+                                .labelsHidden()
+                            }
+                        }
                     }
 
                     caption("EXTENSIONS")
@@ -47,12 +64,13 @@ struct SettingsView: View {
                     }
 
                     caption("MANAGE")
+                    expanding("ma0", "arrow.up.arrow.down", "Import and Export", value: nil) { ImportExportRows() }
                     action("square.and.arrow.down", "Load Sample Flights") { confirmLoad = true }
                     action("trash", "Remove All Flights") { confirmRemove = true }
 
                     caption("HELP")
                     expanding("he1", "questionmark.circle", "About Window Seat", value: version) {
-                        Text("Window Seat runs on free services only: AviationStack and AeroDataBox free plans for flights, adsb.fi and OpenSky for live positions, adsb.lol for known routes, Open-Meteo for weather and Apple Maps. It stops before any monthly limit. Aircraft images are rendered from FlightGear and Flightradar24 3D models (GPL-2.0).")
+                        Text("Window Seat runs on free services only: AviationStack and AeroDataBox free plans for flights, adsb.fi and OpenSky for live positions, adsb.lol for known routes, Open-Meteo for weather, RainViewer for radar and Apple Maps. It stops before any monthly limit. Aircraft images are rendered from FlightGear and Flightradar24 3D models (GPL-2.0).")
                     }
 
                     caption("DEVELOPER")
@@ -230,7 +248,7 @@ struct DeveloperView: View {
 
             Section {
                 Button("Remove demo flights", role: .destructive) { store.removeDemo() }
-                    .disabled(!store.flights.contains { $0.source == .demo } && !store.friends.contains { $0.flight?.source == .demo })
+                    .disabled(!store.flights.contains { $0.source == .demo } && !store.friends.contains { $0.flights.contains { $0.source == .demo } })
                 Button("Reset demo data", role: .destructive) { confirmReset = true }
             } footer: {
                 Text("Remove the sample flights and friends once you're tracking real flights.")

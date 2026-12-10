@@ -69,12 +69,47 @@ final class FlightStore: ObservableObject {
     }
 
     func addFriend(_ f: Friend) { friends.append(f); persist() }
+    func updateFriend(_ id: String, _ change: (inout Friend) -> Void) {
+        guard let i = friends.firstIndex(where: { $0.id == id }) else { return }
+        change(&friends[i])
+        persist()
+    }
+
+    /// Adds a flight to a friend. A flight of mine that moves to a friend leaves My Flights.
+    func addFriendFlight(_ friendId: String, _ f: Flight) {
+        var f = f
+        f.liveActivity = false
+        remove(f.id)
+        updateFriend(friendId) { fr in
+            fr.flights.removeAll { $0.id == f.id }
+            fr.flights.append(f)
+        }
+    }
+
+    func removeFriendFlight(_ flightId: String) {
+        for i in friends.indices { friends[i].flights.removeAll { $0.id == flightId } }
+        persist()
+    }
+
+    func friend(of flightId: String) -> Friend? { friends.first { $0.flights.contains { $0.id == flightId } } }
+
+    /// Adds imported flights, skipping ones already saved (same flight number, day and route). Returns how many are new.
+    func importFlights(_ list: [Flight]) -> Int {
+        func key(_ f: Flight) -> String { "\(f.compactCode)\(f.dep.iata)\(f.arr.iata)\(Fmt.localDay(f.depSched, f.dep.timeZone))" }
+        var have = Set(flights.map(key))
+        let new = list.filter { have.insert(key($0)).inserted }
+        flights.insert(contentsOf: new, at: 0)
+        persist()
+        return new.count
+    }
+
     func removeFriend(_ id: String) { friends.removeAll { $0.id == id }; persist() }
 
     /// Removes the sample flights and friends so only real flights remain.
     func removeDemo() {
         flights.removeAll { $0.source == .demo }
-        friends.removeAll { $0.flight?.source == .demo || $0.flight == nil && ["f1", "f2", "f3", "f4"].contains($0.id) }
+        for i in friends.indices { friends[i].flights.removeAll { $0.source == .demo } }
+        friends.removeAll { $0.flights.isEmpty && ["f1", "f2", "f3", "f4"].contains($0.id) }
         persist()
     }
 
@@ -92,7 +127,7 @@ final class FlightStore: ObservableObject {
     }
 
     func flight(_ id: String) -> Flight? {
-        flights.first { $0.id == id } ?? friends.compactMap(\.flight).first { $0.id == id }
+        flights.first { $0.id == id } ?? friends.lazy.flatMap(\.flights).first { $0.id == id }
     }
 
     // MARK: Refreshing
@@ -119,6 +154,7 @@ final class FlightStore: ObservableObject {
                 let current = flights[i]
                 next.keepDetails(of: current)
                 if next != current {
+                    next.updates = Array(((current.updates ?? []) + current.changes(to: next)).suffix(40))
                     Notifications.notifyChanges(old: current, new: next)
                     flights[i] = next
                     changed += 1
@@ -130,7 +166,7 @@ final class FlightStore: ObservableObject {
             }
         }
         // Friends' flights: same budget rules, but only while they're near departure or in the air.
-        let friendTargets = friends.compactMap(\.flight).filter { f in
+        let friendTargets = friends.flatMap(\.flights).filter { f in
             guard f.source != .demo else { return false }
             if let id { return f.id == id }
             if isManual && f.isReal { return f.isActive(at: now) && f.depTime.timeIntervalSince(now) < 24 * 3600 }
@@ -138,13 +174,19 @@ final class FlightStore: ObservableObject {
         }
         for f in friendTargets {
             let next = try? await FlightService.refresh(f, manual: isManual)
-            guard let i = friends.firstIndex(where: { $0.flight?.id == f.id }) else { continue }
+            guard let i = friends.firstIndex(where: { $0.flights.contains { $0.id == f.id } }),
+                  let j = friends[i].flights.firstIndex(where: { $0.id == f.id }) else { continue }
             if var next {
                 next.keepDetails(of: f)
                 next.liveActivity = false
-                if next != f { friends[i].flight = next; changed += 1 }
+                if next != f {
+                    next.updates = Array(((f.updates ?? []) + f.changes(to: next)).suffix(40))
+                    Notifications.notifyChanges(old: f, new: next, friend: friends[i])
+                    friends[i].flights[j] = next
+                    changed += 1
+                }
             } else {
-                friends[i].flight?.updatedAt = .now
+                friends[i].flights[j].updatedAt = .now
             }
         }
         if isManual && id == nil && lastError == nil {
@@ -156,7 +198,7 @@ final class FlightStore: ObservableObject {
 
     func scheduleBackgroundRefresh() {
         let req = BGAppRefreshTaskRequest(identifier: Self.refreshTaskId)
-        let soonest = flights.compactMap { f -> Date? in
+        let soonest = (flights + friends.flatMap(\.flights)).compactMap { f -> Date? in
             FlightService.refreshInterval(for: f).map { f.updatedAt.addingTimeInterval($0) }
         }.min()
         req.earliestBeginDate = max(Date.now.addingTimeInterval(15 * 60), soonest ?? .now.addingTimeInterval(3600))
@@ -170,9 +212,9 @@ final class FlightStore: ObservableObject {
         SharedStore.saveFriends(friends)
         WidgetCenter.shared.reloadAllTimelines()
         LiveActivityManager.sync(flights)
-        Notifications.schedule(flights.filter { $0.isActive() })
+        Notifications.schedule(flights.filter { $0.isActive() }, friends: friends)
         // Logos for widgets and Live Activities, downloaded once per airline.
-        let airlines = flights.map(\.airline)
+        let airlines = (flights + friends.flatMap(\.flights)).map(\.airline)
         Task { await AirlineLogos.shared.fetch(airlines) }
     }
 }

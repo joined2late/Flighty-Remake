@@ -6,6 +6,14 @@ struct PassportView: View {
     @Binding var range: PassportPeriod
     @Binding var path: [Route]
     @State private var full: FullStats?
+    @State private var review = false
+
+    /// The chosen year, or the latest year with past flights.
+    private var reviewYear: Int? {
+        if case .year(let y) = range { return y }
+        for case .year(let y) in PassportPeriod.options(store.flights) { return y }
+        return nil
+    }
 
     var body: some View {
         let done = PassportPeriod.all.filter(store.flights)
@@ -31,6 +39,23 @@ struct PassportView: View {
             }
             .padding(.bottom, 4)
 
+            if let year = reviewYear {
+                Button { review = true } label: {
+                    HStack(spacing: 14) {
+                        Image(systemName: "sparkles").font(.title2)
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text("Your \(String(year)) in Review").font(.headline)
+                            Text("\(PassportPeriod.year(year).filter(store.flights).count) flights, page by page").font(.subheadline).opacity(0.8)
+                        }
+                        Spacer()
+                        Image(systemName: "chevron.right").font(.footnote.weight(.semibold))
+                    }
+                    .foregroundStyle(.white).padding(18)
+                    .background(LinearGradient(colors: [Color(hex: "#1d1f6b"), Color(hex: "#7a3bd6")], startPoint: .leading, endPoint: .trailing), in: .rect(cornerRadius: 22, style: .continuous))
+                }
+                .buttonStyle(.plain)
+            }
+
             if past.isEmpty {
                 VStack(spacing: 4) {
                     Text("No Past Flights").font(.headline).foregroundStyle(.secondary)
@@ -47,6 +72,9 @@ struct PassportView: View {
             }
         }
         .toolbar(.hidden, for: .navigationBar)
+        .fullScreenCover(isPresented: $review) {
+            if let y = reviewYear { YearReviewView(year: y, flights: PassportPeriod.year(y).filter(store.flights)) }
+        }
         .fullScreenCover(item: $full) { which in
             Group {
                 switch which {
@@ -84,6 +112,7 @@ struct PastFlightsLog: View {
     @State private var descending = true
     @State private var search = ""
     @State private var searching = false
+    @AppStorage("logCompact") private var compact = false
 
     private func key(_ f: Flight) -> String {
         switch sort {
@@ -113,7 +142,17 @@ struct PastFlightsLog: View {
             if let i = groups.firstIndex(where: { $0.0 == k }) { groups[i].1.append(f) } else { groups.append((k, [f])) }
         }
         return VStack(alignment: .leading, spacing: 8) {
-            Text("Past Flights").font(.title2.weight(.bold)).padding(.top, 18)
+            HStack {
+                Text("Past Flights").font(.title2.weight(.bold))
+                Spacer()
+                Button { withAnimation(.snappy) { compact.toggle() } } label: {
+                    Image(systemName: compact ? "rectangle.grid.1x2" : "list.bullet").frame(width: 38, height: 38)
+                        .overlay(Circle().stroke(Color.primary.opacity(0.12)))
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(compact ? "Larger rows" : "Compact rows")
+            }
+            .padding(.top, 18)
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 4) {
                     Button { searching.toggle() } label: {
@@ -149,7 +188,7 @@ struct PastFlightsLog: View {
                 ForEach(group.1) { f in
                     Button { open(f.id) } label: {
                         HStack(spacing: 14) {
-                            AirlineBadge(code: f.airline, size: 30)
+                            AirlineBadge(code: f.airline, size: compact ? 20 : 30)
                             VStack(alignment: .leading, spacing: 2) {
                                 HStack {
                                     Text("\(f.code)  \(f.dep.iata) → \(f.arr.iata)")
@@ -157,11 +196,13 @@ struct PastFlightsLog: View {
                                     Text(Fmt.date(f.depSched, f.dep.timeZone, "d MMM yyyy"))
                                 }
                                 .font(.subheadline).foregroundStyle(.secondary)
-                                (Text(f.dep.city).fontWeight(.semibold) + Text(" to ") + Text(f.arr.city).fontWeight(.semibold))
-                                    .lineLimit(1)
+                                if !compact {
+                                    (Text(f.dep.city).fontWeight(.semibold) + Text(" to ") + Text(f.arr.city).fontWeight(.semibold))
+                                        .lineLimit(1)
+                                }
                             }
                         }
-                        .padding(.vertical, 8)
+                        .padding(.vertical, compact ? 3 : 8)
                         .contentShape(.rect)
                     }
                     .buttonStyle(.plain)

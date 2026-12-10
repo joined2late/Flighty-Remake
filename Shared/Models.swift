@@ -83,6 +83,23 @@ struct Flight: Codable, Identifiable, Hashable {
 
     var source: DataSource
     var updatedAt: Date
+
+    /// What changed since the flight was added, oldest first.
+    var updates: [FlightUpdate]?
+    var leave: LeavePlan?
+}
+
+/// One line in a flight's Updates list.
+struct FlightUpdate: Codable, Hashable {
+    var at: Date
+    var text: String
+    var tone: Tone
+}
+
+/// Time to Leave: minutes to be at the airport before departure, and the drive in minutes.
+struct LeavePlan: Codable, Hashable {
+    var buffer: Int
+    var drive: Int
 }
 
 extension Flight {
@@ -94,6 +111,7 @@ extension Flight {
         seat = old.seat; seatType = old.seatType; cabin = old.cabin; reason = old.reason
         booking = old.booking; notes = old.notes
         notify = old.notify; liveActivity = old.liveActivity
+        updates = old.updates; leave = old.leave
     }
 }
 
@@ -101,7 +119,51 @@ struct Friend: Codable, Identifiable, Hashable {
     var id: String
     var name: String
     var colorHex: String
-    var flight: Flight?
+    var flights: [Flight] = []
+    var alerts: FriendAlerts = .basics
+
+    /// The flight that matters now: in the air or next, else the latest one.
+    var flight: Flight? {
+        flights.filter { $0.isActive() }.min { $0.depTime < $1.depTime } ?? flights.max { $0.depTime < $1.depTime }
+    }
+}
+
+extension Friend {
+    private enum Keys: String, CodingKey { case id, name, colorHex, flights, alerts, flight }
+
+    init(id: String, name: String, colorHex: String, flight: Flight?) {
+        self.init(id: id, name: name, colorHex: colorHex, flights: flight.map { [$0] } ?? [])
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: Keys.self)
+        id = try c.decode(String.self, forKey: .id)
+        name = try c.decode(String.self, forKey: .name)
+        colorHex = try c.decode(String.self, forKey: .colorHex)
+        // Friends used to hold one flight.
+        flights = try c.decodeIfPresent([Flight].self, forKey: .flights) ?? (try c.decodeIfPresent(Flight.self, forKey: .flight)).map { [$0] } ?? []
+        alerts = try c.decodeIfPresent(FriendAlerts.self, forKey: .alerts) ?? .basics
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: Keys.self)
+        try c.encode(id, forKey: .id); try c.encode(name, forKey: .name); try c.encode(colorHex, forKey: .colorHex)
+        try c.encode(flights, forKey: .flights); try c.encode(alerts, forKey: .alerts)
+    }
+}
+
+/// Which alerts a friend's flights send.
+enum FriendAlerts: String, Codable, Hashable, CaseIterable, Identifiable {
+    case all, basics, off
+    var id: String { rawValue }
+    var label: String { self == .all ? "Everything" : self == .basics ? "Basics" : "Off" }
+    var detail: String {
+        switch self {
+        case .all: "Gate, time and status changes"
+        case .basics: "Take-off, landing and cancellation"
+        case .off: "No alerts"
+        }
+    }
 }
 
 enum AppearanceSetting: String, CaseIterable, Identifiable, Codable {

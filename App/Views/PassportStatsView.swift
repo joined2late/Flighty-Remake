@@ -331,7 +331,7 @@ private func moreButton(_ expanded: Binding<Bool>) -> some View {
 }
 
 /// Routes on a flat map, tinted purple.
-private struct PassportRoutesMap: View {
+struct PassportRoutesMap: View {
     let flights: [Flight]
 
     private var airports: [Place] {

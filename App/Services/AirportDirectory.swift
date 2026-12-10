@@ -4,11 +4,11 @@ import Foundation
 /// Downloads a free public dataset (github.com/mwgg/Airports) once, keeps only airports with
 /// IATA codes, and caches that on the phone.
 enum AirportDirectory {
-    private struct Entry: Codable { let name: String; let city: String; let lat: Double; let lon: Double; let tz: String }
+    private struct Entry: Codable { let name: String; let city: String; let lat: Double; let lon: Double; let tz: String; var icao: String? }
 
     private static let source = URL(string: "https://raw.githubusercontent.com/mwgg/Airports/master/airports.json")!
     private static var cacheURL: URL {
-        FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("airports-iata.json")
+        FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("airports-iata-2.json")
     }
     private static var table: [String: Entry]?
     private static var loading: Task<[String: Entry], Never>?
@@ -28,7 +28,7 @@ enum AirportDirectory {
                 guard let iata = (a["iata"] as? String)?.uppercased(), iata.count == 3,
                       let lat = a["lat"] as? Double, let lon = a["lon"] as? Double,
                       let tz = a["tz"] as? String, !tz.isEmpty else { continue }
-                out[iata] = Entry(name: a["name"] as? String ?? iata, city: a["city"] as? String ?? iata, lat: lat, lon: lon, tz: tz)
+                out[iata] = Entry(name: a["name"] as? String ?? iata, city: a["city"] as? String ?? iata, lat: lat, lon: lon, tz: tz, icao: a["icao"] as? String)
             }
             if let encoded = try? JSONEncoder().encode(out) { try? encoded.write(to: cacheURL) }
             return out
@@ -38,6 +38,32 @@ enum AirportDirectory {
         table = result
         loading = nil
         return result
+    }
+
+    /// Any airport in the world by its IATA code.
+    static func place(_ iata: String) async -> Place? {
+        let code = iata.uppercased()
+        if let known = Airports.find(code) { return known }
+        return await load()[code].map { Place(iata: code, name: $0.name, city: $0.city, lat: $0.lat, lon: $0.lon, tz: $0.tz) }
+    }
+
+    static func icao(_ iata: String) async -> String? { await load()[iata.uppercased()]?.icao }
+
+    /// Airports matching a code, city or name, the built-in major airports first.
+    static func search(_ query: String, max: Int = 6) async -> [Place] {
+        let q = query.trimmingCharacters(in: .whitespaces).lowercased()
+        guard q.count >= 2 else { return [] }
+        func fits(_ code: String, _ city: String, _ name: String) -> Bool {
+            code.lowercased().hasPrefix(q) || city.lowercased().contains(q) || name.lowercased().contains(q)
+        }
+        var out = q.count == 3 ? [await place(q)].compactMap { $0 } : []
+        out += Airports.all.filter { fits($0.iata, $0.city, $0.name) }
+        if out.count < max {
+            out += await load().filter { fits($0.key, $0.value.city, $0.value.name) }.sorted { $0.key < $1.key }.prefix(max)
+                .map { Place(iata: $0.key, name: $0.value.name, city: $0.value.city, lat: $0.value.lat, lon: $0.value.lon, tz: $0.value.tz) }
+        }
+        var seen = Set<String>()
+        return Array(out.filter { seen.insert($0.iata).inserted }.prefix(max))
     }
 
     /// Fills in coordinates, time zone and names for airports the built-in list doesn't know.

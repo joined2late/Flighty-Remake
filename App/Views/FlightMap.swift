@@ -370,10 +370,11 @@ private struct SheetPan: UIGestureRecognizerRepresentable {
     }
 }
 
-/// Round button that opens the profile menu (set by RootView).
-struct OpenProfileKey: EnvironmentKey { static let defaultValue: () -> Void = {} }
+/// What the profile menu can open (handled by RootView).
+enum ProfileAction { case friends, log, settings, refresh }
+struct OpenProfileKey: EnvironmentKey { static let defaultValue: (ProfileAction) -> Void = { _ in } }
 extension EnvironmentValues {
-    var openProfile: () -> Void {
+    var openProfile: (ProfileAction) -> Void {
         get { self[OpenProfileKey.self] }
         set { self[OpenProfileKey.self] = newValue }
     }
@@ -385,6 +386,7 @@ struct SheetHeader<Extra: View>: View {
     var shareText: String = "Window Seat"
     @ViewBuilder var extra: () -> Extra
     @Environment(\.openProfile) private var openProfile
+    @AppStorage("userName") private var userName = ""
 
     var body: some View {
         HStack(spacing: 8) {
@@ -395,7 +397,14 @@ struct SheetHeader<Extra: View>: View {
                 Image(systemName: "square.and.arrow.up").font(.system(size: 17, weight: .medium)).frame(width: 30, height: 30)
             }
             .buttonStyle(.glass).buttonBorderShape(.circle)
-            Button(action: openProfile) {
+            Menu {
+                Section(userName.isEmpty ? "Window Seat" : userName) {
+                    Button { openProfile(.friends) } label: { Label("Manage Friends", systemImage: "person.2") }
+                    Button { openProfile(.log) } label: { Label("My Flight Log", systemImage: "book.closed") }
+                    Button { openProfile(.refresh) } label: { Label("Refresh Flights", systemImage: "arrow.clockwise") }
+                    Button { openProfile(.settings) } label: { Label("Settings", systemImage: "gearshape") }
+                }
+            } label: {
                 Image(systemName: "person.fill").font(.system(size: 18, weight: .semibold)).foregroundStyle(.white)
                     .frame(width: 44, height: 44)
                     .background(LinearGradient(colors: [Color(red: 1, green: 0.42, blue: 0.42), Color(red: 0.76, green: 0.09, blue: 0.36)],
@@ -418,6 +427,19 @@ struct AirportsListSheet: View {
     @EnvironmentObject private var store: FlightStore
     @Environment(\.dismiss) private var dismiss
     @State private var open: Place?
+    @State private var region = "All"
+
+    /// Region from the country, or from the time zone for airports whose country isn't known.
+    private func regionOf(_ p: Place) -> String {
+        if let r = Countries.region(Countries.code(p)) { return r }
+        switch p.tz.split(separator: "/").first {
+        case "Europe", "Atlantic": return "Europe"
+        case "Africa": return "Africa"
+        case "America": return p.lat > 24.5 ? "N. America" : p.lat > 7 ? "C. America" : "S. America"
+        case "Australia", "Pacific": return "Oceania"
+        default: return "Asia"
+        }
+    }
 
     var body: some View {
         let active = store.flights.filter { $0.isActive() }
@@ -428,13 +450,31 @@ struct AirportsListSheet: View {
                 else { rows.append((p, 1, d)) }
             }
         }
+        let regions = ["All"] + Countries.regions
+        let shown = rows.filter { region == "All" || regionOf($0.0) == region }
         return NavigationStack {
             List {
-                if rows.isEmpty {
-                    Text("Airports from your upcoming flights appear here.").foregroundStyle(.secondary)
+                Section {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 6) {
+                            ForEach(regions, id: \.self) { r in
+                                Button { region = r } label: {
+                                    Text(r).font(.subheadline).padding(.horizontal, 14).frame(height: 36)
+                                        .foregroundStyle(region == r ? Color.primary : Color.secondary)
+                                        .overlay(Capsule().stroke(Color.primary.opacity(region == r ? 0.3 : 0.08)))
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                        .padding(.horizontal, 20).padding(.vertical, 2)
+                    }
+                    .listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
+                }
+                if shown.isEmpty {
+                    Text(rows.isEmpty ? "Airports from your upcoming flights appear here." : "None of your airports are in this region.").foregroundStyle(.secondary)
                 }
                 Section {
-                    ForEach(rows, id: \.0.iata) { row in
+                    ForEach(shown, id: \.0.iata) { row in
                         let (p, n, worst) = row
                         let tone = Tone.forDelay(worst)
                         Button { open = p } label: {
@@ -461,7 +501,7 @@ struct AirportsListSheet: View {
                 } header: {
                     Text("For You")
                 } footer: {
-                    Text("Airport-wide delay numbers need a paid data feed, so this shows your own flights at each airport.")
+                    Text("Tap an airport for its delays over the last two hours, from AeroDataBox.")
                 }
             }
             .navigationTitle("Airports")

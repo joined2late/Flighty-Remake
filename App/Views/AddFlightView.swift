@@ -23,6 +23,9 @@ struct SearchFlightsView: View {
     @State private var manualRoute: (from: String, to: String)?
     @State private var showManual = false
     @State private var forFriend = false
+    @State private var findRoute = false
+    /// A friend's flight waiting for "Whose flight?".
+    @State private var friendFlight: Flight?
     @FocusState private var focused: Bool
 
     private var parsed: (airline: String, number: String)? { Airlines.parseFlightNumber(query) }
@@ -62,6 +65,8 @@ struct SearchFlightsView: View {
                     .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { showKeys = false } } }
             }
         }
+        .sheet(isPresented: $findRoute) { RouteSearchSheet { add($0) }.environmentObject(store) }
+        .sheet(item: $friendFlight) { ChooseFriendSheet(flight: $0).environmentObject(store) }
         .sheet(isPresented: $showCalendar) {
             DatePicker("Departure date", selection: $pickDate, displayedComponents: .date)
                 .datePickerStyle(.graphical).padding()
@@ -70,6 +75,7 @@ struct SearchFlightsView: View {
         }
         .onAppear {
             // Screenshot mode: a real search, as it looks before a key is added.
+            if UserDefaults.standard.string(forKey: "screen") == "route" { findRoute = true; return }
             if UserDefaults.standard.string(forKey: "screen") == "knownRoute" {
                 step = .date("QF", "1"); choose(.now)
             } else {
@@ -136,6 +142,7 @@ struct SearchFlightsView: View {
                 airlineRow(Airlines.find(item.element), first: item.offset == 0)
             }
             caption("MORE")
+            row("point.topleft.down.to.point.bottomright.curvepath", "Find by Route", "Every flight between two airports") { findRoute = true }
             row("number.square", "Find by Flight Number", nil) { focused = true }
             row("square.and.pencil", "Add Manually", "For flights search can't find") { showManual = true }
         } else {
@@ -296,8 +303,7 @@ struct SearchFlightsView: View {
 
     private func add(_ f: Flight) {
         if forFriend {
-            let palette = ["#FF9F0A", "#BF5AF2", "#64D2FF", "#FF375F", "#30D158", "#5E5CE6"]
-            store.addFriend(Friend(id: UUID().uuidString, name: "Friend", colorHex: palette[store.friends.count % palette.count], flight: f))
+            friendFlight = f
         } else {
             onAdd(f)
         }
@@ -360,74 +366,4 @@ struct AnyPrimitiveButtonStyle: PrimitiveButtonStyle {
     private let make: (Configuration) -> AnyView
     init<S: PrimitiveButtonStyle>(_ style: S) { make = { AnyView(style.makeBody(configuration: $0)) } }
     func makeBody(configuration: Configuration) -> some View { make(configuration) }
-}
-
-struct ConfirmAddView: View {
-    @EnvironmentObject private var store: FlightStore
-    @Environment(\.dismiss) private var dismiss
-    let flight: Flight
-    let onAdd: (Flight) -> Void
-    @State private var forFriend = false
-    @State private var friendName = ""
-    @State private var seat = ""
-    @State private var booking = ""
-    @State private var notify = true
-    @State private var liveActivity = true
-
-    var body: some View {
-        MapScaffold(flights: [flight], mapHeight: 260) {
-            AirTitle(title: "Add \(flight.code)",
-                     subtitle: "\(flight.airlineName) · \(Fmt.date(flight.depSched, flight.dep.timeZone, "EEEE d MMMM"))")
-            FlightCard(flight: flight, now: .now, divider: false)
-                .glassCard(padding: 12)
-            Picker("Whose flight", selection: $forFriend) {
-                Text("My Flight").tag(false)
-                Text("Friend's Flight").tag(true)
-            }
-            .pickerStyle(.segmented)
-            .padding(.vertical, 4)
-            if forFriend {
-                HStack { Text("Friend"); TextField("Name", text: $friendName).multilineTextAlignment(.trailing).textInputAutocapitalization(.words) }
-                    .glassCard()
-                Text("Friends' flights appear under Friends and don't count in your Passport.")
-                    .font(.footnote).foregroundStyle(.secondary)
-            } else {
-            AirHeader("Your trip")
-            VStack(spacing: 12) {
-                HStack { Text("Seat"); TextField("Add", text: $seat).multilineTextAlignment(.trailing) }
-                Divider().opacity(0.5)
-                HStack { Text("Booking"); TextField("Add", text: $booking).multilineTextAlignment(.trailing).textInputAutocapitalization(.characters) }
-                Divider().opacity(0.5)
-                Toggle("Notifications", isOn: $notify)
-                Divider().opacity(0.5)
-                Toggle("Live Activity", isOn: $liveActivity)
-            }
-            .glassCard()
-            }
-            Button {
-                if forFriend {
-                    let palette = ["#FF9F0A", "#BF5AF2", "#64D2FF", "#FF375F", "#30D158", "#5E5CE6"]
-                    let name = friendName.trimmingCharacters(in: .whitespaces)
-                    store.addFriend(Friend(id: UUID().uuidString, name: name.isEmpty ? "Friend" : name,
-                                           colorHex: palette[store.friends.count % palette.count], flight: flight))
-                    dismiss()
-                    return
-                }
-                var f = flight
-                f.seat = seat.nilIfEmpty
-                f.booking = booking.uppercased().nilIfEmpty
-                f.notify = notify
-                f.liveActivity = liveActivity
-                onAdd(f)
-            } label: {
-                Text("Add Flight").font(.headline).frame(maxWidth: .infinity)
-            }
-            .buttonStyle(.glassProminent)
-            .controlSize(.large)
-            .padding(.top, 6)
-            Text(flight.source == .demo ? "Sample flight, not real data." : "Updates refresh automatically within your free-plan budget.")
-                .font(.footnote).foregroundStyle(.secondary).frame(maxWidth: .infinity)
-        }
-        .navigationBarTitleDisplayMode(.inline)
-    }
 }

@@ -13,7 +13,7 @@ struct AirportSheet: View {
         NavigationStack {
             TimelineView(.periodic(from: .now, by: 30)) { ctx in
                 let now = ctx.date
-                let here = (store.flights + store.friends.compactMap(\.flight))
+                let here = (store.flights + store.friends.flatMap(\.flights))
                     .filter { ($0.dep.iata == place.iata || $0.arr.iata == place.iata) && $0.isActive(at: now) }
                     .sorted { $0.depTime < $1.depTime }
                 let delays = here.map { $0.dep.iata == place.iata ? $0.depDelay : $0.arrDelay }
@@ -30,6 +30,8 @@ struct AirportSheet: View {
                             Text(place.name).font(.title2.weight(.bold)).lineLimit(2)
                             Text(place.city.uppercased()).font(.caption.weight(.semibold)).kerning(0.5).foregroundStyle(.secondary)
                         }
+
+                        AirportDelayCard(iata: place.iata)
 
                         // How your flights here are running.
                         HStack(spacing: 8) {
@@ -68,7 +70,7 @@ struct AirportSheet: View {
                         }
                         .glassCard()
 
-                        Text("Delay information comes from your tracked flights at this airport, not from the airport itself.")
+                        Text("Your status comes from your own flights. Airport delays come from AeroDataBox.")
                             .font(.caption).foregroundStyle(.secondary)
                     }
                     .padding(18)

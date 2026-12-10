@@ -25,6 +25,18 @@ struct FlightShareSheet: View {
             .padding(.top, 20)
 
             TabView(selection: $page) {
+                pageView("Flight Link", "Opens this flight in any browser") {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("\(flight.dep.city) to \(flight.arr.city)").font(.title3.weight(.semibold)).foregroundStyle(.white)
+                        Text("\(flight.code) • \(Fmt.date(flight.depSched, flight.dep.timeZone))").foregroundStyle(.white.opacity(0.85))
+                        AircraftArt(model: flight.aircraftModel, tail: Color(hex: Airlines.find(flight.airline).color), airline: flight.airline).padding(.top, 14)
+                    }
+                    .padding(18)
+                    .background(LinearGradient(colors: [Color(red: 0.18, green: 0.44, blue: 0.82), Color(red: 0.78, green: 0.86, blue: 0.96)],
+                                               startPoint: .top, endPoint: .bottom), in: .rect(cornerRadius: 22, style: .continuous))
+                    .padding(.top, 10)
+                }
+                .tag(0)
                 pageView("Plain Text", "Current details and status") {
                     Text(plainText)
                         .font(.system(size: 13, design: .monospaced))
@@ -35,20 +47,20 @@ struct FlightShareSheet: View {
                         .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(Color.primary.opacity(0.08)))
                         .shadow(color: .black.opacity(0.12), radius: 12, y: 6)
                 }
-                .tag(0)
+                .tag(1)
                 pageView("Boarding Pass", "A pass-style card for your story") {
                     BoardingPassCard(flight: flight).padding(.top, 30)
                 }
-                .tag(1)
+                .tag(2)
                 pageView("Flight Status", "Announce your departure or arrival") {
                     DeparturesBoardCard(flight: flight).padding(.top, 30)
                 }
-                .tag(2)
+                .tag(3)
             }
             .tabViewStyle(.page(indexDisplayMode: .never))
 
             HStack(spacing: 7) {
-                ForEach(0..<3, id: \.self) { i in
+                ForEach(0..<4, id: \.self) { i in
                     Circle().fill(i == page ? Color.primary : Color.secondary.opacity(0.4)).frame(width: 7, height: 7)
                 }
             }
@@ -78,10 +90,16 @@ struct FlightShareSheet: View {
     @ViewBuilder private var shareButton: some View {
         switch page {
         case 0:
-            ShareLink(item: plainText + "\n\nTrack it in Window Seat: \(FlightLink.url(for: flight).absoluteString)", subject: Text(flight.code)) {
-                buttonLabel("Share Text")
+            let name = UserDefaults.standard.string(forKey: "userName")?.nilIfEmpty
+            ShareLink(item: WebLink.url(for: flight, name: name), subject: Text(flight.code),
+                      message: Text("\(name.map { "\($0) is flying" } ?? "Follow") \(flight.code) \(flight.dep.city) to \(flight.arr.city)")) {
+                buttonLabel("Share Link")
             }
         case 1:
+            ShareLink(item: plainText, subject: Text(flight.code)) {
+                buttonLabel("Share Text")
+            }
+        case 2:
             if let passImage {
                 ShareLink(item: passImage, preview: SharePreview("\(flight.code) boarding pass", image: passImage)) { buttonLabel("Share") }
             } else {
