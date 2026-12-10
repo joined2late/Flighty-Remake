@@ -82,6 +82,7 @@ enum InboundService {
         var req = URLRequest(url: URL(string: "https://\(AeroDataBox.host)/flights/reg/\(reg)/\(date)?withLocation=true&dateLocalRole=Both")!)
         req.setValue(key, forHTTPHeaderField: "X-RapidAPI-Key")
         req.setValue(AeroDataBox.host, forHTTPHeaderField: "X-RapidAPI-Host")
+        await AeroDataBox.pace.wait()
         guard let (data, resp) = try? await URLSession.shared.data(for: req) else { return nil }
         Quota.recordAeroDataBox(resp)
         guard (resp as? HTTPURLResponse)?.statusCode == 200 else { return nil }

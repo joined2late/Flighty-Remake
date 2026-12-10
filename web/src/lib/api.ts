@@ -28,6 +28,8 @@ export const SOURCES: Record<LiveSource, { name: string; unit: string; limit: nu
 };
 
 export class ApiError extends Error {}
+/** The provider couldn't be reached, so nothing was charged. */
+export class OfflineError extends ApiError {}
 /** No key is saved yet, so real times can't be looked up. */
 export class NoKeyError extends ApiError {
   constructor() { super("Add a free flight data key to look up real flights."); }
@@ -101,7 +103,7 @@ async function adb(path: string, manual: boolean, cost = 2): Promise<any | null>
     try {
       r = await fetch(`https://${ADB_HOST}${path}`, { headers: { "X-RapidAPI-Key": getKey("aerodatabox"), "X-RapidAPI-Host": ADB_HOST } });
     } catch {
-      throw new ApiError("Couldn't reach AeroDataBox. Check your connection.");
+      throw new OfflineError("Couldn't reach AeroDataBox. Check your connection.");
     }
     if (r.status === 401 || r.status === 403) throw new ApiError("AeroDataBox rejected the key. Check it in Settings, and that your RapidAPI account is subscribed to the free Basic plan.");
     if (r.status === 429) throw new ApiError("AeroDataBox says the rate or monthly limit was reached. Try again in a minute.");
@@ -179,7 +181,7 @@ async function avs(airline: string, number: string, manual: boolean): Promise<Fl
     status = r.status;
     json = await r.json();
   } catch {
-    throw new ApiError("Couldn't reach AviationStack. Check your connection.");
+    throw new OfflineError("Couldn't reach AviationStack. Check your connection.");
   }
   const code = json?.error?.code as string | undefined;
   if (code === "invalid_access_key" || code === "missing_access_key" || code === "inactive_user") throw new ApiError("AviationStack rejected the key. Check it in Settings.");

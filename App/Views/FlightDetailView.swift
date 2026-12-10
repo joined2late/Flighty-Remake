@@ -39,7 +39,7 @@ struct FlightDetailView: View {
                 .sheet(isPresented: $showShare) { FlightShareSheet(flight: f) }
                 .sheet(isPresented: $moving) { ChooseFriendSheet(flight: f) { dismiss() }.environmentObject(store) }
                 .sheet(isPresented: $alternates) {
-                    RouteSearchSheet(title: "Alternate Flights", from: f.dep, to: f.arr, date: f.depSched) { new in
+                    RouteSearchSheet(title: "Alternate Flights", from: f.dep, to: f.arr, date: localDate(f)) { new in
                         store.add(new)
                         message = "\(new.code) added to My Flights"
                     }
@@ -364,6 +364,15 @@ struct FlightDetailView: View {
         }
         .padding(.horizontal, 20)
         .padding(.bottom, 6)
+    }
+
+    /// The departure day at the airport, as the same calendar day on this phone.
+    private func localDate(_ f: Flight) -> Date {
+        var there = Calendar(identifier: .gregorian)
+        there.timeZone = f.dep.timeZone
+        var day = there.dateComponents([.year, .month, .day], from: f.depSched)
+        day.hour = 12
+        return Calendar(identifier: .gregorian).date(from: day) ?? f.depSched
     }
 
     private func connection(for f: Flight) -> Connection? {

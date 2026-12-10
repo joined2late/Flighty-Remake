@@ -161,7 +161,8 @@ final class FlightStore: ObservableObject {
                 }
             } catch {
                 // Count the attempt, so a failing source isn't retried (and charged) on every app open.
-                if let i = flights.firstIndex(where: { $0.id == f.id }) { flights[i].updatedAt = .now }
+                // Being offline isn't an attempt: nothing was charged, so try again as soon as there's a connection.
+                if !(error is URLError), let i = flights.firstIndex(where: { $0.id == f.id }) { flights[i].updatedAt = .now }
                 if isManual { lastError = error.localizedDescription }
             }
         }
@@ -173,7 +174,12 @@ final class FlightStore: ObservableObject {
             return FlightService.isDue(f, now: now) || f.phase(at: now).isAirborne
         }
         for f in friendTargets {
-            let next = try? await FlightService.refresh(f, manual: isManual)
+            var next: Flight?
+            var offline = false
+            do { next = try await FlightService.refresh(f, manual: isManual) } catch {
+                offline = error is URLError
+                if id == f.id { lastError = error.localizedDescription }
+            }
             guard let i = friends.firstIndex(where: { $0.flights.contains { $0.id == f.id } }),
                   let j = friends[i].flights.firstIndex(where: { $0.id == f.id }) else { continue }
             if var next {
@@ -185,14 +191,14 @@ final class FlightStore: ObservableObject {
                     friends[i].flights[j] = next
                     changed += 1
                 }
-            } else {
+            } else if !offline {
                 friends[i].flights[j].updatedAt = .now
             }
         }
         if isManual && id == nil && lastError == nil {
             statusMessage = targets.isEmpty ? "No real flights due for an update" : changed == 0 ? "Everything is up to date" : "\(changed) flight\(changed == 1 ? "" : "s") updated"
         }
-        persist()
+        persist(now: true)
         scheduleBackgroundRefresh()
     }
 
@@ -207,9 +213,22 @@ final class FlightStore: ObservableObject {
 
     // MARK: Saving
 
-    private func persist() {
+    private var publishing: Task<Void, Never>?
+
+    /// Saves at once. Widgets, Live Activities and reminders follow half a second later, so typing a note
+    /// doesn't redo them for every letter (iOS limits how often widgets may reload).
+    private func persist(now: Bool = false) {
         SharedStore.saveFlights(flights)
         SharedStore.saveFriends(friends)
+        publishing?.cancel()
+        if now { publish(); return }
+        publishing = Task {
+            try? await Task.sleep(for: .milliseconds(500))
+            if !Task.isCancelled { publish() }
+        }
+    }
+
+    private func publish() {
         WidgetCenter.shared.reloadAllTimelines()
         LiveActivityManager.sync(flights)
         Notifications.schedule(flights.filter { $0.isActive() }, friends: friends)

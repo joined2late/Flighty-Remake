@@ -48,7 +48,7 @@ export function Prefs({ settings, onClose, onPreview, toast }: { settings: Setti
 
         <div className="cap2">MANAGE</div>
         {item("ma0", "note", "Import and Export", undefined, undefined, <ImportFlights toast={toast} />)}
-        {item("ma1", "download", "Load Sample Flights", undefined, () => { actions.resetDemo(); toast("Sample flights loaded"); onClose(); })}
+        {item("ma1", "download", "Load Sample Flights", undefined, () => { if (confirm("Replace your flights and friends in this browser with sample flights?")) { actions.resetDemo(); toast("Sample flights loaded"); onClose(); } })}
         {item("ma2", "trash", "Remove All Flights", undefined, () => { if (confirm("Remove all your flights and friends from this browser?")) { actions.clearAll(); toast("All flights and friends removed"); onClose(); } })}
 
         <div className="cap2">HELP</div>

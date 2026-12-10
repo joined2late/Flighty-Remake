@@ -36,7 +36,8 @@ extension Flight {
     var airlineName: String { Airlines.find(airline).name }
 
     var depTime: Date { depActual ?? depEst ?? depSched }
-    var arrTime: Date { arrActual ?? arrEst ?? arrSched }
+    /// Without an arrival estimate, a late departure moves the arrival by the same time, so the flight doesn't look landed while it's still flying.
+    var arrTime: Date { arrActual ?? arrEst ?? arrSched.addingTimeInterval(max(0, depTime.timeIntervalSince(depSched))) }
     var duration: TimeInterval { arrTime.timeIntervalSince(depTime) }
 
     /// Minutes late (positive) or early (negative).

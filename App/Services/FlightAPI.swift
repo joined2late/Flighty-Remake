@@ -215,6 +215,7 @@ enum AeroDataBox {
         var req = URLRequest(url: url)
         req.setValue(key, forHTTPHeaderField: "X-RapidAPI-Key")
         req.setValue(host, forHTTPHeaderField: "X-RapidAPI-Host")
+        await pace.wait()
         let (data, resp) = try await URLSession.shared.data(for: req)
         Quota.recordAeroDataBox(resp)
         let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
@@ -249,6 +250,7 @@ enum AeroDataBox {
         var req = URLRequest(url: URL(string: "https://\(host)\(path)")!)
         req.setValue(key, forHTTPHeaderField: "X-RapidAPI-Key")
         req.setValue(host, forHTTPHeaderField: "X-RapidAPI-Host")
+        await pace.wait()
         let (data, resp) = try await URLSession.shared.data(for: req)
         let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
         switch code {
@@ -261,6 +263,9 @@ enum AeroDataBox {
         return try JSONSerialization.jsonObject(with: data)
     }
 
+    /// The free plan allows one request a second, so requests wait their turn.
+    static let pace = Pace()
+
     private static var listings: [String: [Flight]] = [:]
     /// What a route search costs: two half-day listings.
     static let routeCost = 4
@@ -270,8 +275,7 @@ enum AeroDataBox {
         let key = "\(from.iata)-\(date)"
         if listings[key] == nil {
             var all: [Flight] = []
-            for (i, half) in [("00:00", "11:59"), ("12:00", "23:59")].enumerated() {
-                if i > 0 { try? await Task.sleep(for: .seconds(1.1)) }   // the free plan allows one request a second
+            for half in [("00:00", "11:59"), ("12:00", "23:59")] {
                 let path = "/flights/airports/iata/\(from.iata)/\(date)T\(half.0)/\(date)T\(half.1)?direction=Departure&withLeg=true&withCancelled=true&withCodeshared=false&withCargo=false&withPrivate=false"
                 guard let json = try await get(path, cost: 2) as? [String: Any], let list = json["departures"] as? [[String: Any]] else { continue }
                 // Listings leave out the airport they are for.
@@ -428,14 +432,16 @@ enum ADSB {
 
     /// adsb.fi allows one request a second.
     private static let pace = Pace()
-    private actor Pace {
-        private var next = Date.distantPast
-        func wait() async {
-            let start = max(.now, next)
-            next = start.addingTimeInterval(1.1)
-            let delay = start.timeIntervalSinceNow
-            if delay > 0 { try? await Task.sleep(for: .seconds(delay)) }
-        }
+}
+
+/// Spaces requests out to one a second.
+actor Pace {
+    private var next = Date.distantPast
+    func wait() async {
+        let start = max(.now, next)
+        next = start.addingTimeInterval(1.1)
+        let delay = start.timeIntervalSinceNow
+        if delay > 0 { try? await Task.sleep(for: .seconds(delay)) }
     }
 }
 

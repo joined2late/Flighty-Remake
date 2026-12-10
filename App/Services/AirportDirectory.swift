@@ -35,7 +35,7 @@ enum AirportDirectory {
         }
         loading = task
         let result = await task.value
-        table = result
+        if !result.isEmpty { table = result }   // offline: try again next time
         loading = nil
         return result
     }

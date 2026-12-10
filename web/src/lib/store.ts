@@ -1,7 +1,7 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 import type { AppState, Flight, Friend, Settings } from "./types";
 import { seed } from "./demo";
-import { mergeLive, refreshEvery, refreshFlight } from "./api";
+import { mergeLive, OfflineError, refreshEvery, refreshFlight } from "./api";
 import { arrTime } from "./flight";
 import { notify, remind } from "./more";
 
@@ -39,7 +39,10 @@ export function useAppState(): AppState {
 }
 
 export const actions = {
-  addFlight(f: Flight) {
+  /** Adding a flight that is already here keeps what was typed into it (seat, booking code, notes and so on). */
+  addFlight(x: Flight) {
+    const old = state.flights.find((y) => y.id === x.id);
+    const f = old ? { ...x, ...Object.fromEntries((["seat", "seatType", "booking", "cabin", "reason", "notes", "leave", "updates"] as const).map((k) => [k, x[k] ?? old[k]])) } as Flight : x;
     set({ ...state, flights: [f, ...state.flights.filter((x) => x.id !== f.id)] });
   },
   updateFlight(id: string, patch: Partial<Flight>) {
@@ -112,13 +115,17 @@ export async function refreshNow(id: string, manual: boolean): Promise<boolean> 
   const f = find(id);
   if (!f) return false;
   let next: Flight | null = null;
+  let offline = false;
   try {
     next = await refreshFlight(f, manual);
+  } catch (e) {
+    offline = e instanceof OfflineError;
+    throw e;
   } finally {
     // Merge into the copy saved now, so edits made while waiting are kept. A failed try still counts as an
     // attempt, so a failing source isn't asked again (and charged) every minute.
     const latest = find(id);
-    if (latest) {
+    if (latest && !offline) {
       const merged = next ? mergeLive(latest, next) : { ...latest, checkedAt: Date.now() };
       actions.applyUpdate(id, merged);
       const fr = state.friends.find((x) => x.flights.some((y) => y.id === id));

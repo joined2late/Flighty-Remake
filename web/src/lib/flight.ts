@@ -3,7 +3,8 @@ import { bearing, distanceKm, interpolate } from "./geo";
 import { airlineFor } from "../data/airlines";
 
 export const depTime = (f: Flight) => f.depActual ?? f.depEst ?? f.depSched;
-export const arrTime = (f: Flight) => f.arrActual ?? f.arrEst ?? f.arrSched;
+/** Without an arrival estimate, a late departure moves the arrival by the same time, so the flight doesn't look landed while it's still flying. */
+export const arrTime = (f: Flight) => f.arrActual ?? f.arrEst ?? f.arrSched + Math.max(0, depTime(f) - f.depSched);
 export const flightCode = (f: Flight) => `${f.airline} ${f.number}`;
 export const airlineName = (f: Flight) => airlineFor(f.airline).name;
 
@@ -30,7 +31,7 @@ export function progress(f: Flight, now: number): number {
   const p = phase(f, now);
   if (p === "landed") return 1;
   if (p === "scheduled" || p === "boarding" || p === "cancelled") return 0;
-  if (f.live && f.live.source !== "estimate") {
+  if (f.live && f.live.source !== "estimate" && now - f.live.at < 20 * 60_000) {
     const total = distanceKm(f.dep, f.arr);
     const left = distanceKm(f.live, f.arr);
     if (total > 0) return Math.min(1, Math.max(0, 1 - left / total));

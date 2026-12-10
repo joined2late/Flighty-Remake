@@ -61,7 +61,7 @@ struct FlightMap: UIViewRepresentable {
         }
     }
 
-    final class Airport: MKPointAnnotation { var labelled = false }
+    final class Airport: MKPointAnnotation { var labelled = false; var labelOnLeft = false }
     final class Plane: MKPointAnnotation { var flightId = ""; var heading = 0.0 }
     final class Route: MKGeodesicPolyline { var dashed = false; var thin = false }
 
@@ -71,6 +71,7 @@ struct FlightMap: UIViewRepresentable {
         var satellite = false
         private var drawn = ""
         private var tiles: MKTileOverlay?
+        private var radarOn = false
 
         func draw(_ flights: [Flight], mode: Mode, on map: MKMapView) {
             let now = Date.now
@@ -87,6 +88,8 @@ struct FlightMap: UIViewRepresentable {
                 for (p, at) in [(f.dep, dep), (f.arr, arr)] where seen.insert(p.iata).inserted {
                     let a = Airport(); a.coordinate = at; a.title = p.iata; a.subtitle = p.city
                     a.labelled = mode == .live && flights.count == 1
+                    let east = (f.arr.lon - f.dep.lon + 540).truncatingRemainder(dividingBy: 360) - 180
+                    a.labelOnLeft = (p.iata == f.arr.iata) == (east > 0)
                     map.addAnnotation(a)
                 }
                 if mode == .live, f.phase(at: now).isAirborne {
@@ -114,7 +117,7 @@ struct FlightMap: UIViewRepresentable {
                 return
             }
             // Room on the right for the city label and the map buttons.
-            let pad = UIEdgeInsets(top: 80, left: 30, bottom: bottomInset + 25, right: flights.count == 1 ? 165 : 70)
+            let pad = UIEdgeInsets(top: 80, left: 30, bottom: bottomInset + 25, right: 80)
             let rects = flights.map { f -> MKMapRect in
                 let a = CLLocationCoordinate2D(latitude: f.dep.lat, longitude: f.dep.lon), b = CLLocationCoordinate2D(latitude: f.arr.lat, longitude: f.arr.lon)
                 return MKGeodesicPolyline(coordinates: [a, b], count: 2).boundingMapRect
@@ -140,11 +143,12 @@ struct FlightMap: UIViewRepresentable {
         /// Latest RainViewer frame (free, no key).
         func setRadar(_ on: Bool, on map: MKMapView) {
             if let tiles { map.removeOverlay(tiles); self.tiles = nil }
+            radarOn = on
             guard on else { return }
             Task { @MainActor in
                 struct Maps: Decodable { struct R: Decodable { let past: [F] }; struct F: Decodable { let path: String }; let host: String; let radar: R }
                 guard let (data, _) = try? await URLSession.shared.data(from: URL(string: "https://api.rainviewer.com/public/weather-maps.json")!),
-                      let m = try? JSONDecoder().decode(Maps.self, from: data), let frame = m.radar.past.last, self.tiles == nil else { return }
+                      let m = try? JSONDecoder().decode(Maps.self, from: data), let frame = m.radar.past.last, self.radarOn, self.tiles == nil else { return }
                 let t = MKTileOverlay(urlTemplate: "\(m.host)\(frame.path)/256/{z}/{x}/{y}/2/1_1.png")
                 t.maximumZ = 7
                 t.canReplaceMapContent = false
@@ -184,9 +188,9 @@ struct FlightMap: UIViewRepresentable {
             let v = map.dequeueReusableAnnotationView(withIdentifier: "airport") ?? MKAnnotationView(annotation: a, reuseIdentifier: "airport")
             v.annotation = a
             if a.labelled {
-                let image = Self.capsule(a.subtitle ?? "", a.title ?? "")
+                let image = Self.capsule(a.subtitle ?? "", a.title ?? "", left: a.labelOnLeft)
                 v.image = image
-                v.centerOffset = CGPoint(x: image.size.width / 2 - 9, y: 0)
+                v.centerOffset = CGPoint(x: (image.size.width / 2 - 9) * (a.labelOnLeft ? -1 : 1), y: 0)
             } else {
                 v.image = Self.dot(a.title ?? "")
                 v.centerOffset = CGPoint(x: 0, y: 9)
@@ -217,20 +221,21 @@ struct FlightMap: UIViewRepresentable {
         }
 
         /// White airport dot with a blue ring, then a blue "Sydney | SYD" label.
-        private static func capsule(_ city: String, _ code: String) -> UIImage {
+        private static func capsule(_ city: String, _ code: String, left: Bool) -> UIImage {
             let big: [NSAttributedString.Key: Any] = [.font: UIFont.systemFont(ofSize: 13, weight: .medium), .foregroundColor: UIColor.white]
             let small: [NSAttributedString.Key: Any] = [.font: UIFont.systemFont(ofSize: 11, weight: .semibold), .foregroundColor: UIColor.white]
             let c = city as NSString, k = code as NSString
             let cw = ceil(c.size(withAttributes: big).width) + 14, kw = ceil(k.size(withAttributes: small).width) + 12
+            let x0: CGFloat = left ? 0 : 22, dot: CGFloat = left ? cw + kw + 5 : 1
             return UIGraphicsImageRenderer(size: CGSize(width: 22 + cw + kw, height: 24)).image { ctx in
                 let g = ctx.cgContext
-                UIColor(FlightMap.routeBlue).setFill(); g.fillEllipse(in: CGRect(x: 1, y: 4, width: 16, height: 16))
-                UIColor.white.setFill(); g.fillEllipse(in: CGRect(x: 4, y: 7, width: 10, height: 10))
-                UIBezierPath(roundedRect: CGRect(x: 22, y: 1, width: cw + kw, height: 22), cornerRadius: 6).addClip()
-                UIColor(red: 0.23, green: 0.55, blue: 1, alpha: 1).setFill(); g.fill(CGRect(x: 22, y: 0, width: cw, height: 24))
-                UIColor(red: 0.14, green: 0.39, blue: 0.79, alpha: 1).setFill(); g.fill(CGRect(x: 22 + cw, y: 0, width: kw, height: 24))
-                c.draw(at: CGPoint(x: 29, y: 4), withAttributes: big)
-                k.draw(at: CGPoint(x: 28 + cw, y: 5.5), withAttributes: small)
+                UIColor(FlightMap.routeBlue).setFill(); g.fillEllipse(in: CGRect(x: dot, y: 4, width: 16, height: 16))
+                UIColor.white.setFill(); g.fillEllipse(in: CGRect(x: dot + 3, y: 7, width: 10, height: 10))
+                UIBezierPath(roundedRect: CGRect(x: x0, y: 1, width: cw + kw, height: 22), cornerRadius: 6).addClip()
+                UIColor(red: 0.23, green: 0.55, blue: 1, alpha: 1).setFill(); g.fill(CGRect(x: x0, y: 0, width: cw, height: 24))
+                UIColor(red: 0.14, green: 0.39, blue: 0.79, alpha: 1).setFill(); g.fill(CGRect(x: x0 + cw, y: 0, width: kw, height: 24))
+                c.draw(at: CGPoint(x: x0 + 7, y: 4), withAttributes: big)
+                k.draw(at: CGPoint(x: x0 + 6 + cw, y: 5.5), withAttributes: small)
             }
         }
 
