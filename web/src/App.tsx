@@ -162,7 +162,7 @@ export default function App() {
 
   return (
     <ChromeCtx.Provider value={chrome}>
-    <div className="shell">
+    <div className={`shell ${device === "app" ? "in-app" : ""}`}>
       <div className="controls">
         <div className="seg">
           {([["app", "App"], ["home", "Home Screen"], ["lock", "Lock Screen"]] as const).map(([k, l]) => (

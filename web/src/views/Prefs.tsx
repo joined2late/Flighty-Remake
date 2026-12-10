@@ -3,7 +3,7 @@ import type { Flight, Settings } from "../lib/types";
 import { actions, isActive } from "../lib/store";
 import { getKey, hasAnyKey, setKey, SOURCES, used, type LiveSource } from "../lib/api";
 import { arrDelay, depDelay, delayTone, toneColor } from "../lib/flight";
-import { airportFor } from "../data/airports";
+import { airportFor, regionOf, REGIONS } from "../data/airports";
 import { Sheet, Switch } from "../components/UI";
 import { AirportDelayCard, ImportFlights } from "./More";
 import { Chevron, Icon } from "../components/Icons";
@@ -117,8 +117,7 @@ export function Airports({ flights, now, onClose, onOpen }: { flights: Flight[];
     byAirport.set(f.dep.iata, [...(byAirport.get(f.dep.iata) ?? []), { f, delay: depDelay(f) }]);
     byAirport.set(f.arr.iata, [...(byAirport.get(f.arr.iata) ?? []), { f, delay: arrDelay(f) }]);
   });
-  const REG: Record<string, string> = { AU: "Pacific", NZ: "Pacific", FJ: "Pacific", US: "North America", CA: "North America", GB: "Europe", FR: "Europe", DE: "Europe", SG: "Asia", MY: "Asia", JP: "Asia", HK: "Asia", AE: "Middle East" };
-  const rows = [...byAirport.entries()].filter(([k]) => region === "All" || REG[airportFor(k)?.country ?? ""] === region);
+  const rows = [...byAirport.entries()].filter(([k]) => region === "All" || regionOf(k) === region);
   const issues = rows.filter(([, v]) => v.some((x) => x.delay >= 15));
   const ok = rows.filter(([, v]) => !v.some((x) => x.delay >= 15));
   const row = ([code, v]: [string, { f: Flight; delay: number }[]]) => {
@@ -143,7 +142,7 @@ export function Airports({ flights, now, onClose, onOpen }: { flights: Flight[];
   return (
     <Sheet title="Airports" onClose={onClose}>
       <div className="filterrow">
-        {["All", "Pacific", "Asia", "North America", "Europe", "Middle East"].map((r) => <button key={r} className={region === r ? "on" : ""} onClick={() => setRegion(r)}>{r}</button>)}
+        {["All", ...REGIONS].map((r) => <button key={r} className={region === r ? "on" : ""} onClick={() => setRegion(r)}>{r}</button>)}
       </div>
       {rows.length === 0 && <div className="empty" style={{ paddingTop: 60 }}><b>No Airports Yet</b><span>Airports from your upcoming flights appear here.</span></div>}
       {issues.length > 0 && <><div className="apsec">Delays</div><div className="apsub">Airports where one of your flights is late</div>{issues.map(row)}</>}

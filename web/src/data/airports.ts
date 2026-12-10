@@ -128,3 +128,15 @@ export function findAirports(query: string, max = 6): Airport[] {
   const rest = worldwide.filter((a) => a !== code && (a.iata.toLowerCase().startsWith(s) || a.city.toLowerCase().includes(s) || a.name.toLowerCase().includes(s)));
   return [...(code ? [code] : []), ...rest].slice(0, max);
 }
+
+export const REGIONS = ["Pacific", "Asia", "Europe", "Middle East", "North America", "Latin America", "Africa"];
+const MIDDLE_EAST = new Set(["AE", "SA", "QA", "KW", "BH", "OM", "IR", "IQ", "IL", "JO", "LB", "SY", "YE", "PS"]);
+const NORTH_AMERICA = new Set(["US", "CA", "PM", "GL", "BM"]);
+/** The part of the world an airport is in, from its country and time zone. */
+export function regionOf(iata: string): string | undefined {
+  const a = airportFor(iata);
+  if (!a) return undefined;
+  if (MIDDLE_EAST.has(a.country)) return "Middle East";
+  if (NORTH_AMERICA.has(a.country)) return "North America";
+  return ({ Australia: "Pacific", Pacific: "Pacific", Asia: "Asia", Indian: "Asia", Europe: "Europe", Atlantic: "Europe", Africa: "Africa", America: "Latin America" } as Record<string, string>)[a.tz.split("/")[0]];
+}

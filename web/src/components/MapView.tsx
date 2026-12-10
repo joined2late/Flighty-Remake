@@ -244,6 +244,9 @@ function setAir(m: maplibregl.Map, theme: "light" | "dark") {
   });
 }
 
+/** The land colour each map should end up with (the theme or style can change while tiles are loading). */
+const landColour = new WeakMap<maplibregl.Map, string>();
+
 /** Physical-map colours like Apple Maps' standard style: bright green land, saturated blue sea. */
 function recolour(m: maplibregl.Map, theme: "light" | "dark", look: "standard" | "muted" | "passport") {
   if (look === "passport") {
@@ -262,7 +265,10 @@ function recolour(m: maplibregl.Map, theme: "light" | "dark", look: "standard" |
   const bright = look === "standard";
   const land = dark ? (bright ? "#24402c" : "#2a2d33") : bright ? "#bfe08a" : "#f1efe9";
   const sea = dark ? (bright ? "#0c2c55" : "#0d1b2e") : bright ? "#3d98e8" : "#a9cdf0";
-  paint("background", "background-color", land);
+  // Sea first: the tiles only hold water shapes, so an empty globe would otherwise be all land until they arrive.
+  paint("background", "background-color", m.areTilesLoaded() ? land : sea);
+  landColour.set(m, land);
+  m.once("idle", () => paint("background", "background-color", landColour.get(m) ?? land));
   paint("water", "fill-color", sea);
   paint("waterway", "line-color", sea);
   for (const id of ["landcover_wood", "landuse_park", "landcover_grass", "park"]) paint(id, "fill-color", dark ? "#2c4a33" : bright ? "#9fd36f" : "#e3ead8");
@@ -275,7 +281,10 @@ function recolour(m: maplibregl.Map, theme: "light" | "dark", look: "standard" |
     const water = id.startsWith("water");
     paint(id, "text-color", water ? (dark ? "#6f8fb8" : "#1c5aa6") : dark ? "#c8ccd6" : "#3d3d3d");
     paint(id, "text-halo-color", dark ? "rgba(0,0,0,.6)" : "rgba(255,255,255,.7)");
-    m.setLayoutProperty(id, "text-field", ["coalesce", ["get", "name:en"], ["get", "name_en"], ["get", "name"]]);
+  }
+  // Place names in English only (the base style shows two languages, one above the other).
+  for (const l of m.getStyle().layers ?? []) {
+    if (l.type === "symbol" && /name/.test(JSON.stringify(l.layout?.["text-field"] ?? ""))) m.setLayoutProperty(l.id, "text-field", ["coalesce", ["get", "name:en"], ["get", "name_en"], ["get", "name"]]);
   }
 }
 

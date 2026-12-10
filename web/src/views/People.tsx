@@ -6,9 +6,9 @@ import { airlineFor, parseFlightNumber } from "../data/airlines";
 import { airportFor } from "../data/airports";
 import { localDate } from "../lib/demo";
 import { searchFlights } from "../lib/api";
-import { friendFlight } from "../lib/more";
+import { friendFlight, shareLink } from "../lib/more";
 import { EditFriend, YearReview } from "./More";
-import { actions } from "../lib/store";
+import { actions, useAppState } from "../lib/store";
 import { AirlineBadge } from "../components/AirlineBadge";
 import { FlightCard, Scaffold, ShareChip, Sheet, SheetHeader, useChrome } from "../components/UI";
 import { AircraftArt } from "../components/AircraftArt";
@@ -20,9 +20,17 @@ const initials = (n: string) => n.split(/\s+/).map((w) => w[0]).join("").slice(0
 
 /* ------------------------------------------------------------------ Friends */
 
+/** My next flights, one line and one link each. */
+function myFlightsText(flights: Flight[], now: number, name?: string): string {
+  const next = flights.filter((f) => arrTime(f) > now).sort((a, b) => depTime(a) - depTime(b)).slice(0, 5);
+  if (!next.length) return "No upcoming flights";
+  return next.map((f) => `${f.airline} ${f.number} ${f.dep.city} to ${f.arr.city}, ${fmtDate(f.depSched, f.dep.tz)}\n${shareLink(f, name)}`).join("\n\n");
+}
+
 export function Friends({ friends, now, theme, onOpen }: {
   friends: Friend[]; now: number; theme: "light" | "dark"; onOpen: (friendId: string) => void; onExpand?: () => void;
 }) {
+  const { flights: mine, settings: { name: myName } } = useAppState();
   const [intro, setIntro] = useState(false);
   const [jump, setJump] = useState(false);
   const [sel, setSel] = useState<string | null>(null);
@@ -89,7 +97,7 @@ export function Friends({ friends, now, theme, onOpen }: {
             ))}
             <div className="sep" />
             <button onClick={() => { setJump(false); setIntro(true); }}><Icon name="personPlus" size={18} /> Add Friend</button>
-            <button onClick={() => { setJump(false); c.share("Follow my flights on Window Seat"); }}><Share size={18} /> Share My Flights</button>
+            <button onClick={() => { setJump(false); c.share(myFlightsText(mine, now, myName)); }}><Share size={18} /> Share My Flights</button>
           </div>
         </>, document.querySelector(".phone")!
       )}
