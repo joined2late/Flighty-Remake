@@ -137,13 +137,14 @@ export function SheetHeader({ title, shareText, extra }: { title: string; shareT
 }
 
 /** Vertical glass capsule over the map: map style, weather layers, then airports (home) or fit route (flight). */
-export function MapControls({ onFit }: { onFit?: () => void }) {
+export function MapControls({ onFit, wide, onWide }: { onFit?: () => void; wide: boolean; onWide: () => void }) {
   const c = useChrome();
   return (
     <div className="mapctl">
       <div className="cap">
         <button onClick={c.toggleMapStyle} aria-label="Map style"><Icon name="globe" size={21} strokeWidth={2} /></button>
         <button onClick={c.openWeather} aria-label="Weather layers" className={c.radar ? "on" : ""}><Icon name="cloud" size={21} strokeWidth={2} /></button>
+        <button onClick={onWide} aria-label={wide ? "Show the list" : "Bigger map"}><Icon name={wide ? "shrink" : "enlarge"} size={20} strokeWidth={2} /></button>
         {onFit && <button onClick={onFit} aria-label="Fit route"><Locate size={19} /></button>}
       </div>
       {!onFit && <button className="solo" onClick={c.openAirports} aria-label="Airports"><Icon name="tower" size={21} strokeWidth={2} /></button>}
@@ -160,15 +161,17 @@ export function Scaffold({ flights, now, theme, mode = "active", selectedId, onS
   const [fitKey, setFitKey] = useState(0);
   const scroller = useRef<HTMLDivElement>(null);
   const [full, setFull] = useState(false);
+  /** Sheet pushed down so the globe fills the screen. */
+  const [wide, setWide] = useState(false);
   return (
     <div className="screen">
-      <div className="map">
-        <MapView flights={flights} now={now} selectedId={selectedId} bottomInset={470} style={mode} theme={theme} onSelect={onSelect}
+      <div className="map" style={{ height: wide ? 790 : 430 }}>
+        <MapView flights={flights} now={now} selectedId={selectedId} bottomInset={wide ? 110 : 70} style={mode} theme={theme} onSelect={onSelect}
           look={c?.mapStyle ?? "standard"} radar={c?.radar ?? false} refit={fitKey} />
       </div>
-      <MapControls onFit={onFit ? () => { setFitKey((k) => k + 1); scroller.current?.scrollTo({ top: 0, behavior: "smooth" }); } : undefined} />
-      <div className="scroller" ref={scroller} onScroll={(e) => setFull((e.target as HTMLDivElement).scrollTop > 330)}>
-        <div className="map-spacer" />
+      <MapControls wide={wide} onWide={() => { setWide(!wide); scroller.current?.scrollTo({ top: 0 }); }} onFit={onFit ? () => { setFitKey((k) => k + 1); scroller.current?.scrollTo({ top: 0, behavior: "smooth" }); } : undefined} />
+      <div className="scroller" ref={scroller} onScroll={(e) => setFull((e.target as HTMLDivElement).scrollTop > (wide ? 650 : 330))}>
+        <div className="map-spacer" style={{ height: wide ? 700 : undefined }} />
         <div className={`panel ${full ? "full" : ""}`}>
           {pinned && <div className={`pinned ${full ? "stuck" : ""}`}>{pinned}</div>}
           {children}

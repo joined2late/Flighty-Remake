@@ -11,8 +11,11 @@
 }
 
 /* Map + one floating sheet */
-.map { height: 100%; }
-.map-spacer { height: 372px; pointer-events: none; }
+.map { height: 100%; background: radial-gradient(circle at 50% 22%, #d9ecff, #7fb4ec 70%); }
+[data-theme="dark"] .map { background: radial-gradient(circle at 50% 22%, #14233f, #04070f 70%); }
+.map .map { background: none; }
+[data-theme="dark"] .map .map { background: none; }
+.map-spacer { height: 372px; pointer-events: none; transition: height .35s cubic-bezier(.2,.8,.2,1); }
 .scroller { pointer-events: none; z-index: 2; }
 .maplibregl-ctrl-attrib.maplibregl-compact-show { padding-right: 24px; }
 .maplibregl-ctrl-attrib-inner { display: none; }

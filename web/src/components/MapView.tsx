@@ -62,17 +62,19 @@ export function MapView({ flights, now, selectedId, bottomInset, style = "active
       style: STYLES[themeRef.current],
       center: [140, -15],
       zoom: 1.8,
+      minZoom: 0.2,
+      maxPitch: 60,
+      dragRotate: true,
+      touchPitch: true,
       attributionControl: { compact: true },
       pitchWithRotate: false,
     });
     map.current = m;
     if (import.meta.env.DEV) (window as unknown as { __map: maplibregl.Map }).__map = m;
     m.on("style.load", () => {
-      try {
-        m.setProjection({ type: "mercator" });
-      } catch {
-        /* older renderers are flat already */
-      }
+      // A real globe: spin it any way, zoom in and it flattens into a street map.
+      m.setProjection({ type: lookRef.current === "passport" ? "mercator" : "globe" });
+      setAir(m, themeRef.current);
       recolour(m, themeRef.current, lookRef.current);
       m.addSource("remaining", { type: "geojson", data: empty() });
       m.addSource("flown", { type: "geojson", data: empty() });
@@ -215,7 +217,7 @@ export function MapView({ flights, now, selectedId, bottomInset, style = "active
     });
 
     // Re-frame when what is shown changes (not on every clock tick).
-    const key = `${style}|${selectedId ?? ""}|${shown.map((f) => f.id).join(",")}|${Math.round(bottomInset / 40)}`;
+    const key = `${style}|${selectedId ?? ""}|${shown.map((f) => f.id).join(",")}|${bottomInset}`;
     if (key !== lastFit.current && allPts.length) {
       lastFit.current = key;
       const b = new maplibregl.LngLatBounds(allPts[0], allPts[0]);
@@ -231,6 +233,15 @@ export function MapView({ flights, now, selectedId, bottomInset, style = "active
   }
 
   return <div ref={el} className="map" />;
+}
+
+/** Thin glowing edge around the globe. */
+function setAir(m: maplibregl.Map, theme: "light" | "dark") {
+  m.setSky({
+    "sky-color": theme === "dark" ? "#0a1830" : "#8cc4ff", "horizon-color": theme === "dark" ? "#2a5ea8" : "#ffffff",
+    "sky-horizon-blend": 0.5, "horizon-fog-blend": 0.5, "fog-ground-blend": 1,
+    "atmosphere-blend": ["interpolate", ["linear"], ["zoom"], 0, 0.8, 4, 0.5, 6, 0],
+  });
 }
 
 /** Physical-map colours like Apple Maps' standard style: bright green land, saturated blue sea. */
