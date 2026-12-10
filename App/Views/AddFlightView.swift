@@ -23,7 +23,10 @@ struct SearchFlightsView: View {
     @State private var manualRoute: (from: String, to: String)?
     @State private var showManual = false
     @State private var forFriend = false
-    @State private var findRoute = false
+    /// Find by Route, starting from an airport when one was tapped.
+    private struct RouteStart: Identifiable { let from: Place?; var id: String { from?.iata ?? "" } }
+    @State private var routeStart: RouteStart?
+    @State private var airports: [Place] = []
     /// A friend's flight waiting for "Whose flight?".
     @State private var friendFlight: Flight?
     @FocusState private var focused: Bool
@@ -65,7 +68,13 @@ struct SearchFlightsView: View {
                     .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { showKeys = false } } }
             }
         }
-        .sheet(isPresented: $findRoute) { RouteSearchSheet { add($0) }.environmentObject(store) }
+        .sheet(item: $routeStart) { start in RouteSearchSheet(from: start.from) { add($0) }.environmentObject(store) }
+        .task(id: query) {
+            let q = query.trimmingCharacters(in: .whitespaces)
+            guard q.count >= 2, parsed == nil else { airports = []; return }
+            try? await Task.sleep(for: .milliseconds(200))
+            if !Task.isCancelled { airports = await AirportDirectory.search(q) }
+        }
         .sheet(item: $friendFlight) { ChooseFriendSheet(flight: $0).environmentObject(store) }
         .sheet(isPresented: $showCalendar) {
             DatePicker("Departure date", selection: $pickDate, displayedComponents: .date)
@@ -75,7 +84,8 @@ struct SearchFlightsView: View {
         }
         .onAppear {
             // Screenshot mode: a real search, as it looks before a key is added.
-            if UserDefaults.standard.string(forKey: "screen") == "route" { findRoute = true; return }
+            if UserDefaults.standard.string(forKey: "screen") == "route" { routeStart = RouteStart(from: nil); return }
+            if UserDefaults.standard.string(forKey: "screen") == "searchCity" { query = "Lond"; return }
             if UserDefaults.standard.string(forKey: "screen") == "knownRoute" {
                 step = .date("QF", "1"); choose(.now)
             } else {
@@ -142,7 +152,7 @@ struct SearchFlightsView: View {
                 airlineRow(Airlines.find(item.element), first: item.offset == 0)
             }
             caption("MORE")
-            row("point.topleft.down.to.point.bottomright.curvepath", "Find by Route", "Every flight between two airports") { findRoute = true }
+            row("point.topleft.down.to.point.bottomright.curvepath", "Find by Route", "Every flight between two airports") { routeStart = RouteStart(from: nil) }
             row("number.square", "Find by Flight Number", nil) { focused = true }
             row("square.and.pencil", "Add Manually", "For flights search can't find") { showManual = true }
         } else {
@@ -166,8 +176,25 @@ struct SearchFlightsView: View {
             let up = q.uppercased()
             let airlines = parsed != nil ? [] : Airlines.all.filter { $0.name.uppercased().contains(up) || $0.iata.hasPrefix(up) || $0.icao.hasPrefix(up) }.prefix(5)
             ForEach(Array(airlines.enumerated()), id: \.element.iata) { item in airlineRow(item.element, first: item.offset == 0) }
-            if parsed == nil && airlines.isEmpty {
-                Text("Type an airline and a flight number, like QF1 or VA815.").foregroundStyle(.secondary).padding(.vertical, 14)
+            if parsed == nil {
+                ForEach(airports, id: \.iata) { p in
+                    Button { routeStart = RouteStart(from: p) } label: {
+                        HStack(spacing: 14) {
+                            Image(systemName: "building.columns").font(.title3).frame(width: 34)
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text(p.name).font(.body)
+                                Text("\(p.iata) • \(p.city) • Flights from here").font(.subheadline).foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                        }
+                        .padding(.vertical, 10)
+                        .contentShape(.rect)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            if parsed == nil && airlines.isEmpty && airports.isEmpty {
+                Text("Type a flight number like QF1, an airline, or a city or airport.").foregroundStyle(.secondary).padding(.vertical, 14)
             }
             missing("Something missing?")
         }

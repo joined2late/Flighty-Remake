@@ -190,7 +190,7 @@ jobs:
           mkdir -p shots
           for look in light dark; do
             xcrun simctl ui "$DEVICE" appearance "$look"
-            for screen in flights detail search friends passport settings passportStats delayReport share friendIntro prefs knownRoute aircraft route editFriend review sharedFlight; do
+            for screen in flights detail search friends passport settings passportStats delayReport share friendIntro prefs knownRoute aircraft route editFriend review sharedFlight searchCity airports; do
               xcrun simctl terminate "$DEVICE" com.windowseat.app || true
               xcrun simctl launch "$DEVICE" com.windowseat.app -screen "$screen" -appearance "$look"
               sleep 12

@@ -294,35 +294,39 @@ export function Detail({ f, now, settings, theme, readOnly, onBack, onDelete, to
 
         <Card style={{ marginTop: 18 }}>
           <button onClick={toggleTimetable} aria-expanded={timetable} style={{ display: "flex", alignItems: "center", width: "100%", textAlign: "left" }}>
-            <span style={{ flex: 1 }}><span className="ctitle" style={{ display: "block" }}>Detailed Timetable</span><span className="csub" style={{ display: "block" }}>Scheduled and Estimated</span></span>
+            <span style={{ flex: 1 }}><span className="ctitle" style={{ display: "block" }}>Detailed Timetable</span><span className="csub" style={{ display: "block" }}>Scheduled, Estimated, Predicted and Actual</span></span>
             <span style={{ display: "grid", color: "var(--ter)", transition: "transform .25s", transform: timetable ? "rotate(-90deg)" : "rotate(90deg)" }}><Chevron size={15} /></span>
           </button>
           {timetable && <><div className="tt">
             {(() => {
-              const row = (k: string, s: number | string, e: number | string, tz: string, good: boolean) => (
+              const row = (k: string, s: number | string, e: number | string, tz: string, good: boolean, actual = false) => (
                 <>
                   <div className="k">{k}</div>
                   <div className="v"><span>Scheduled</span>{typeof s === "number" ? fmtTime(s, tz) : s}</div>
-                  <div className="v"><span>Estimated</span><b style={{ fontWeight: 400, color: good ? "var(--gtext)" : "var(--orange)" }}>{typeof e === "number" ? fmtTime(e, tz) : e}</b></div>
+                  <div className="v"><span>{actual ? "Actual" : "Estimated"}</span><b style={{ fontWeight: 400, color: good ? "var(--gtext)" : "var(--orange)" }}>{typeof e === "number" ? fmtTime(e, tz) : e}</b></div>
                 </>
               );
+              const predicted = (t: number | undefined, tz: string, known: boolean) => t !== undefined && !known && <><div className="k" /><div className="v" /><div className="v"><span>Predicted</span>{fmtTime(t, tz)}</div></>;
               const taxiOut = 15 * 60_000, taxiIn = 8 * 60_000;
+              const off = f.takeOff ?? depTime(f) + taxiOut, down = f.landing ?? arrTime(f) - taxiIn;
               return (
                 <>
                   <div className="cap first">DEPART</div>
-                  {row("Gate Departure", f.depSched, depTime(f), f.dep.tz, depDelay(f) < 15)}
-                  {row("Take Off", f.depSched + taxiOut, depTime(f) + taxiOut, f.dep.tz, depDelay(f) < 15)}
+                  {row("Gate Departure", f.depSched, depTime(f), f.dep.tz, depDelay(f) < 15, !!f.depActual)}
+                  {predicted(f.depPredicted, f.dep.tz, !!f.depActual)}
+                  {row("Take Off", f.depSched + taxiOut, off, f.dep.tz, depDelay(f) < 15, !!f.takeOff)}
                   <div className="cap">ARRIVE</div>
-                  {row("Landing", f.arrSched - taxiIn, arrTime(f) - taxiIn, f.arr.tz, arrDelay(f) < 15)}
-                  {row("Gate Arrival", f.arrSched, arrTime(f), f.arr.tz, arrDelay(f) < 15)}
+                  {row("Landing", f.arrSched - taxiIn, down, f.arr.tz, arrDelay(f) < 15, !!f.landing)}
+                  {row("Gate Arrival", f.arrSched, arrTime(f), f.arr.tz, arrDelay(f) < 15, !!f.arrActual)}
+                  {predicted(f.arrPredicted, f.arr.tz, !!f.arrActual)}
                   <div className="cap">TOTALS</div>
-                  {row("Air Time", fmtDuration(f.arrSched - f.depSched - taxiOut - taxiIn), fmtDuration(total - taxiOut - taxiIn), f.arr.tz, true)}
-                  {row("Total Time", fmtDuration(f.arrSched - f.depSched), fmtDuration(total), f.arr.tz, arrDelay(f) < 15)}
+                  {row("Air Time", fmtDuration(f.arrSched - f.depSched - taxiOut - taxiIn), fmtDuration(down - off), f.arr.tz, true, !!f.takeOff && !!f.landing)}
+                  {row("Total Time", fmtDuration(f.arrSched - f.depSched), fmtDuration(total), f.arr.tz, arrDelay(f) < 15, !!f.arrActual)}
                 </>
               );
             })()}
           </div>
-          <div className="sec" style={{ fontSize: 13, marginTop: 12 }}>Take off and landing use typical taxi times.</div></>}
+          {!(f.takeOff && f.landing) && <div className="sec" style={{ fontSize: 13, marginTop: 12 }}>Estimated take off and landing use typical taxi times.</div>}</>}
         </Card>
 
         <Card style={{ marginTop: 18 }}>
@@ -330,9 +334,11 @@ export function Detail({ f, now, settings, theme, readOnly, onBack, onDelete, to
             <AirlineBadge code={f.airline} size={40} />
             <div><div className="ctitle" style={{ fontSize: 22 }}>{airline.name}</div></div>
           </div>
-          <div className="abtns">
-            <a href={`https://duckduckgo.com/?q=!ducky+${encodeURIComponent(airline.name + " official site")}`} target="_blank" rel="noreferrer">WEBSITE</a>
-            <a href={`https://x.com/search?q=${encodeURIComponent(airline.name)}`} target="_blank" rel="noreferrer">X / TWITTER</a>
+          <div className="abtns" style={{ flexWrap: "wrap" }}>
+            <a style={{ flexBasis: "45%" }} href={`https://duckduckgo.com/?q=${encodeURIComponent(airline.name + " customer service phone number")}`} target="_blank" rel="noreferrer">CONTACT</a>
+            <a style={{ flexBasis: "45%" }} href={`https://duckduckgo.com/?q=!ducky+${encodeURIComponent(airline.name + " official site")}`} target="_blank" rel="noreferrer">WEBSITE</a>
+            <a style={{ flexBasis: "45%" }} href={`https://x.com/search?q=${encodeURIComponent(airline.name)}`} target="_blank" rel="noreferrer">X / TWITTER</a>
+            <a style={{ flexBasis: "45%" }} href={`https://www.facebook.com/search/pages/?q=${encodeURIComponent(airline.name)}`} target="_blank" rel="noreferrer">FACEBOOK</a>
           </div>
           <div className="kv3"><div><span>ICAO</span><b>{airline.icao}</b></div><div><span>IATA</span><b>{airline.iata}</b></div><div><span>Flight</span><b>{f.airline}{f.number}</b></div></div>
         </Card>
@@ -423,6 +429,7 @@ export function Detail({ f, now, settings, theme, readOnly, onBack, onDelete, to
         const tone = delayTone(delay);
         return (
           <Sheet title={ap.name} subtitle={<>{ap.iata} • {ap.city} • {fmtTime(now, ap.tz)} local</>} onClose={() => setAp(null)} className="half small">
+            <StarRow iata={ap.iata} />
             <div className="stack">
               <Card><div className="aprow"><span className="dot" style={{ background: toneColor[tone] }} />{tone === "green" ? "Your flight here is on time" : "Your flight here is delayed"}</div></Card>
               {f.source !== "demo" && <AirportDelayCard iata={ap.iata} />}
@@ -434,6 +441,29 @@ export function Detail({ f, now, settings, theme, readOnly, onBack, onDelete, to
         );
       })()}
     </>
+  );
+}
+
+/** Adds an airport to the favourites in Airports, or removes it. */
+function StarRow({ iata }: { iata: string }) {
+  const on = !!useAppState().settings.favourites?.includes(iata);
+  return <button className="sharechip" style={{ marginBottom: 12 }} aria-pressed={on} onClick={() => actions.toggleFavourite(iata)}><span style={{ color: on ? "#f5b400" : undefined }}>{on ? "★" : "☆"}</span> {on ? "Favourite" : "Add to Favourites"}</button>;
+}
+
+/** Any airport: favourite star, delays, weather and Apple Maps. */
+export function AirportCard({ ap, now, onClose }: { ap: Flight["dep"]; now: number; onClose: () => void }) {
+  const [w, setW] = useState<Weather | null>(null);
+  const { units } = useAppState().settings;
+  useEffect(() => { weatherAt(ap.lat, ap.lon).then(setW); }, [ap.iata]);
+  return (
+    <Sheet title={ap.name} subtitle={<>{ap.iata} • {ap.city} • {fmtTime(now, ap.tz)} local</>} onClose={onClose} className="half small">
+      <StarRow iata={ap.iata} />
+      <div className="stack">
+        <AirportDelayCard iata={ap.iata} />
+        {w && <Card><div className="gk"><span className="ic"><Icon name={weatherIcon(w)} size={28} color={weatherColor(w)} strokeWidth={2} /></span><div><b>Weather now</b><span>{units === "mi" ? `${Math.round(w.temp * 9 / 5 + 32)}°F` : `${Math.round(w.temp)}°C`} and {weatherText(w.code)}</span></div></div></Card>}
+        <a className="card" href={appleMapsAirport(ap)} target="_blank" rel="noreferrer"><div className="gk"><span className="ic"><Icon name="map" size={24} color="var(--blue)" /></span><div><b>Open in Apple Maps</b><span>Terminals, parking and directions</span></div></div></a>
+      </div>
+    </Sheet>
   );
 }
 
@@ -465,7 +495,7 @@ function BookingDetails({ f, onClose, toast }: { f: Flight; onClose: () => void;
       </div>
       <div className="blabel">Seat</div>
       <div className="bfield"><Icon name="seat" size={20} color="var(--sec)" /><input value={seat} onChange={(e) => setSeat(e.target.value)} placeholder="Seat, e.g. 42K" /></div>
-      {chips([["Aisle", <Icon name="seat" size={17} />], ["Middle", <Icon name="seat" size={17} />], ["Window", <Icon name="seat" size={17} />]], type, setType)}
+      {chips([["Aisle", <Icon name="seat" size={17} />], ["Middle", <Icon name="seat" size={17} />], ["Window", <Icon name="seat" size={17} />], ["Pilot", null], ["Captain", null], ["Jumpseat", null]], type, setType)}
       <div className="blabel">Class</div>
       {chips([["Economy", <span className="lt">E</span>], ["Premium Economy", <span className="lt">E+</span>], ["Business", <span className="lt">B</span>], ["First Class", <span className="lt">F</span>], ["Private", <span className="lt">P</span>]], cabin, setCabin)}
       <div className="blabel">Reason</div>

@@ -333,14 +333,17 @@ enum AeroDataBox {
         return Flight(
             id: flightId(airline, number, dep, depSched), airline: airline, number: number, dep: dep, arr: arr,
             depSched: depSched, depEst: depRev,
-            depActual: departed ? (APIDate.utc(i.departure.runwayTime?.utc) ?? depRev) : nil,
+            depActual: departed ? (depRev ?? APIDate.utc(i.departure.runwayTime?.utc)) : nil,
             arrSched: arrSched, arrEst: arrRev,
-            arrActual: landed ? (APIDate.utc(i.arrival.runwayTime?.utc) ?? arrRev) : nil,
+            arrActual: landed ? (arrRev ?? APIDate.utc(i.arrival.runwayTime?.utc)) : nil,
             depTerminal: i.departure.terminal, depGate: i.departure.gate,
             arrTerminal: i.arrival.terminal, arrGate: i.arrival.gate, baggage: i.arrival.baggageBelt,
             aircraftModel: i.aircraft?.model, aircraftReg: i.aircraft?.reg, icao24: i.aircraft?.modeS?.lowercased(),
             apiStatus: status, live: live, distanceKm: i.greatCircleDistance?.km,
-            source: .aerodatabox, updatedAt: .now)
+            source: .aerodatabox, updatedAt: .now,
+            takeOff: departed ? APIDate.utc(i.departure.runwayTime?.utc) : nil,
+            landing: landed ? APIDate.utc(i.arrival.runwayTime?.utc) : nil,
+            depPredicted: APIDate.utc(i.departure.predictedTime?.utc), arrPredicted: APIDate.utc(i.arrival.predictedTime?.utc))
     }
 }
 

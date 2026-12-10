@@ -22,6 +22,8 @@ struct RootView: View {
     @State private var showPrefs = false
     @State private var shared: SharedItem?
     @State private var showReview = false
+    /// Screenshot mode only; the app opens Airports from the map.
+    @State private var showAirports = false
 
     private struct SharedItem: Identifiable { let flight: Flight; let name: String?; var id: String { flight.id } }
 
@@ -81,6 +83,7 @@ struct RootView: View {
             }
             .environmentObject(store)
         }
+        .sheet(isPresented: $showAirports) { AirportsListSheet().environmentObject(store) }
         .fullScreenCover(isPresented: $showReview) {
             YearReviewView(year: 2026, flights: PassportPeriod.all.filter(store.flights))
         }
@@ -155,7 +158,8 @@ struct RootView: View {
         case "landed":
             if let f = store.flights.first(where: { $0.phase() == .landed && $0.baggage != nil }) { flightsPath = [.flight(f.id)] }
         case "preview": showPreview = true
-        case "search", "knownRoute", "route": tab = .search
+        case "search", "searchCity", "knownRoute", "route": tab = .search
+        case "airports": showAirports = true
         case "friends", "friendIntro", "editFriend": tab = .friends
         case "passportStats", "delayReport": tab = .passport
         case "prefs": showPrefs = true

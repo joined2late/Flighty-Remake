@@ -82,6 +82,10 @@ export const actions = {
   removeFriend(id: string) {
     set({ ...state, friends: state.friends.filter((f) => f.id !== id) });
   },
+  toggleFavourite(iata: string) {
+    const list = state.settings.favourites ?? [];
+    set({ ...state, settings: { ...state.settings, favourites: list.includes(iata) ? list.filter((x) => x !== iata) : [...list, iata] } });
+  },
   setSettings(patch: Partial<Settings>) {
     set({ ...state, settings: { ...state.settings, ...patch } });
   },

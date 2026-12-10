@@ -221,7 +221,7 @@ struct FlightDetailView: View {
                 HStack {
                     VStack(alignment: .leading, spacing: 4) {
                         Text("Detailed Timetable").font(.title2.weight(.semibold))
-                        Text("Scheduled and Estimated").font(.subheadline).foregroundStyle(.secondary)
+                        Text("Scheduled, Estimated, Predicted and Actual").font(.subheadline).foregroundStyle(.secondary)
                     }
                     Spacer()
                     Image(systemName: "chevron.down").font(.body.weight(.semibold)).foregroundStyle(.tertiary)
@@ -233,7 +233,7 @@ struct FlightDetailView: View {
             .accessibilityValue(timetableOpen ? "Expanded" : "Collapsed")
             if timetableOpen {
                 TimetableGrid(f: f)
-                Text("Take off and landing use typical taxi times.").font(.caption).foregroundStyle(.secondary).padding(.top, 6)
+                if f.takeOff == nil || f.landing == nil { Text("Estimated take off and landing use typical taxi times.").font(.caption).foregroundStyle(.secondary).padding(.top, 6) }
             }
         }
         .detailCard()
@@ -244,12 +244,14 @@ struct FlightDetailView: View {
                 AirlineBadge(code: f.airline, size: 40)
                 Text(Airlines.find(f.airline).name).font(.title3.weight(.semibold))
             }
-            HStack(spacing: 10) {
-                Link(destination: URL(string: "https://duckduckgo.com/?q=!ducky+\(Airlines.find(f.airline).name.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? "")+official+site")!) {
-                    Text("WEBSITE").frame(maxWidth: .infinity, minHeight: 44).background(Color(.tertiarySystemFill), in: .rect(cornerRadius: 10, style: .continuous))
+            Grid(horizontalSpacing: 10, verticalSpacing: 10) {
+                GridRow {
+                    airlineLink("CONTACT", "https://duckduckgo.com/?q=", f, " customer service phone number")
+                    airlineLink("WEBSITE", "https://duckduckgo.com/?q=!ducky+", f, " official site")
                 }
-                Link(destination: URL(string: "https://x.com/search?q=\(Airlines.find(f.airline).name.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? "")")!) {
-                    Text("X / TWITTER").frame(maxWidth: .infinity, minHeight: 44).background(Color(.tertiarySystemFill), in: .rect(cornerRadius: 10, style: .continuous))
+                GridRow {
+                    airlineLink("X / TWITTER", "https://x.com/search?q=", f, "")
+                    airlineLink("FACEBOOK", "https://www.facebook.com/search/pages/?q=", f, "")
                 }
             }
             .font(.subheadline).foregroundStyle(.primary)
@@ -364,6 +366,13 @@ struct FlightDetailView: View {
         }
         .padding(.horizontal, 20)
         .padding(.bottom, 6)
+    }
+
+    private func airlineLink(_ title: String, _ base: String, _ f: Flight, _ extra: String) -> some View {
+        let words = (Airlines.find(f.airline).name + extra).addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? ""
+        return Link(destination: URL(string: base + words)!) {
+            Text(title).frame(maxWidth: .infinity, minHeight: 44).background(Color(.tertiarySystemFill), in: .rect(cornerRadius: 10, style: .continuous))
+        }
     }
 
     /// The departure day at the airport, as the same calendar day on this phone.
@@ -861,31 +870,49 @@ struct TimetableGrid: View {
     let f: Flight
     private let taxiOut: TimeInterval = 15 * 60, taxiIn: TimeInterval = 8 * 60
 
+    private var off: Date { f.takeOff ?? f.depTime + taxiOut }
+    private var down: Date { f.landing ?? f.arrTime - taxiIn }
+
     var body: some View {
+        let dz = f.dep.timeZone, az = f.arr.timeZone
         Grid(alignment: .leading, horizontalSpacing: 10, verticalSpacing: 10) {
             cap("DEPART")
-            row("Gate Departure", Fmt.time(f.depSched, f.dep.timeZone), Fmt.time(f.depTime, f.dep.timeZone), f.depDelay)
-            row("Take Off", Fmt.time(f.depSched + taxiOut, f.dep.timeZone), Fmt.time(f.depTime + taxiOut, f.dep.timeZone), f.depDelay)
+            row("Gate Departure", Fmt.time(f.depSched, dz), Fmt.time(f.depTime, dz), f.depDelay, f.depActual != nil ? "Actual" : "Estimated")
+            if let p = f.depPredicted, f.depActual == nil { predicted(Fmt.time(p, dz)) }
+            row("Take Off", Fmt.time(f.depSched + taxiOut, dz), Fmt.time(off, dz), f.depDelay, f.takeOff != nil ? "Actual" : "Estimated")
             cap("ARRIVE")
-            row("Landing", Fmt.time(f.arrSched - taxiIn, f.arr.timeZone), Fmt.time(f.arrTime - taxiIn, f.arr.timeZone), f.arrDelay)
-            row("Gate Arrival", Fmt.time(f.arrSched, f.arr.timeZone), Fmt.time(f.arrTime, f.arr.timeZone), f.arrDelay)
+            row("Landing", Fmt.time(f.arrSched - taxiIn, az), Fmt.time(down, az), f.arrDelay, f.landing != nil ? "Actual" : "Estimated")
+            row("Gate Arrival", Fmt.time(f.arrSched, az), Fmt.time(f.arrTime, az), f.arrDelay, f.arrActual != nil ? "Actual" : "Estimated")
+            if let p = f.arrPredicted, f.arrActual == nil { predicted(Fmt.time(p, az)) }
             cap("TOTALS")
-            row("Air Time", Fmt.duration(f.arrSched.timeIntervalSince(f.depSched) - taxiOut - taxiIn), Fmt.duration(f.duration - taxiOut - taxiIn), 0)
-            row("Total Time", Fmt.duration(f.arrSched.timeIntervalSince(f.depSched)), Fmt.duration(f.duration), f.arrDelay)
+            row("Air Time", Fmt.duration(f.arrSched.timeIntervalSince(f.depSched) - taxiOut - taxiIn), Fmt.duration(down.timeIntervalSince(off)), 0,
+                f.takeOff != nil && f.landing != nil ? "Actual" : "Estimated")
+            row("Total Time", Fmt.duration(f.arrSched.timeIntervalSince(f.depSched)), Fmt.duration(f.duration), f.arrDelay, f.arrActual != nil ? "Actual" : "Estimated")
         }
         .padding(.top, 8)
+    }
+
+    private func predicted(_ time: String) -> some View {
+        GridRow {
+            Text("")
+            Text("")
+            VStack(alignment: .leading, spacing: 0) {
+                Text("Predicted").font(.caption).foregroundStyle(.secondary)
+                Text(time).monospacedDigit()
+            }
+        }
     }
 
     private func cap(_ t: String) -> some View {
         GridRow { Text(t).font(.caption).foregroundStyle(.tertiary).gridCellColumns(3).padding(.top, 8) }
     }
 
-    private func row(_ k: String, _ s: String, _ e: String, _ delay: Int) -> some View {
+    private func row(_ k: String, _ s: String, _ e: String, _ delay: Int, _ kind: String) -> some View {
         GridRow {
             Text(k)
             VStack(alignment: .leading, spacing: 0) { Text("Scheduled").font(.caption).foregroundStyle(.secondary); Text(s).monospacedDigit() }
             VStack(alignment: .leading, spacing: 0) {
-                Text("Estimated").font(.caption).foregroundStyle(.secondary)
+                Text(kind).font(.caption).foregroundStyle(.secondary)
                 Text(e).monospacedDigit().foregroundStyle(delay >= 15 ? Color.orange : Color.green)
             }
         }
@@ -920,7 +947,7 @@ struct BookingDetailsSheet: View {
                     label("Seat")
                     HStack { Image(systemName: "carseat.right").foregroundStyle(.secondary); TextField("Seat, e.g. 42K", text: $seat).textInputAutocapitalization(.characters) }
                         .field()
-                    chips(["Aisle", "Middle", "Window"], $seatType)
+                    chips(["Aisle", "Middle", "Window", "Pilot", "Captain", "Jumpseat"], $seatType)
                     label("Class")
                     chips(["Economy", "Premium Economy", "Business", "First Class", "Private"], $cabin)
                     label("Reason")

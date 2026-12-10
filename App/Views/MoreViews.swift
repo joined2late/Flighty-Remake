@@ -467,7 +467,7 @@ struct RouteSearchSheet: View {
                 if !Task.isCancelled { found = await AirportDirectory.search(query) }
             }
             .onChange(of: date) { _, _ in results = nil; error = nil }
-            .onAppear { focused = from == nil && !ScreenshotMode.isOn }
+            .onAppear { focused = (from == nil || to == nil) && !ScreenshotMode.isOn }
             .sheet(isPresented: $showKeys, onDismiss: { needsKey = false; error = nil }) { KeysSheet().environmentObject(store) }
         }
     }

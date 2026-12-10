@@ -464,6 +464,24 @@ struct AirportsListSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var open: Place?
     @State private var region = "All"
+    @State private var query = ""
+    @State private var found: [Place] = []
+
+    private func airportRow(_ p: Place) -> some View {
+        Button { open = p } label: {
+            HStack(spacing: 14) {
+                Text(p.iata).font(.headline).frame(width: 48, alignment: .leading)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(p.name)
+                    Text("\(p.city) • \(Fmt.time(.now, p.timeZone))").font(.subheadline).foregroundStyle(.secondary)
+                }
+                Spacer()
+                if store.isFavourite(p.iata) { Image(systemName: "star.fill").foregroundStyle(.yellow).font(.footnote) }
+            }
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+    }
 
     /// Region from the country, or from the time zone for airports whose country isn't known.
     private func regionOf(_ p: Place) -> String {
@@ -490,6 +508,12 @@ struct AirportsListSheet: View {
         let shown = rows.filter { region == "All" || regionOf($0.0) == region }
         return NavigationStack {
             List {
+                if !query.isEmpty {
+                    Section("Results") {
+                        ForEach(found, id: \.iata) { airportRow($0) }
+                        if found.isEmpty { Text("No airports match.").foregroundStyle(.secondary) }
+                    }
+                } else {
                 Section {
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 6) {
@@ -506,6 +530,12 @@ struct AirportsListSheet: View {
                     }
                     .listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
                 }
+                let stars = store.favourites.filter { region == "All" || regionOf($0) == region }
+                Section {
+                    ForEach(stars, id: \.iata) { airportRow($0) }
+                        .onDelete { store.removeFavourites(Set($0.map { stars[$0].iata })) }
+                    if stars.isEmpty { Text("Search for an airport, then tap its star to keep it here.").font(.subheadline).foregroundStyle(.secondary) }
+                } header: { Text("Favourites") }
                 if shown.isEmpty {
                     Text(rows.isEmpty ? "Airports from your upcoming flights appear here." : "None of your airports are in this region.").foregroundStyle(.secondary)
                 }
@@ -539,6 +569,12 @@ struct AirportsListSheet: View {
                 } footer: {
                     Text("Tap an airport for its delays over the last two hours, from AeroDataBox.")
                 }
+                }
+            }
+            .searchable(text: $query, prompt: "City, airport or code")
+            .task(id: query) {
+                try? await Task.sleep(for: .milliseconds(200))
+                if !Task.isCancelled { found = await AirportDirectory.search(query, max: 12) }
             }
             .navigationTitle("Airports")
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close", systemImage: "xmark") { dismiss() } } }

@@ -77,6 +77,12 @@ struct AirportSheet: View {
                 }
             }
             .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    let on = store.isFavourite(place.iata)
+                    Button { store.toggleFavourite(place) } label: { Image(systemName: on ? "star.fill" : "star").foregroundStyle(on ? Color.yellow : Color.primary) }
+                        .accessibilityLabel(on ? "Remove from favourites" : "Add to favourites")
+                        .sensoryFeedback(.selection, trigger: on)
+                }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button { dismiss() } label: { Image(systemName: "xmark") }
                 }

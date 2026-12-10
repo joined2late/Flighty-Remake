@@ -87,6 +87,13 @@ struct Flight: Codable, Identifiable, Hashable {
     /// What changed since the flight was added, oldest first.
     var updates: [FlightUpdate]?
     var leave: LeavePlan?
+
+    /// Real take-off and landing times, once known. Gate times are `depActual` and `arrActual`.
+    var takeOff: Date?
+    var landing: Date?
+    /// The provider's own forecast of the gate times, when it has one.
+    var depPredicted: Date?
+    var arrPredicted: Date?
 }
 
 /// One line in a flight's Updates list.

@@ -147,12 +147,14 @@ export function fromAeroDataBox(raw: any, airline: string, number: string, from?
     : undefined;
   return {
     id: flightId(airline, number, dep, depSched), airline, number, dep, arr,
-    depSched, depEst: depRev, depActual: departed ? at(raw.departure?.runwayTime) ?? depRev : undefined,
-    arrSched, arrEst: arrRev, arrActual: landed ? at(raw.arrival?.runwayTime) ?? arrRev : undefined,
+    depSched, depEst: depRev, depActual: departed ? depRev ?? at(raw.departure?.runwayTime) : undefined,
+    arrSched, arrEst: arrRev, arrActual: landed ? arrRev ?? at(raw.arrival?.runwayTime) : undefined,
     depTerminal: raw.departure?.terminal, depGate: raw.departure?.gate,
     arrTerminal: raw.arrival?.terminal, arrGate: raw.arrival?.gate, baggage: raw.arrival?.baggageBelt,
     aircraftModel: raw.aircraft?.model, aircraftReg: raw.aircraft?.reg, icao24: raw.aircraft?.modeS?.toLowerCase(),
-    apiStatus: status, live, distanceKm: Math.round(km), source: "aerodatabox", updatedAt: Date.now(),
+    apiStatus: status, live, distanceKm: Math.round(km),
+    takeOff: departed ? at(raw.departure?.runwayTime) : undefined, landing: landed ? at(raw.arrival?.runwayTime) : undefined,
+    depPredicted: at(raw.departure?.predictedTime), arrPredicted: at(raw.arrival?.predictedTime), source: "aerodatabox", updatedAt: Date.now(),
   };
 }
 

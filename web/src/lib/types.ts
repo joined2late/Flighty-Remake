@@ -76,6 +76,12 @@ export interface Flight {
   updates?: FlightUpdate[];
   /** Time to Leave plan: minutes to be at the airport before departure, and the drive in minutes. */
   leave?: { buffer: number; drive: number };
+  /** Real take-off and landing times, once known. Gate times are depActual and arrActual. */
+  takeOff?: number;
+  landing?: number;
+  /** The provider's own forecast of the gate times, when it has one. */
+  depPredicted?: number;
+  arrPredicted?: number;
   /** Last refresh attempt that found nothing new. */
   checkedAt?: number;
 }
@@ -91,6 +97,8 @@ export interface Settings {
   units: "km" | "mi";
   theme: "system" | "light" | "dark";
   developer?: boolean;
+  /** IATA codes of starred airports. */
+  favourites?: string[];
   /** Shown to friends on shared links. */
   name?: string;
 }

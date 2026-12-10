@@ -7,6 +7,10 @@ import BackgroundTasks
 final class FlightStore: ObservableObject {
     @Published private(set) var flights: [Flight] = []
     @Published private(set) var friends: [Friend] = []
+    /// Airports the user starred, shown first in Airports.
+    @Published private(set) var favourites: [Place] = SharedStore.loadFavourites() {
+        didSet { SharedStore.saveFavourites(favourites) }
+    }
     @Published var lastError: String?
     @Published var isRefreshing = false
     /// Short result of a manual refresh, shown as a banner ("2 flights updated").
@@ -41,6 +45,12 @@ final class FlightStore: ObservableObject {
     }
 
     // MARK: Editing
+
+    func isFavourite(_ iata: String) -> Bool { favourites.contains { $0.iata == iata } }
+    func removeFavourites(_ codes: Set<String>) { favourites.removeAll { codes.contains($0.iata) } }
+    func toggleFavourite(_ p: Place) {
+        if isFavourite(p.iata) { favourites.removeAll { $0.iata == p.iata } } else { favourites.append(p) }
+    }
 
     func add(_ f: Flight) {
         var f = f

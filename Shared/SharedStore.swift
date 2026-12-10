@@ -43,6 +43,14 @@ enum SharedStore {
         if let data = try? encoder.encode(friends) { defaults.set(data, forKey: friendsKey) }
     }
 
+    static func loadFavourites() -> [Place] {
+        defaults.data(forKey: "favourites.v1").flatMap { try? decoder.decode([Place].self, from: $0) } ?? []
+    }
+
+    static func saveFavourites(_ places: [Place]) {
+        if let data = try? encoder.encode(places) { defaults.set(data, forKey: "favourites.v1") }
+    }
+
     static var unit: DistanceUnit {
         get { DistanceUnit(rawValue: defaults.string(forKey: unitKey) ?? "") ?? .km }
         set { defaults.set(newValue.rawValue, forKey: unitKey) }

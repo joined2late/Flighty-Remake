@@ -1,9 +1,10 @@
 import { useState, type ReactNode } from "react";
 import type { Flight, Settings } from "../lib/types";
-import { actions, isActive } from "../lib/store";
+import { actions, isActive, useAppState } from "../lib/store";
 import { getKey, hasAnyKey, setKey, SOURCES, used, type LiveSource } from "../lib/api";
-import { arrDelay, depDelay, delayTone, toneColor } from "../lib/flight";
-import { airportFor, regionOf, REGIONS } from "../data/airports";
+import { arrDelay, depDelay, delayTone, fmtTime, toneColor } from "../lib/flight";
+import { airportFor, findAirports, regionOf, REGIONS, type Airport } from "../data/airports";
+import { AirportCard } from "./Detail";
 import { Sheet, Switch } from "../components/UI";
 import { AirportDelayCard, ImportFlights } from "./More";
 import { Chevron, Icon } from "../components/Icons";
@@ -111,6 +112,15 @@ export function WeatherLayers({ radar, onChange, onClose }: { radar: boolean; on
 /** Airports from your active flights, with how your flights there are doing. */
 export function Airports({ flights, now, onClose, onOpen }: { flights: Flight[]; now: number; onClose: () => void; onOpen: (id: string) => void }) {
   const [region, setRegion] = useState("All");
+  const [q, setQ] = useState("");
+  const [card, setCard] = useState<Airport | null>(null);
+  const stars = (useAppState().settings.favourites ?? []).map((k) => airportFor(k)).filter((a): a is Airport => !!a && (region === "All" || regionOf(a.iata) === region));
+  const small = (a: Airport) => (
+    <button key={a.iata} className="arow" onClick={() => setCard(a)}>
+      <b style={{ width: 48, flex: "none", textAlign: "left" }}>{a.iata}</b>
+      <span className="t"><b>{a.name}</b><span>{a.city} • {fmtTime(now, a.tz)}</span></span>
+    </button>
+  );
   const active = flights.filter((f) => isActive(f, now));
   const byAirport = new Map<string, { f: Flight; delay: number }[]>();
   active.forEach((f) => {
@@ -141,13 +151,19 @@ export function Airports({ flights, now, onClose, onOpen }: { flights: Flight[];
   };
   return (
     <Sheet title="Airports" onClose={onClose}>
+      <div className="bfield" style={{ marginBottom: 12 }}><input style={{ textTransform: "none", fontSize: 17 }} value={q} onChange={(e) => setQ(e.target.value)} placeholder="City, airport or code" aria-label="Search airports" /></div>
+      {q.trim().length > 1 ? findAirports(q.trim(), 12).map(small) : <>
       <div className="filterrow">
         {["All", ...REGIONS].map((r) => <button key={r} className={region === r ? "on" : ""} onClick={() => setRegion(r)}>{r}</button>)}
       </div>
+      <div className="apsec">Favourites</div>
+      {stars.length ? stars.map(small) : <div className="apsub">Search for an airport, then tap its star to keep it here.</div>}
       {rows.length === 0 && <div className="empty" style={{ paddingTop: 60 }}><b>No Airports Yet</b><span>Airports from your upcoming flights appear here.</span></div>}
       {issues.length > 0 && <><div className="apsec">Delays</div><div className="apsub">Airports where one of your flights is late</div>{issues.map(row)}</>}
       {ok.length > 0 && <><div className="apsec">For You</div><div className="apsub">Airports from your active flights</div>{ok.map(row)}</>}
       {rows.length > 0 && <><div className="apsec">Airport Delays</div><div className="apsub">Every flight at your airports, from AeroDataBox</div><div className="stack">{rows.map(([k]) => <AirportDelayCard key={k} iata={k} />)}</div></>}
+      </>}
+      {card && <AirportCard ap={card} now={now} onClose={() => setCard(null)} />}
     </Sheet>
   );
 }
