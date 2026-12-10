@@ -84,7 +84,9 @@ export function MapView({ flights, now, selectedId, bottomInset, style = "active
       m.addLayer({ id: "airports", type: "circle", source: "airports", paint: { "circle-radius": 5, "circle-color": "#fff", "circle-stroke-color": ROUTE_BLUE, "circle-stroke-width": 2.5 } });
       ready.current = true;
       // Keep the attribution collapsed to its (i) button until tapped.
-      el.current?.querySelector(".maplibregl-compact-show")?.classList.remove("maplibregl-compact-show");
+      const fold = () => el.current?.querySelector(".maplibregl-compact-show")?.classList.remove("maplibregl-compact-show");
+      fold();
+      m.once("idle", fold); // it opens itself again when the first tiles arrive
       setRadar(m, latest.current.radar);
       draw();
     });
