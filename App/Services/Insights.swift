@@ -45,7 +45,9 @@ enum DelayStats {
         for r in rows {
             for b in r["numFlightsDelayedBrackets"] as? [[String: Any]] ?? [] {
                 let from = minutes(b["delayedFrom"]), to = minutes(b["delayedTo"]), count = (b["num"] as? NSNumber)?.intValue ?? 0
-                let i = (to.map { $0 <= 0 } ?? false) ? 0 : (from ?? 0) < 15 ? 1 : from! < 30 ? 2 : from! < 45 ? 3 : 4
+                let start: Double = from ?? 0
+                let i: Int
+                if let to, to <= 0 { i = 0 } else if start < 15 { i = 1 } else if start < 30 { i = 2 } else if start < 45 { i = 3 } else { i = 4 }
                 n[i] += count
             }
         }
@@ -80,8 +82,11 @@ enum DelayStats {
     /// "-00:12:30" is -12.5 minutes; a leading "1." is a day.
     static func minutes(_ value: Any?) -> Double? {
         guard let s = value as? String, let m = s.firstMatch(of: #/^(-?)(?:(\d+)\.)?(\d+):(\d+)(?::(\d+))?/#) else { return nil }
-        let days = Double(m.2.map(String.init) ?? "0") ?? 0, seconds = Double(m.5.map(String.init) ?? "0") ?? 0
-        let total = days * 1440 + (Double(m.3) ?? 0) * 60 + (Double(m.4) ?? 0) + seconds / 60
+        func number(_ part: Substring?) -> Double { part.flatMap { Double(String($0)) } ?? 0 }
+        let days: Double = number(m.2), hours: Double = number(m.3), mins: Double = number(m.4), seconds: Double = number(m.5)
+        var total: Double = days * 1440
+        total += hours * 60
+        total += mins + seconds / 60
         return m.1.isEmpty ? total : -total
     }
 
