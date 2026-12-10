@@ -3,10 +3,17 @@ import EventKit
 
 // MARK: - Weather (Open-Meteo: free, no key)
 
-struct Weather: Hashable {
+struct Weather: Hashable, Codable {
     var temperatureC: Double
     var code: Int
     var isDay: Bool
+    var at: Date = .now
+
+    /// " • 3h 5m ago" once the weather is more than an hour old.
+    var age: String {
+        let s = Date.now.timeIntervalSince(at)
+        return s > 3600 ? " • \(Fmt.duration(s)) ago" : ""
+    }
 
     var symbol: String {
         switch code {
@@ -45,16 +52,22 @@ struct Weather: Hashable {
 }
 
 enum WeatherService {
-    private static var cache: [String: (Weather, Date)] = [:]
+    private static let key = "weather.v1"
+    /// Kept for a day, so it can still be shown (with its age) without a connection.
+    @MainActor private static var saved: [String: Weather] = UserDefaults.standard.data(forKey: key)
+        .flatMap { try? JSONDecoder().decode([String: Weather].self, from: $0) } ?? [:]
 
-    static func current(at p: Place) async -> Weather? {
-        if let c = cache[p.iata], Date.now.timeIntervalSince(c.1) < 30 * 60 { return c.0 }
+    @MainActor static func current(at p: Place) async -> Weather? {
+        let old = saved[p.iata].flatMap { Date.now.timeIntervalSince($0.at) < 24 * 3600 ? $0 : nil }
+        if let old, Date.now.timeIntervalSince(old.at) < 30 * 60 { return old }
         let url = URL(string: "https://api.open-meteo.com/v1/forecast?latitude=\(p.lat)&longitude=\(p.lon)&current=temperature_2m,weather_code,is_day")!
         struct R: Decodable { struct C: Decodable { let temperature_2m: Double; let weather_code: Int; let is_day: Int }; let current: C }
         guard let (data, _) = try? await URLSession.shared.data(from: url),
-              let r = try? JSONDecoder().decode(R.self, from: data) else { return nil }
+              let r = try? JSONDecoder().decode(R.self, from: data) else { return old }
         let w = Weather(temperatureC: r.current.temperature_2m, code: r.current.weather_code, isDay: r.current.is_day == 1)
-        cache[p.iata] = (w, .now)
+        saved = saved.filter { Date.now.timeIntervalSince($0.value.at) < 24 * 3600 }
+        saved[p.iata] = w
+        UserDefaults.standard.set(try? JSONEncoder().encode(saved), forKey: key)
         return w
     }
 }

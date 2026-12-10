@@ -1,44 +1,25 @@
 import Foundation
 
 /// Worldwide airport coordinates and time zones, so real flights to any airport map correctly.
-/// Downloads a free public dataset (github.com/mwgg/Airports) once, keeps only airports with
-/// IATA codes, and caches that on the phone.
+/// The list comes with the app (web/public/airports.json, built from github.com/mwgg/Airports), so it works offline.
 enum AirportDirectory {
-    private struct Entry: Codable { let name: String; let city: String; let lat: Double; let lon: Double; let tz: String; var icao: String? }
+    private struct Entry { let name: String; let city: String; let lat: Double; let lon: Double; let tz: String; let icao: String? }
 
-    private static let source = URL(string: "https://raw.githubusercontent.com/mwgg/Airports/master/airports.json")!
-    private static var cacheURL: URL {
-        FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("airports-iata-2.json")
-    }
-    private static var table: [String: Entry]?
-    private static var loading: Task<[String: Entry], Never>?
-
-    private static func load() async -> [String: Entry] {
-        if let table { return table }
-        if let task = loading { return await task.value }
-        let task = Task<[String: Entry], Never> {
-            if let data = try? Data(contentsOf: cacheURL),
-               let cached = try? JSONDecoder().decode([String: Entry].self, from: data) {
-                return cached
-            }
-            guard let (data, _) = try? await URLSession.shared.data(from: source),
-                  let raw = try? JSONSerialization.jsonObject(with: data) as? [String: [String: Any]] else { return [:] }
-            var out: [String: Entry] = [:]
-            for (_, a) in raw {
-                guard let iata = (a["iata"] as? String)?.uppercased(), iata.count == 3,
-                      let lat = a["lat"] as? Double, let lon = a["lon"] as? Double,
-                      let tz = a["tz"] as? String, !tz.isEmpty else { continue }
-                out[iata] = Entry(name: a["name"] as? String ?? iata, city: a["city"] as? String ?? iata, lat: lat, lon: lon, tz: tz, icao: a["icao"] as? String)
-            }
-            if let encoded = try? JSONEncoder().encode(out) { try? encoded.write(to: cacheURL) }
-            return out
+    /// Read once, off the main thread. Each row is [iata, name, city, country, lat, lon, tz, icao].
+    private static let table = Task.detached(priority: .userInitiated) { () -> [String: Entry] in
+        guard let url = Bundle.main.url(forResource: "airports", withExtension: "json"), let data = try? Data(contentsOf: url),
+              let rows = try? JSONSerialization.jsonObject(with: data) as? [[Any]] else { return [:] }
+        var out: [String: Entry] = [:]
+        for r in rows where r.count >= 8 {
+            guard let iata = r[0] as? String, let name = r[1] as? String, let city = r[2] as? String,
+                  let lat = r[4] as? Double, let lon = r[5] as? Double, let tz = r[6] as? String else { continue }
+            let icao = r[7] as? String
+            out[iata] = Entry(name: name, city: city.isEmpty ? name : city, lat: lat, lon: lon, tz: tz, icao: icao?.isEmpty == false ? icao : nil)
         }
-        loading = task
-        let result = await task.value
-        if !result.isEmpty { table = result }   // offline: try again next time
-        loading = nil
-        return result
+        return out
     }
+
+    private static func load() async -> [String: Entry] { await table.value }
 
     /// Any airport in the world by its IATA code.
     static func place(_ iata: String) async -> Place? {

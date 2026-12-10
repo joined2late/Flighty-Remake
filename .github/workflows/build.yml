@@ -210,6 +210,8 @@ jobs:
             # No flights at all
             shot "$look-empty-flights" -scenario empty -screen flights -appearance "$look"
             shot "$look-empty-friends" -scenario empty -screen friends -appearance "$look"
+            shot "$look-offline" -offline YES -screen flights -appearance "$look"
+            shot "$look-offline-detail" -offline YES -screen detail -appearance "$look"
             # Gate while boarding, baggage belt after landing
             shot "$look-boarding" -scenario showcase -screen boarding -appearance "$look"
             shot "$look-landed" -scenario showcase -screen landed -appearance "$look"

@@ -13,6 +13,8 @@ struct FlightMap: UIViewRepresentable {
     var refit = 0
     var satellite = false
     var radar = false
+    /// Draws country outlines, because Apple Maps may have nothing to show.
+    var offline = false
     var onSelect: (String) -> Void = { _ in }
 
     static let routeBlue = Color(red: 0.25, green: 0.62, blue: 1.0)
@@ -52,6 +54,7 @@ struct FlightMap: UIViewRepresentable {
             }
             c.setRadar(radar, on: map)
         }
+        c.setOutline(offline, on: map)
         c.draw(flights, mode: mode, on: map)
         let key = flights.map(\.id).joined(separator: ",") + "|\(mode)|\(Int(bottomInset))|\(refit)"
         if c.fitKey != key {
@@ -140,6 +143,13 @@ struct FlightMap: UIViewRepresentable {
             }
         }
 
+        private var outline = false
+        func setOutline(_ on: Bool, on map: MKMapView) {
+            guard on != outline, let world = WorldOutline.shape else { return }
+            outline = on
+            if on { map.insertOverlay(world, at: 0, level: .aboveRoads) } else { map.removeOverlay(world) }
+        }
+
         /// Latest RainViewer frame (free, no key).
         func setRadar(_ on: Bool, on map: MKMapView) {
             if let tiles { map.removeOverlay(tiles); self.tiles = nil }
@@ -162,6 +172,14 @@ struct FlightMap: UIViewRepresentable {
         func mapView(_ map: MKMapView, rendererFor overlay: MKOverlay) -> MKOverlayRenderer {
             if let t = overlay as? MKTileOverlay {
                 let r = MKTileOverlayRenderer(tileOverlay: t); r.alpha = 0.7
+                return r
+            }
+            if let world = overlay as? MKMultiPolygon {
+                let r = MKMultiPolygonRenderer(multiPolygon: world)
+                let dark = satellite || map.traitCollection.userInterfaceStyle == .dark
+                r.fillColor = (dark ? UIColor(red: 0.14, green: 0.25, blue: 0.17, alpha: 1) : UIColor(red: 0.75, green: 0.88, blue: 0.54, alpha: 1)).withAlphaComponent(0.55)
+                r.strokeColor = UIColor(white: dark ? 0.6 : 0.4, alpha: 0.7)
+                r.lineWidth = 0.6
                 return r
             }
             let r = MKPolylineRenderer(overlay: overlay)
@@ -273,6 +291,7 @@ struct MapScaffold<Content: View>: View {
     @AppStorage("mapRadar") private var radar = false
     @EnvironmentObject private var store: FlightStore
     @Environment(\.colorScheme) private var scheme
+    private let connection = Connection.shared
 
     var body: some View {
         GeometryReader { geo in
@@ -283,7 +302,7 @@ struct MapScaffold<Content: View>: View {
             ZStack(alignment: .top) {
                 TimelineView(.periodic(from: .now, by: 30)) { _ in
                     FlightMap(flights: flights, mode: mode, bottomInset: 50,
-                              refit: refit, satellite: satellite, radar: radar, onSelect: onSelect)
+                              refit: refit, satellite: satellite, radar: radar, offline: connection.isOffline, onSelect: onSelect)
                 }
                 // Only as tall as the part you can see, so a whole long-haul route fits above the card.
                 .frame(height: (stop == .peek ? peek : mapHeight) + 50)
@@ -291,7 +310,15 @@ struct MapScaffold<Content: View>: View {
                     .frame(maxWidth: .infinity, alignment: .trailing)
                     .padding(.top, geo.safeAreaInsets.top + 10)
                     .opacity(stop == .full ? 0 : 1)
-                if radar, stop != .full {
+                if connection.isOffline, stop != .full {
+                    Label("Offline. Showing saved flights.", systemImage: "wifi.slash")
+                        .font(.footnote.weight(.semibold))
+                        .padding(.horizontal, 13).padding(.vertical, 8)
+                        .glassEffect(.regular, in: .capsule)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.leading, 14).padding(.top, geo.safeAreaInsets.top + 14)
+                }
+                if radar, !connection.isOffline, stop != .full {
                     legend.padding(.top, top - 44)
                 }
                 ScrollView {

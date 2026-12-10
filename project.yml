@@ -25,6 +25,11 @@ targets:
         buildPhase: resources
       - path: web/src/aircraft/models.json
         buildPhase: resources
+      # Airports and country outlines, so both work without a connection
+      - path: web/public/airports.json
+        buildPhase: resources
+      - path: web/public/world.json
+        buildPhase: resources
     info:
       path: App/Info.plist
       properties:

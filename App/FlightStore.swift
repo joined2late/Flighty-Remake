@@ -242,8 +242,12 @@ final class FlightStore: ObservableObject {
         WidgetCenter.shared.reloadAllTimelines()
         LiveActivityManager.sync(flights)
         Notifications.schedule(flights.filter { $0.isActive() }, friends: friends)
-        // Logos for widgets and Live Activities, downloaded once per airline.
+        // Logos for widgets and Live Activities, downloaded once per airline: tracked flights first,
+        // then the rest of the list, so every logo is there without a connection.
         let airlines = (flights + friends.flatMap(\.flights)).map(\.airline)
-        Task { await AirlineLogos.shared.fetch(airlines) }
+        Task {
+            await AirlineLogos.shared.fetch(airlines)
+            await AirlineLogos.shared.fetch(Airlines.all.map(\.iata))
+        }
     }
 }

@@ -45,7 +45,7 @@ struct AirportSheet: View {
                                 .font(.system(size: 30)).frame(width: 40)
                             VStack(alignment: .leading, spacing: 2) {
                                 Text("Weather now").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-                                Text(weather.map { "\($0.temperature(SharedStore.unit)) · \($0.summary)" } ?? (loaded ? "Weather unavailable" : "Loading…"))
+                                Text(weather.map { "\($0.temperature(SharedStore.unit)) · \($0.summary)\($0.age)" } ?? (loaded ? "Weather unavailable" : "Loading…"))
                                     .font(.subheadline.weight(.semibold))
                             }
                             Spacer()

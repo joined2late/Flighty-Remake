@@ -836,19 +836,20 @@ struct WeatherCard: View {
     let title: String
     let place: Place
     @State private var weather: Weather?
+    @State private var loaded = false
 
     var body: some View {
         HStack(spacing: 16) {
             Image(systemName: weather?.symbol ?? "cloud").symbolRenderingMode(.multicolor).font(.title2).frame(width: 32)
             VStack(alignment: .leading, spacing: 2) {
                 Text(title).font(.body)
-                Text(weather.map { "\($0.temperature(SharedStore.unit)) and \($0.summary.lowercased())" } ?? "Loading…")
+                Text(weather.map { "\($0.temperature(SharedStore.unit)) and \($0.summary.lowercased())\($0.age)" } ?? (loaded ? "Not available offline" : "Loading…"))
                     .font(.subheadline).foregroundStyle(.secondary)
             }
             Spacer(minLength: 0)
         }
         .detailCard()
-        .task(id: place.iata) { weather = await WeatherService.current(at: place) }
+        .task(id: place.iata) { weather = await WeatherService.current(at: place); loaded = true }
     }
 }
 
