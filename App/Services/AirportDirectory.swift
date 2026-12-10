@@ -59,7 +59,13 @@ enum AirportDirectory {
     /// Fills in coordinates, time zone and names for airports the built-in list doesn't know.
     static func complete(_ p: Place) async -> Place {
         if let known = Airports.find(p.iata), p.lat == 0, p.lon == 0 { return Place(iata: p.iata, name: p.name, city: p.city, lat: known.lat, lon: known.lon, tz: p.tz) }
-        guard p.lat == 0 && p.lon == 0 else { return p }
+        if p.lat != 0 || p.lon != 0 {
+            // A missing time zone is read as this phone's own; the list knows the real one.
+            guard p.tz == TimeZone.current.identifier, let e = await load()[p.iata], e.tz != p.tz else { return p }
+            var p = p
+            p.tz = e.tz
+            return p
+        }
         guard let e = await load()[p.iata] else { return p }
         return Place(iata: p.iata,
                      name: p.name == p.iata ? e.name : p.name,

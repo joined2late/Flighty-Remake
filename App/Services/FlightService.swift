@@ -65,7 +65,11 @@ enum FlightService {
         if phase == .landed {
             // A last look after landing for the actual time, gate and belt.
             let settled = f.apiStatus == .landed || f.apiStatus == .arrived
-            return !f.isReal || settled || now > f.arrTime.addingTimeInterval(2 * 3600) ? nil : (f.source == .aerodatabox ? 30 : 60) * 60
+            if !f.isReal || settled { return nil }
+            let since = now.timeIntervalSince(f.arrTime)
+            if since < 2 * 3600 { return (f.source == .aerodatabox ? 30 : 60) * 60 }
+            // No connection at the time? Look once more within three days, so the log gets the real times.
+            return f.source == .aerodatabox && since < 72 * 3600 && f.updatedAt < f.arrTime.addingTimeInterval(2 * 3600) ? 0 : nil
         }
         let untilDep = f.depTime.timeIntervalSince(now)
         switch f.source {
@@ -74,6 +78,7 @@ enum FlightService {
         case .aerodatabox:
             if phase.isAirborne { return 60 * 60 }
             if untilDep < 3 * 3600 { return 30 * 60 }
+            if untilDep < 8 * 3600 { return 90 * 60 }
             if untilDep < 24 * 3600 { return 6 * 3600 }
             return nil
         case .aviationstack:

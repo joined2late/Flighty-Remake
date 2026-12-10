@@ -123,7 +123,20 @@ enum GateMap {
         FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first?.appendingPathComponent("gates-\(iata).json")
     }
 
+    /// Gates of the major airports that come with the app (web/public/gates.json), so they work without a connection.
+    private static let builtIn: [String: [Gate]] = {
+        guard let url = Bundle.main.url(forResource: "gates", withExtension: "json"), let data = try? Data(contentsOf: url),
+              let all = (try? JSONSerialization.jsonObject(with: data)) as? [String: [[Any]]] else { return [:] }
+        return all.mapValues { rows in
+            rows.compactMap { r in
+                guard r.count == 3, let name = r[0] as? String, let lat = (r[1] as? NSNumber)?.doubleValue, let lon = (r[2] as? NSNumber)?.doubleValue else { return nil }
+                return Gate(name: name, lat: lat, lon: lon)
+            }
+        }
+    }()
+
     @MainActor static func find(_ iata: String, lat: Double, lon: Double) async -> [Gate] {
+        if let known = builtIn[iata], !known.isEmpty { return known }
         let old = file(iata).flatMap { try? Data(contentsOf: $0) }.flatMap { try? JSONDecoder().decode(Saved.self, from: $0) }
         if let old, Date.now.timeIntervalSince(old.at) < 30 * 86_400 { return old.gates }
         // The service is shared and free, so a failed lookup waits a few minutes before the next try.

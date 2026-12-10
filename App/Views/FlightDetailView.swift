@@ -182,7 +182,7 @@ struct FlightDetailView: View {
                     Text("This Flight")
                     Spacer()
                     Text(f.depDelay >= 2 ? "\(Fmt.duration(Double(f.depDelay) * 60)) late" : "On Time")
-                        .fontWeight(.medium).foregroundStyle(Tone.forDelay(f.depDelay).color)
+                        .fontWeight(.medium).foregroundStyle(f.depDelay >= 2 ? Color.red : Color.green)
                 }
                 .padding(12)
                 .background(Color(.tertiarySystemFill), in: .rect(cornerRadius: 14, style: .continuous))

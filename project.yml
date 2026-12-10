@@ -30,6 +30,9 @@ targets:
         buildPhase: resources
       - path: web/public/world.json
         buildPhase: resources
+      # Gate numbers of the major airports (OpenStreetMap, ODbL)
+      - path: web/public/gates.json
+        buildPhase: resources
     info:
       path: App/Info.plist
       properties:

@@ -60,9 +60,9 @@ struct SearchFlightsView: View {
         .toolbar(.hidden, for: .navigationBar)
         .sheet(isPresented: $showManual, onDismiss: { manualRoute = nil }) {
             if case .results(let a, let n, let d) = step {
-                ManualFlightView(prefill: a + n, route: manualRoute, date: d)
+                ManualFlightView(prefill: a + n, route: manualRoute, date: d, onAdded: onOpen)
             } else {
-                ManualFlightView(prefill: parsed.map { "\($0.airline)\($0.number)" } ?? "")
+                ManualFlightView(prefill: parsed.map { "\($0.airline)\($0.number)" } ?? "", onAdded: onOpen)
             }
         }
         .sheet(isPresented: $showKeys, onDismiss: searchAgain) {
