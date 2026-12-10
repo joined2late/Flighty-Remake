@@ -102,7 +102,11 @@ struct FlightMap: UIViewRepresentable {
         }
 
         func fit(_ flights: [Flight], bottomInset: CGFloat, on map: MKMapView, animated: Bool) {
-            guard map.bounds.height > 0 else { fitKey = ""; return }
+            guard map.bounds.height > 0 else {
+                // Not laid out yet: try again in a moment.
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak self, weak map] in if let map { self?.fit(flights, bottomInset: bottomInset, on: map, animated: false) } }
+                return
+            }
             let pad = UIEdgeInsets(top: 110, left: 45, bottom: bottomInset + 30, right: 75)
             let rects = flights.map { f -> MKMapRect in
                 let a = CLLocationCoordinate2D(latitude: f.dep.lat, longitude: f.dep.lon), b = CLLocationCoordinate2D(latitude: f.arr.lat, longitude: f.arr.lon)
