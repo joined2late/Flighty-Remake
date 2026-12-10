@@ -257,6 +257,8 @@ struct DeveloperView: View {
         .navigationTitle("Developer")
         .navigationBarTitleDisplayMode(.inline)
         .onDisappear(perform: saveKeys)
+        // Saved while typing, so a search waiting for the key finds it as soon as this page closes.
+        .onChange(of: [aviationKey, adbKey, openskyId, openskySecret]) { _, _ in saveKeys() }
         .confirmationDialog("Replace your flights with demo data?", isPresented: $confirmReset, titleVisibility: .visible) {
             Button("Reset", role: .destructive) { store.resetDemo() }
         }

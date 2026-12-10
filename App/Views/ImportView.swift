@@ -25,7 +25,7 @@ struct ImportSheet: View {
                         Text("Flight History").font(.title3.weight(.semibold)).foregroundStyle(Color.primary)
                         ImportExportRows(export: false)
                     }
-                    .font(.subheadline).foregroundStyle(.secondary)
+                    .font(.subheadline).foregroundStyle(Color.secondary)
                     .detailCard()
                 }
                 .padding(18)
@@ -50,7 +50,7 @@ struct BoardingPassImport: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("The barcode holds the flight, date, seat and booking code. Reading it works offline.").font(.subheadline).foregroundStyle(.secondary)
+            Text("The barcode holds the flight, date, seat and booking code. Reading it works offline.").font(.subheadline).foregroundStyle(Color.secondary)
             if DataScannerViewController.isSupported || ScreenshotMode.isOn {
                 Button { Task { await scan() } } label: { Label("Scan with Camera", systemImage: "barcode.viewfinder") }
             }
@@ -131,7 +131,7 @@ struct BoardingPassImport: View {
                 AirlineBadge(code: leg.airline, size: 34)
                 VStack(alignment: .leading, spacing: 1) {
                     Text("\(leg.airline) \(leg.number)  \(leg.from) → \(leg.to)").font(.body.weight(.semibold)).foregroundStyle(Color.primary)
-                    Text(details(leg)).font(.subheadline).foregroundStyle(.secondary)
+                    Text(details(leg)).font(.subheadline).foregroundStyle(Color.secondary)
                 }
             }
             Button { Task { await add(leg) } } label: {

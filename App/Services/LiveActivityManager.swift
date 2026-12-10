@@ -34,8 +34,18 @@ enum LiveActivityManager {
         return f.depTime.timeIntervalSince(now) < 4 * 3600
     }
 
+    /// On the Lock Screen now. "Stale" ones are still there; they only passed their `staleDate`.
+    private static func isShowing(_ a: Activity<FlightActivityAttributes>) -> Bool { a.activityState == .active || a.activityState == .stale }
+
+    /// iOS draws the activity again at this moment, also when the app is closed and there's no connection. So it changes
+    /// from "Departs in" to "Lands in" at departure, and to "Landed" at arrival, by itself.
+    private static func redraw(_ f: Flight, now: Date = .now) -> Date? {
+        if f.depTime > now { return f.depTime.addingTimeInterval(1) }
+        return f.arrTime > now ? f.arrTime.addingTimeInterval(1) : nil
+    }
+
     static func current(_ id: String) -> Activity<FlightActivityAttributes>? {
-        Activity<FlightActivityAttributes>.activities.first { $0.attributes.flightId == id && $0.activityState == .active }
+        Activity<FlightActivityAttributes>.activities.first { $0.attributes.flightId == id && isShowing($0) }
     }
 
     /// Live Activity content is capped at 4 KB, so leave out free text the activity never shows.
@@ -50,7 +60,7 @@ enum LiveActivityManager {
 
     static func start(_ f: Flight) {
         guard enabled, current(f.id) == nil, !started.contains(f.id) || endedBySystem(f.id, now: .now) else { return }
-        let content = ActivityContent(state: state(f), staleDate: f.arrTime.addingTimeInterval(3600))
+        let content = ActivityContent(state: state(f), staleDate: redraw(f))
         if (try? Activity.request(attributes: FlightActivityAttributes(flightId: f.id), content: content, pushType: nil)) != nil {
             started.insert(f.id)
             var since = (UserDefaults.standard.dictionary(forKey: sinceKey) as? [String: Double] ?? [:]).filter { Date.now.timeIntervalSince1970 - $0.value < 3 * 86_400 }
@@ -67,7 +77,7 @@ enum LiveActivityManager {
     /// Bring all activities in line with the flight list.
     static func sync(_ flights: [Flight], now: Date = .now) {
         let byId = Dictionary(flights.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
-        for a in Activity<FlightActivityAttributes>.activities where a.activityState == .active {
+        for a in Activity<FlightActivityAttributes>.activities where isShowing(a) {
             guard let f = byId[a.attributes.flightId] else {
                 Task { await a.end(nil, dismissalPolicy: .immediate) }
                 continue
@@ -77,8 +87,8 @@ enum LiveActivityManager {
                 Task { await a.end(nil, dismissalPolicy: .immediate) }
             } else if !shouldShow(f, now: now) {
                 Task { await a.end(ActivityContent(state: state(f), staleDate: nil), dismissalPolicy: .after(now.addingTimeInterval(15 * 60))) }
-            } else if a.content.state != state(f) {
-                Task { await a.update(ActivityContent(state: state(f), staleDate: f.arrTime.addingTimeInterval(3600))) }
+            } else if a.content.state != state(f) || a.activityState == .stale && redraw(f, now: now) != nil {
+                Task { await a.update(ActivityContent(state: state(f), staleDate: redraw(f))) }
             }
         }
         for f in flights where shouldShow(f, now: now) && current(f.id) == nil && f.phase(at: now) != .landed {

@@ -394,16 +394,25 @@ struct BoardView: View {
                     Section {
                         if rows.isEmpty { Text("No flights match.").foregroundStyle(.secondary).padding(.vertical, 20) }
                         ForEach(rows) { f in
-                            if f.id == next { nowLine(now).id("now") }
-                            row(f, now)
-                            Divider()
+                            VStack(alignment: .leading, spacing: 0) {
+                                if f.id == next { nowLine(now) }
+                                row(f, now)
+                                Divider()
+                            }
+                            .id(f.id)
                         }
                         refresh(board).padding(.vertical, 18)
                     } header: { chips(all) }
                 }
                 .padding(.horizontal, 18)
             }
-            .onAppear { scroll.scrollTo("now", anchor: .center) }
+            .task(id: departing) {
+                // The rows are laid out lazily, so go to the line once the list is on screen.
+                for wait in [150, 350] {
+                    try? await Task.sleep(for: .milliseconds(wait))
+                    if let next { scroll.scrollTo(next, anchor: .center) }
+                }
+            }
         }
     }
 

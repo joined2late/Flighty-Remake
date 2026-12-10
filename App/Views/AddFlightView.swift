@@ -10,6 +10,7 @@ struct SearchFlightsView: View {
     private enum Step: Equatable { case query, date(String, String), results(String, String, Date) }
 
     @EnvironmentObject private var store: FlightStore
+    @Environment(\.dismiss) private var dismiss
     @State private var step: Step = .query
     @State private var query = ""
     @State private var dateText = ""
@@ -39,11 +40,16 @@ struct SearchFlightsView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                VStack(alignment: .leading, spacing: 3) {
-                    Text("Add Flight").font(.largeTitle.weight(.bold))
-                    subtitle.font(.body).foregroundStyle(.secondary)
+                HStack(alignment: .top) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("Add Flight").font(.largeTitle.weight(.bold))
+                        subtitle.font(.body).foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Button { dismiss() } label: { Image(systemName: "xmark").font(.system(size: 16, weight: .semibold)).frame(width: 30, height: 30) }
+                        .buttonStyle(.glass).buttonBorderShape(.circle).accessibilityLabel("Close")
                 }
-                .padding(.top, 12).padding(.bottom, 14)
+                .padding(.top, 22).padding(.bottom, 14)
 
                 field.padding(.bottom, 14)
 

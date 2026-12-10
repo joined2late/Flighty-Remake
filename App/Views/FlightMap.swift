@@ -75,7 +75,6 @@ struct FlightMap: UIViewRepresentable {
     final class Plane: MKPointAnnotation { var flightId = ""; var heading = 0.0 }
     final class Other: MKPointAnnotation { var plane: NearbyPlane? }
     final class GateLabel: MKPointAnnotation { var mine = false }
-    final class Route: MKGeodesicPolyline { var dashed = false; var thin = false }
 
     final class Coordinator: NSObject, MKMapViewDelegate {
         var onSelect: (String) -> Void = { _ in }
@@ -84,6 +83,8 @@ struct FlightMap: UIViewRepresentable {
         var look = "", fitKey = ""
         var satellite = false
         private var drawn = ""
+        /// Route lines on the map and how to draw them. MapKit gives back plain polylines, not a subclass, so the look is kept here.
+        private var lines: [(line: MKGeodesicPolyline, dashed: Bool, thin: Bool)] = []
         private var tiles: MKTileOverlay?
         private var radarOn = false
 
@@ -93,7 +94,8 @@ struct FlightMap: UIViewRepresentable {
             let key = flights.map { $0.id + ($0.live.map { "\($0.lat)" } ?? "") }.joined() + "\(mode)\(Int(now.timeIntervalSince1970 / 30))\(satellite)\(map.traitCollection.userInterfaceStyle.rawValue)"
             guard key != drawn else { return }
             drawn = key
-            map.removeOverlays(map.overlays.filter { $0 is Route })
+            map.removeOverlays(lines.map(\.line))
+            lines = []
             map.removeAnnotations(map.annotations.filter { $0 is Airport || $0 is Plane })
             showGates(on: map)
             var seen = Set<String>()
@@ -160,9 +162,9 @@ struct FlightMap: UIViewRepresentable {
         }
 
         private func add(_ points: [CLLocationCoordinate2D], _ map: MKMapView, dashed: Bool = false, thin: Bool = false) {
-            let r = Route(coordinates: points, count: points.count)
-            r.dashed = dashed; r.thin = thin
-            map.addOverlay(r, level: .aboveLabels)
+            let line = MKGeodesicPolyline(coordinates: points, count: points.count)
+            lines.append((line, dashed, thin))
+            map.addOverlay(line, level: .aboveLabels)
         }
 
         func fit(_ flights: [Flight], bottomInset: CGFloat, on map: MKMapView, animated: Bool) {
@@ -239,7 +241,7 @@ struct FlightMap: UIViewRepresentable {
                 return r
             }
             let r = MKPolylineRenderer(overlay: overlay)
-            let route = overlay as? Route
+            let route = lines.first { $0.line === overlay }
             let dark = satellite || map.traitCollection.userInterfaceStyle == .dark
             // The part still to fly is white where the map is dark enough for it.
             r.strokeColor = route?.dashed == true && dark ? .white : FlightMap.routeColor(dark: dark)
@@ -431,7 +433,7 @@ struct MapScaffold<Content: View>: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.leading, 14).padding(.top, geo.safeAreaInsets.top + 14)
                 }
-                if let position, stop != .full {
+                if let position, !connection.isOffline, stop != .full {
                     speedCapsule(position).padding(.top, geo.safeAreaInsets.top + 12)
                 }
                 if gates, stop != .full {
