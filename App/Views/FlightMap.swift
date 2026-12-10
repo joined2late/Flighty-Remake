@@ -291,7 +291,7 @@ struct MapScaffold<Content: View>: View {
     @AppStorage("mapRadar") private var radar = false
     @EnvironmentObject private var store: FlightStore
     @Environment(\.colorScheme) private var scheme
-    private let connection = Connection.shared
+    private let connection = OfflineStatus.shared
 
     var body: some View {
         GeometryReader { geo in

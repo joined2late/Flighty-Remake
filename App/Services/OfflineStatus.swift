@@ -5,8 +5,8 @@ import Observation
 
 /// Whether the iPhone has a connection. Screens say so and show what was saved last.
 @MainActor @Observable
-final class Connection {
-    static let shared = Connection()
+final class OfflineStatus {
+    static let shared = OfflineStatus()
     private(set) var isOffline = UserDefaults.standard.bool(forKey: "offline")   // `-offline YES` for screenshots
     @ObservationIgnored private let monitor = NWPathMonitor()
 
@@ -14,7 +14,7 @@ final class Connection {
         guard !isOffline else { return }
         monitor.pathUpdateHandler = { path in
             let off = path.status == .unsatisfied
-            Task { @MainActor in Connection.shared.isOffline = off }
+            Task { @MainActor in OfflineStatus.shared.isOffline = off }
         }
         monitor.start(queue: .global(qos: .utility))
     }
