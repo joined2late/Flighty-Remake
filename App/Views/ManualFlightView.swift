@@ -9,6 +9,9 @@ struct ManualFlightView: View {
     /// Known route and date, when search found where a flight goes but not when.
     var route: (from: String, to: String)?
     var date: Date?
+    /// A scanned boarding pass: its seat, booking code and class are kept.
+    var pass: PassLeg?
+    var onAdded: (String) -> Void = { _ in }
 
     @State private var flightNo = ""
     @State private var from = ""
@@ -24,6 +27,7 @@ struct ManualFlightView: View {
     var body: some View {
         NavigationStack {
             Form {
+                if pass != nil { Section { Text("A boarding pass doesn't hold the times. Enter them below.").foregroundStyle(.secondary) } }
                 Section {
                     TextField("From (airport code, e.g. SYD)", text: $from)
                     TextField("To (airport code, e.g. MEL)", text: $to)
@@ -59,6 +63,7 @@ struct ManualFlightView: View {
                 if flightNo.isEmpty { flightNo = prefill }
                 if let route, from.isEmpty, to.isEmpty { from = route.from; to = route.to }
                 if let date { day = date }
+                if let pass, seat.isEmpty { seat = pass.seat ?? "" }
             }
         }
     }
@@ -100,12 +105,14 @@ struct ManualFlightView: View {
         let airline = parsed?.airline ?? "ZZ"
         let number = parsed?.number ?? "\(dep.iata)\(arr.iata)"
         let id = "manual-\(airline)\(number)-\(dep.iata)-\(Int(depAt.timeIntervalSince1970))"
-        let f = Flight(id: id, airline: airline, number: number, dep: dep, arr: arr,
+        var f = Flight(id: id, airline: airline, number: number, dep: dep, arr: arr,
                        depSched: depAt, arrSched: arrAt,
                        distanceKm: Geo.distanceKm(dep, arr),
                        seat: seat.trimmingCharacters(in: .whitespaces).nilIfEmpty,
                        source: .manual, updatedAt: .now)
-        store.add(f)
+        if let pass { f.booking = pass.booking; f.cabin = pass.cabin }
+        let saved = store.add(f)
         dismiss()
+        onAdded(saved)
     }
 }

@@ -7,6 +7,7 @@ import UniformTypeIdentifiers
 /// A button that runs one lookup (which costs monthly units) and shows why it failed, if it did.
 struct LookupButton<T>: View {
     let label: String
+    var cost = DelayStats.cost
     let run: () async throws -> T
     let done: (T) -> Void
     @EnvironmentObject private var store: FlightStore
@@ -27,7 +28,7 @@ struct LookupButton<T>: View {
                     .background(Color.blue, in: .capsule)
             }
             .buttonStyle(.plain).disabled(busy)
-            Text(error ?? "Uses \(DelayStats.cost) of your \(Quota.limit(.aerodatabox)) free monthly units.")
+            Text(error ?? "Uses \(cost) of your \(Quota.limit(.aerodatabox)) free monthly units.")
                 .font(.footnote).foregroundStyle(error == nil || needsKey ? Color.secondary : Color.red)
         }
         .padding(.top, 10)
@@ -505,6 +506,7 @@ struct RouteSearchSheet: View {
 // MARK: - Import and export
 
 struct ImportExportRows: View {
+    var export = true
     @EnvironmentObject private var store: FlightStore
     @State private var picking = false
     @State private var busy = false
@@ -515,13 +517,13 @@ struct ImportExportRows: View {
             Text("Import a CSV file (Flighty, myFlightradar24 or Window Seat export) or a calendar .ics file, or find flight numbers in this iPhone's calendars. Files are read on this iPhone and never uploaded.")
             Button { picking = true } label: { Label("Choose File", systemImage: "doc") }.foregroundStyle(.blue)
             Button { Task { await calendar() } } label: { Label("Import from Calendar", systemImage: "calendar") }.foregroundStyle(.blue)
-            if let url = store.flights.isEmpty ? nil : FlightFiles.exportFile(store.flights) {
+            if export, let url = store.flights.isEmpty ? nil : FlightFiles.exportFile(store.flights) {
                 ShareLink(item: url) { Label("Export CSV", systemImage: "square.and.arrow.up") }.foregroundStyle(.blue)
             }
             if busy { ProgressView() }
             if let message { Text(message).fontWeight(.semibold).foregroundStyle(.primary) }
         }
-        .fileImporter(isPresented: $picking, allowedContentTypes: [.commaSeparatedText, .calendarEvent, .plainText]) { result in
+        .fileImporter(isPresented: $picking, allowedContentTypes: [.commaSeparatedText, .calendarEvent, .plainText, .text, .data]) { result in
             guard case .success(let url) = result else { return }
             Task { await file(url) }
         }
@@ -533,7 +535,10 @@ struct ImportExportRows: View {
         guard let data = try? Data(contentsOf: url) else { message = "Couldn't read this file"; return }
         busy = true
         defer { busy = false }
-        finish(await FlightFiles.read(String(decoding: data, as: UTF8.self)))
+        // Most files are UTF-8; Excel also saves UTF-16 and older Windows text.
+        let wide = data.starts(with: [0xFF, 0xFE]) || data.starts(with: [0xFE, 0xFF])
+        let text = (wide ? String(data: data, encoding: .utf16) : String(data: data, encoding: .utf8)) ?? String(data: data, encoding: .windowsCP1252) ?? ""
+        finish(await FlightFiles.read(text))
     }
 
     private func calendar() async {
@@ -544,11 +549,11 @@ struct ImportExportRows: View {
     }
 
     private func finish(_ r: FlightFiles.Result) {
-        guard !r.flights.isEmpty else { message = "No flights found"; return }
+        guard !r.flights.isEmpty else { message = r.skipped > 0 ? "No flights could be read. \(r.skipped) row\(r.skipped == 1 ? "" : "s") had no known airports or date." : "No flights found"; return }
         let n = store.importFlights(r.flights)
         var parts = ["\(n) flight\(n == 1 ? "" : "s") imported"]
         if r.flights.count > n { parts.append("\(r.flights.count - n) already here") }
-        if r.skipped > 0 { parts.append("\(r.skipped) skipped") }
+        if r.skipped > 0 { parts.append("\(r.skipped) skipped (no known airports or date)") }
         message = parts.joined(separator: ", ")
     }
 }

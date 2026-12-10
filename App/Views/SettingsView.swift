@@ -70,7 +70,7 @@ struct SettingsView: View {
 
                     caption("HELP")
                     expanding("he1", "questionmark.circle", "About Window Seat", value: version) {
-                        Text("Window Seat runs on free services only: AviationStack and AeroDataBox free plans for flights, adsb.fi and OpenSky for live positions, adsb.lol for known routes, Open-Meteo for weather, RainViewer for radar, Natural Earth for the offline map outlines and Apple Maps. It stops before any monthly limit. Aircraft images are rendered from FlightGear and Flightradar24 3D models (GPL-2.0).")
+                        Text("Window Seat runs on free services only: AviationStack and AeroDataBox free plans for flights, adsb.fi and OpenSky for live positions, adsb.lol for known routes, Open-Meteo for weather, RainViewer for radar, Natural Earth for the offline map outlines, OpenStreetMap for gate numbers (© OpenStreetMap contributors) and Apple Maps. It stops before any monthly limit. Aircraft images are rendered from FlightGear and Flightradar24 3D models (GPL-2.0).")
                     }
 
                     caption("DEVELOPER")

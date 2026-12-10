@@ -117,7 +117,7 @@ struct PassportCards: View {
                     .frame(maxWidth: .infinity)
                     .padding(.top, 8)
             }
-            statsButton("All Aircraft Stats", .flights, fill: Color(red: 0.31, green: 0.43, blue: 0.78).opacity(0.18), stroke: .clear)
+            statsButton("All Aircraft Stats", .aircraft, fill: Color(red: 0.31, green: 0.43, blue: 0.78).opacity(0.18), stroke: .clear)
         }
         .foregroundStyle(ink)
         .padding(20)

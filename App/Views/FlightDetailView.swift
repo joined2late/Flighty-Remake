@@ -3,7 +3,11 @@ import SwiftUI
 struct FlightDetailView: View {
     @EnvironmentObject private var store: FlightStore
     @Environment(\.dismiss) private var dismiss
-    let flightId: String
+    private let opened: String
+    /// The id changes when a flight typed in by hand gets live data.
+    @State private var current: String?
+    private var flightId: String { current ?? opened }
+    init(flightId: String) { opened = flightId }
     @State private var refreshing = false
     @State private var inbound: Flight?
     @State private var inboundLoaded = false
@@ -23,7 +27,7 @@ struct FlightDetailView: View {
         Group {
             if let f = store.flight(flightId) {
                 TimelineView(.periodic(from: .now, by: 15)) { ctx in
-                    MapScaffold(flights: [f], mapHeight: 330, fitButton: true) {
+                    MapScaffold(flights: [f], mapHeight: 330, fitButton: true, tracked: f) {
                         content(f, now: ctx.date)
                     }
                 }
@@ -265,7 +269,7 @@ struct FlightDetailView: View {
         .detailCard()
 
         // My History on This Route
-        let route = store.flights.filter { $0.id != f.id && $0.dep.iata == f.dep.iata && $0.arr.iata == f.arr.iata && $0.arrTime < now }
+        let route = store.flights.filter { $0.id != f.id && $0.phase(at: now) != .cancelled && $0.dep.iata == f.dep.iata && $0.arr.iata == f.arr.iata && $0.arrTime < now }
             .sorted { $0.depTime > $1.depTime }
         VStack(alignment: .leading, spacing: 4) {
             Text("My History on This Route").font(.title2.weight(.semibold))
@@ -326,6 +330,9 @@ struct FlightDetailView: View {
                 Divider()
                 Link(destination: AppleMaps.airport(f.dep)) { Label("Open \(f.dep.iata) In Maps", systemImage: "map") }
                 Link(destination: AppleMaps.directions(f.dep)) { Label("Directions to \(f.dep.iata)", systemImage: "car") }
+                if isMine, f.source == .manual, f.isActive(), f.depTime.timeIntervalSinceNow < 300 * 86_400 {
+                    Button { Task { await goLive(f) } } label: { Label("Look Up Live Data", systemImage: "antenna.radiowaves.left.and.right") }
+                }
                 if f.isReal {
                     Button { Task { refreshing = true; await store.refresh(only: f.id); refreshing = false } } label: { Label("Refresh", systemImage: "arrow.clockwise") }
                 }
@@ -353,6 +360,13 @@ struct FlightDetailView: View {
                     Button { moving = true } label: { Label("Move To Friends", systemImage: "person.2") }
                 }
                 Divider()
+                if isMine {
+                    Button {
+                        let on = f.archived != true
+                        store.update(f.id) { $0.archived = on ? true : nil }
+                        if on { LiveActivityManager.end(f.id); dismiss() } else { message = "Back on My Flights" }
+                    } label: { Label(f.archived == true ? "Unarchive Flight" : "Archive Flight", systemImage: f.archived == true ? "tray.and.arrow.up" : "archivebox") }
+                }
                 Button(role: .destructive) { confirmDelete = true } label: { Label("Delete Flight", systemImage: "trash") }
             } label: {
                 Image(systemName: "ellipsis").font(.system(size: 20, weight: .semibold)).frame(width: 50, height: 50)
@@ -366,6 +380,15 @@ struct FlightDetailView: View {
         }
         .padding(.horizontal, 20)
         .padding(.bottom, 6)
+    }
+
+    /// Swaps a flight that was typed in, imported or scanned for the same one with live data.
+    private func goLive(_ f: Flight) async {
+        do {
+            let legs = try await FlightService.search(airline: f.airline, number: f.number, date: Fmt.localDay(f.depSched, f.dep.timeZone))
+            guard let found = legs.first(where: { $0.tripKey == f.tripKey }) else { message = "No live data for this flight on this date."; return }
+            current = store.add(found)
+        } catch { message = error.localizedDescription }
     }
 
     private func airlineLink(_ title: String, _ base: String, _ f: Flight, _ extra: String) -> some View {

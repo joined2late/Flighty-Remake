@@ -16,7 +16,6 @@ struct PassportView: View {
     }
 
     var body: some View {
-        let done = PassportPeriod.all.filter(store.flights)
         let past = range.filter(store.flights)
         let km = past.reduce(0) { $0 + $1.routeKm }
 
@@ -67,8 +66,10 @@ struct PassportView: View {
                 PassportCards(past: past, periodLabel: range.label) { full = $0 }
             }
 
-            if !done.isEmpty {
-                PastFlightsLog(flights: done) { path.append(.flight($0)) }
+            // The log also keeps cancelled and archived flights; they don't count in the stats.
+            let log = store.flights.filter { $0.arrTime <= .now || $0.archived == true || $0.phase() == .landed }
+            if !log.isEmpty {
+                PastFlightsLog(flights: log) { path.append(.flight($0)) }
             }
         }
         .toolbar(.hidden, for: .navigationBar)
@@ -85,6 +86,8 @@ struct PassportView: View {
                     }
                 case .delays:
                     DelayReportView(all: store.flights, period: range)
+                case .aircraft:
+                    AircraftStatsView(all: store.flights, period: range)
                 }
             }
         }
@@ -93,6 +96,7 @@ struct PassportView: View {
             switch UserDefaults.standard.string(forKey: "screen") {
             case "passportStats": full = .flights
             case "delayReport": full = .delays
+            case "aircraftStats": full = .aircraft
             default: break
             }
         }
@@ -193,6 +197,7 @@ struct PastFlightsLog: View {
                                 HStack {
                                     Text("\(f.code)  \(f.dep.iata) → \(f.arr.iata)")
                                     Spacer()
+                                    if f.phase() == .cancelled { Text("Cancelled").foregroundStyle(.red) } else if f.archived == true { Image(systemName: "archivebox").accessibilityLabel("Archived") }
                                     Text(Fmt.date(f.depSched, f.dep.timeZone, "d MMM yyyy"))
                                 }
                                 .font(.subheadline).foregroundStyle(.secondary)

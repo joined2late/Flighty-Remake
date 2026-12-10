@@ -48,6 +48,7 @@ targets:
         UILaunchScreen: {}
         NSCalendarsWriteOnlyAccessUsageDescription: Window Seat adds your flights to your calendar when you ask it to.
         NSCalendarsFullAccessUsageDescription: Window Seat looks for flight numbers in your calendar when you import flights from it.
+        NSCameraUsageDescription: Window Seat uses the camera to read the barcode on your boarding pass.
         NSLocationWhenInUseUsageDescription: Window Seat uses your location to work out the drive to the airport when you plan when to leave.
         CFBundleURLTypes:
           - CFBundleURLName: com.windowseat.app

@@ -9,15 +9,24 @@ enum AirportDirectory {
     private static let table = Task.detached(priority: .userInitiated) { () -> [String: Entry] in
         guard let url = Bundle.main.url(forResource: "airports", withExtension: "json"), let data = try? Data(contentsOf: url),
               let rows = try? JSONSerialization.jsonObject(with: data) as? [[Any]] else { return [:] }
-        var out: [String: Entry] = [:]
+        var out: [String: Entry] = [:], lands: [String: String] = [:]
         for r in rows where r.count >= 8 {
             guard let iata = r[0] as? String, let name = r[1] as? String, let city = r[2] as? String,
                   let lat = r[4] as? Double, let lon = r[5] as? Double, let tz = r[6] as? String else { continue }
             let icao = r[7] as? String
+            if let land = r[3] as? String, land.count == 2 { lands[iata] = land }
             out[iata] = Entry(name: name, city: city.isEmpty ? name : city, lat: lat, lon: lon, tz: tz, icao: icao?.isEmpty == false ? icao : nil)
         }
+        let found = lands
+        await MainActor.run { AirportDirectory.countries = found }
         return out
     }
+
+    /// Country code of every airport, once the list has been read.
+    nonisolated(unsafe) static var countries: [String: String] = [:]
+
+    /// Reads the list ahead of its first use.
+    static func warmUp() { Task { _ = await load() } }
 
     private static func load() async -> [String: Entry] { await table.value }
 

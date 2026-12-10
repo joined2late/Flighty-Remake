@@ -18,7 +18,8 @@ enum PassportPeriod: Hashable, Identifiable {
     /// Finished, not cancelled, flights in this period.
     func filter(_ flights: [Flight], now: Date = .now) -> [Flight] {
         flights.filter { f in
-            guard f.arrTime <= now, f.phase(at: now) != .cancelled else { return false }
+            // Landed early without a landing time yet still counts; a cancelled flight never does.
+            guard f.phase(at: now) == .landed || f.phase(at: now) == .diverted && f.arrTime <= now else { return false }
             switch self {
             case .all: return true
             case .year(let y): return Calendar.current.component(.year, from: f.depSched) == y
@@ -35,7 +36,7 @@ enum PassportPeriod: Hashable, Identifiable {
 
 /// Which full-screen stats page is open.
 enum FullStats: String, Identifiable {
-    case flights, delays
+    case flights, delays, aircraft
     var id: String { rawValue }
 }
 
@@ -70,7 +71,7 @@ enum Countries {
     static func code(_ p: Place) -> String {
         if let c = byAirport[p.iata] { return c }
         if p.tz.hasPrefix("Australia/") { return "AU" }
-        return byZone[p.tz] ?? "??"
+        return byZone[p.tz] ?? AirportDirectory.countries[p.iata] ?? "??"
     }
 
     static func name(_ code: String) -> String {
@@ -235,7 +236,7 @@ struct ShareChip: View {
     }
 }
 
-private struct StatsSection<Content: View>: View {
+struct StatsSection<Content: View>: View {
     let title: String
     let share: String
     @ViewBuilder var content: Content
@@ -257,7 +258,7 @@ private struct StatsSection<Content: View>: View {
 }
 
 /// Big number with an optional grey unit after it.
-private func bigNumber(_ value: String, _ unit: String? = nil) -> some View {
+func bigNumber(_ value: String, _ unit: String? = nil) -> some View {
     (Text(value) + Text(unit.map { " " + $0 } ?? "").font(.system(size: 42)).foregroundStyle(.secondary))
         .font(.system(size: 56, weight: .semibold))
         .kerning(-1)

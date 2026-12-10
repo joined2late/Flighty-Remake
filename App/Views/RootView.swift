@@ -15,7 +15,10 @@ struct RootView: View {
     @State private var flightsPath: [Route] = []
     @State private var friendsPath: [Route] = []
     @State private var passportPath: [Route] = []
-    @State private var searchPath: [Route] = []
+    @State private var showAdd = false
+    @State private var showImport = false
+    /// Screenshot mode only.
+    @State private var airport: Place?
     @State private var showSettings = false
     @State private var showPreview = false
     @State private var passportRange: PassportPeriod = .all
@@ -35,7 +38,7 @@ struct RootView: View {
         TabView(selection: $tab) {
             Tab("My Flights", systemImage: "airplane", value: AppTab.flights) {
                 NavigationStack(path: $flightsPath) {
-                    MyFlightsView(path: $flightsPath, showSettings: $showSettings, onAdd: { tab = .search })
+                    MyFlightsView(path: $flightsPath, showSettings: $showSettings, onAdd: { showAdd = true })
                         .navigationDestination(for: Route.self, destination: destination)
                 }
             }
@@ -51,21 +54,22 @@ struct RootView: View {
                         .navigationDestination(for: Route.self, destination: destination)
                 }
             }
-            Tab(value: AppTab.search, role: .search) {
-                NavigationStack(path: $searchPath) {
-                    SearchFlightsView { f in
-                        store.add(f)
-                        searchPath = []
-                        tab = .flights
-                        flightsPath = [.flight(f.id)]
-                        addedCount += 1
-                        show("\(f.code) added")
-                    }
-                    .navigationDestination(for: Route.self, destination: destination)
-                }
-            }
+            // Search is a sheet over the map, so this tab only opens it.
+            Tab(value: AppTab.search, role: .search) { Color.clear }
         }
         .tabBarMinimizeBehavior(.onScrollDown)
+        .onChange(of: tab) { old, new in
+            if new == .search { tab = old == .search ? .flights : old; showAdd = true }
+        }
+        .sheet(isPresented: $showAdd) {
+            NavigationStack {
+                SearchFlightsView(onAdd: { f in open(store.add(f), "\(f.code) added") }, onOpen: { id in open(id, "\(store.flight(id)?.code ?? "Flight") saved") })
+            }
+            .environmentObject(store)
+            .presentationDragIndicator(.visible)
+        }
+        .sheet(isPresented: $showImport) { ImportSheet(open: { id in open(id, "Flight saved") }).environmentObject(store) }
+        .sheet(item: $airport) { AirportSheet(place: $0).environmentObject(store) }
         .sensoryFeedback(.success, trigger: addedCount)
         .sensoryFeedback(.selection, trigger: tab)
         .environment(\.openProfile, { action in
@@ -121,6 +125,16 @@ struct RootView: View {
         }
     }
 
+    /// Closes the sheets and shows a flight that was just added or changed.
+    private func open(_ id: String, _ text: String) {
+        showAdd = false
+        showImport = false
+        tab = .flights
+        flightsPath = [.flight(id)]
+        addedCount += 1
+        show(text)
+    }
+
     private func show(_ text: String) {
         withAnimation(.spring) { banner = text }
         Task {
@@ -137,10 +151,7 @@ struct RootView: View {
         do {
             let legs = try await FlightService.search(airline: link.airline, number: link.number, date: link.date)
             guard let f = legs.first(where: { $0.dep.iata == link.from }) ?? legs.first else { show("Flight not found"); return }
-            store.add(f)
-            tab = .flights
-            flightsPath = [.flight(f.id)]
-            show("\(f.code) added")
+            open(store.add(f), "\(f.code) added")
         } catch {
             show(error.localizedDescription)
         }
@@ -149,7 +160,7 @@ struct RootView: View {
     /// Screenshot mode: `-screen flights|detail|search|friends|passport|settings`.
     private func openScreenFromLaunchArguments() {
         switch UserDefaults.standard.string(forKey: "screen") {
-        case "detail", "share":
+        case "detail", "share", "gates":
             if let f = store.flights.first(where: { $0.phase().isAirborne }) ?? store.flights.first {
                 flightsPath = [.flight(f.id)]
             }
@@ -158,10 +169,12 @@ struct RootView: View {
         case "landed":
             if let f = store.flights.first(where: { $0.phase() == .landed && $0.baggage != nil }) { flightsPath = [.flight(f.id)] }
         case "preview": showPreview = true
-        case "search", "searchCity", "knownRoute", "route": tab = .search
+        case "search", "searchCity", "knownRoute", "route": showAdd = true
+        case "import": showImport = true
+        case "airport", "airportBoard": airport = Airports.find("SYD")
         case "airports": showAirports = true
         case "friends", "friendIntro", "editFriend": tab = .friends
-        case "passportStats", "delayReport": tab = .passport
+        case "passportStats", "delayReport", "aircraftStats": tab = .passport
         case "prefs": showPrefs = true
         case "aircraft": showAircraft = true
         case "passport": tab = .passport

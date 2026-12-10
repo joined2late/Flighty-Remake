@@ -94,6 +94,9 @@ struct Flight: Codable, Identifiable, Hashable {
     /// The provider's own forecast of the gate times, when it has one.
     var depPredicted: Date?
     var arrPredicted: Date?
+
+    /// Put away by the user: off the home list, still in the flight log.
+    var archived: Bool?
 }
 
 /// One line in a flight's Updates list.
@@ -118,7 +121,18 @@ extension Flight {
         seat = old.seat; seatType = old.seatType; cabin = old.cabin; reason = old.reason
         booking = old.booking; notes = old.notes
         notify = old.notify; liveActivity = old.liveActivity
-        updates = old.updates; leave = old.leave
+        updates = old.updates; leave = old.leave; archived = old.archived
+    }
+}
+
+extension Flight {
+    /// The same flight whatever it was added from: number, route and departure day.
+    var tripKey: String { "\(compactCode)-\(dep.iata)-\(arr.iata)-\(Fmt.localDay(depSched, dep.timeZone))" }
+
+    /// Fills in details this copy doesn't have from another copy of the same flight.
+    mutating func fillDetails(from other: Flight) {
+        seat = seat ?? other.seat; seatType = seatType ?? other.seatType; cabin = cabin ?? other.cabin
+        reason = reason ?? other.reason; booking = booking ?? other.booking; notes = notes ?? other.notes
     }
 }
 

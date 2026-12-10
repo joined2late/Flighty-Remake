@@ -7,6 +7,7 @@ struct WindowSeatApp: App {
 
     init() {
         UNUserNotificationCenter.current().delegate = NotificationPresenter.shared
+        AirportDirectory.warmUp()
     }
 
     var body: some Scene {

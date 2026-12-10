@@ -17,6 +17,14 @@ enum LiveActivityManager {
 
     static func allowRestart(_ id: String) { started.remove(id) }
 
+    /// iOS ends every Live Activity after eight hours. On a longer flight it may start again;
+    /// one the user swiped away earlier than that stays away.
+    private static let sinceKey = "liveActivity.since"
+    private static func endedBySystem(_ id: String, now: Date) -> Bool {
+        guard let since = (UserDefaults.standard.dictionary(forKey: sinceKey) as? [String: Double])?[id] else { return false }
+        return now.timeIntervalSince1970 - since > 7.8 * 3600
+    }
+
     /// Show a Live Activity from 4 hours before departure until 30 minutes after landing.
     static func shouldShow(_ f: Flight, now: Date = .now) -> Bool {
         guard f.liveActivity else { return false }
@@ -41,10 +49,13 @@ enum LiveActivityManager {
     }
 
     static func start(_ f: Flight) {
-        guard enabled, current(f.id) == nil, !started.contains(f.id) else { return }
+        guard enabled, current(f.id) == nil, !started.contains(f.id) || endedBySystem(f.id, now: .now) else { return }
         let content = ActivityContent(state: state(f), staleDate: f.arrTime.addingTimeInterval(3600))
         if (try? Activity.request(attributes: FlightActivityAttributes(flightId: f.id), content: content, pushType: nil)) != nil {
             started.insert(f.id)
+            var since = (UserDefaults.standard.dictionary(forKey: sinceKey) as? [String: Double] ?? [:]).filter { Date.now.timeIntervalSince1970 - $0.value < 3 * 86_400 }
+            since[f.id] = Date.now.timeIntervalSince1970
+            UserDefaults.standard.set(since, forKey: sinceKey)
         }
     }
 

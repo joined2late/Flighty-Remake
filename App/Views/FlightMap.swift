@@ -15,7 +15,11 @@ struct FlightMap: UIViewRepresentable {
     var radar = false
     /// Draws country outlines, because Apple Maps may have nothing to show.
     var offline = false
+    /// Other planes near yours, shown small with their route.
+    var nearby: [NearbyPlane] = []
     var onSelect: (String) -> Void = { _ in }
+    /// Tells the screen when gate numbers are on the map, so it can credit OpenStreetMap.
+    var onGates: (Bool) -> Void = { _ in }
 
     static let routeBlue = Color(red: 0.25, green: 0.62, blue: 1.0)
     /// Dark enough to stand out on the bright blue sea of the light map.
@@ -37,6 +41,8 @@ struct FlightMap: UIViewRepresentable {
     func updateUIView(_ map: MKMapView, context: Context) {
         let c = context.coordinator
         c.onSelect = onSelect
+        c.onGates = onGates
+        c.flights = mode == .live && flights.count == 1 ? flights : []
         let look = "\(satellite)\(radar)"
         if c.look != look {
             c.look = look
@@ -56,6 +62,7 @@ struct FlightMap: UIViewRepresentable {
         }
         c.setOutline(offline, on: map)
         c.draw(flights, mode: mode, on: map)
+        c.draw(nearby, on: map)
         let key = flights.map(\.id).joined(separator: ",") + "|\(mode)|\(Int(bottomInset))|\(refit)"
         if c.fitKey != key {
             let first = c.fitKey.isEmpty
@@ -66,10 +73,14 @@ struct FlightMap: UIViewRepresentable {
 
     final class Airport: MKPointAnnotation { var labelled = false; var labelOnLeft = false }
     final class Plane: MKPointAnnotation { var flightId = ""; var heading = 0.0 }
+    final class Other: MKPointAnnotation { var plane: NearbyPlane? }
+    final class GateLabel: MKPointAnnotation { var mine = false }
     final class Route: MKGeodesicPolyline { var dashed = false; var thin = false }
 
     final class Coordinator: NSObject, MKMapViewDelegate {
         var onSelect: (String) -> Void = { _ in }
+        var onGates: (Bool) -> Void = { _ in }
+        var flights: [Flight] = []
         var look = "", fitKey = ""
         var satellite = false
         private var drawn = ""
@@ -83,7 +94,8 @@ struct FlightMap: UIViewRepresentable {
             guard key != drawn else { return }
             drawn = key
             map.removeOverlays(map.overlays.filter { $0 is Route })
-            map.removeAnnotations(map.annotations)
+            map.removeAnnotations(map.annotations.filter { $0 is Airport || $0 is Plane })
+            showGates(on: map)
             var seen = Set<String>()
             for f in flights {
                 let dep = CLLocationCoordinate2D(latitude: f.dep.lat, longitude: f.dep.lon)
@@ -107,6 +119,46 @@ struct FlightMap: UIViewRepresentable {
             }
         }
 
+        private var others: [NearbyPlane] = []
+        func draw(_ planes: [NearbyPlane], on map: MKMapView) {
+            guard planes != others else { return }
+            others = planes
+            map.removeAnnotations(map.annotations.filter { $0 is Other })
+            map.addAnnotations(planes.map { p in
+                let a = Other(); a.plane = p
+                a.coordinate = CLLocationCoordinate2D(latitude: p.lat, longitude: p.lon)
+                return a
+            })
+        }
+
+        // MARK: Gate numbers, once you zoom into an airport of this flight
+
+        private var gatesShown = ""
+        private func showGates(on map: MKMapView) {
+            let at = map.region.center
+            var near: (Place, String?)?
+            if let f = flights.first, map.region.span.latitudeDelta < 0.07 {
+                let ends: [(Place, String?)] = [(f.dep, f.depGate), (f.arr, f.arrGate)]
+                near = ends.first { Geo.distanceKm(($0.0.lat, $0.0.lon), (at.latitude, at.longitude)) < 8 }
+            }
+            let key = near.map { "\($0.0.iata)\($0.1 ?? "")" } ?? ""
+            guard key != gatesShown else { return }
+            gatesShown = key
+            map.removeAnnotations(map.annotations.filter { $0 is GateLabel })
+            guard let (place, mine) = near else { onGates(false); return }
+            Task { @MainActor [weak self, weak map] in
+                let gates = await GateMap.find(place.iata, lat: place.lat, lon: place.lon)
+                guard let self, let map, self.gatesShown == key else { return }
+                if gates.isEmpty { self.gatesShown = ""; return }
+                map.addAnnotations(gates.map { g in
+                    let a = GateLabel(); a.title = g.name; a.mine = g.name == mine
+                    a.coordinate = CLLocationCoordinate2D(latitude: g.lat, longitude: g.lon)
+                    return a
+                })
+                self.onGates(true)
+            }
+        }
+
         private func add(_ points: [CLLocationCoordinate2D], _ map: MKMapView, dashed: Bool = false, thin: Bool = false) {
             let r = Route(coordinates: points, count: points.count)
             r.dashed = dashed; r.thin = thin
@@ -117,6 +169,10 @@ struct FlightMap: UIViewRepresentable {
             guard map.bounds.height > 0 else {
                 // Not laid out yet: try again in a moment.
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak self, weak map] in if let map { self?.fit(flights, bottomInset: bottomInset, on: map, animated: false) } }
+                return
+            }
+            if UserDefaults.standard.string(forKey: "screen") == "gates", let p = flights.first?.dep {
+                map.setRegion(MKCoordinateRegion(center: CLLocationCoordinate2D(latitude: p.lat + 0.006, longitude: p.lon - 0.008), span: MKCoordinateSpan(latitudeDelta: 0.02, longitudeDelta: 0.02)), animated: false)
                 return
             }
             // Room on the right for the city label and the map buttons.
@@ -184,8 +240,10 @@ struct FlightMap: UIViewRepresentable {
             }
             let r = MKPolylineRenderer(overlay: overlay)
             let route = overlay as? Route
-            r.strokeColor = FlightMap.routeColor(dark: satellite || map.traitCollection.userInterfaceStyle == .dark)
-            r.lineWidth = route?.thin == true ? 2.5 : 3.5
+            let dark = satellite || map.traitCollection.userInterfaceStyle == .dark
+            // The part still to fly is white where the map is dark enough for it.
+            r.strokeColor = route?.dashed == true && dark ? .white : FlightMap.routeColor(dark: dark)
+            r.lineWidth = route?.thin == true ? 2.5 : route?.dashed == true ? 3 : 4.5
             if route?.dashed == true { r.lineDashPattern = [2, 7] }
             r.lineCap = .round
             return r
@@ -200,6 +258,23 @@ struct FlightMap: UIViewRepresentable {
                 v.transform = CGAffineTransform(rotationAngle: (p.heading - 90 - map.camera.heading) * .pi / 180)
                 v.displayPriority = .required
                 v.zPriority = .max
+                return v
+            }
+            if let o = annotation as? Other, let plane = o.plane {
+                let v = map.dequeueReusableAnnotationView(withIdentifier: "other") ?? MKAnnotationView(annotation: o, reuseIdentifier: "other")
+                v.annotation = o
+                v.image = Self.otherPlane(plane, turn: plane.heading - map.camera.heading)
+                v.centerOffset = CGPoint(x: 0, y: 12)
+                v.displayPriority = .defaultHigh
+                return v
+            }
+            if let g = annotation as? GateLabel {
+                let v = map.dequeueReusableAnnotationView(withIdentifier: "gate") ?? MKAnnotationView(annotation: g, reuseIdentifier: "gate")
+                v.annotation = g
+                v.image = Self.gate(g.title ?? "", mine: g.mine)
+                v.centerOffset = .zero
+                v.displayPriority = g.mine ? .required : .defaultHigh
+                v.zPriority = g.mine ? .max : .defaultUnselected
                 return v
             }
             guard let a = annotation as? Airport else { return nil }
@@ -223,6 +298,39 @@ struct FlightMap: UIViewRepresentable {
                 .withTintColor(.white, renderingMode: .alwaysOriginal)
             return UIGraphicsImageRenderer(size: symbol.size).image { _ in symbol.draw(at: .zero) }.withRenderingMode(.alwaysOriginal)
         }()
+
+        /// Small plane with a dark label under it: airline logo and route.
+        private static func otherPlane(_ p: NearbyPlane, turn: Double) -> UIImage {
+            let style: [NSAttributedString.Key: Any] = [.font: UIFont.systemFont(ofSize: 10, weight: .semibold), .foregroundColor: UIColor.white]
+            let text = p.label as NSString, logo = AirlineLogos.shared.image(for: p.airline)
+            let tw = ceil(text.size(withAttributes: style).width), lw: CGFloat = logo == nil ? 0 : 15
+            let w = max(24, tw + lw + 10)
+            return UIGraphicsImageRenderer(size: CGSize(width: w, height: 40)).image { ctx in
+                let g = ctx.cgContext
+                let symbol = UIImage(systemName: "airplane", withConfiguration: UIImage.SymbolConfiguration(pointSize: 13, weight: .bold))!.withTintColor(.white, renderingMode: .alwaysOriginal)
+                g.saveGState()
+                g.setShadow(offset: CGSize(width: 0, height: 1), blur: 2, color: UIColor.black.withAlphaComponent(0.6).cgColor)
+                g.translateBy(x: w / 2, y: 9); g.rotate(by: (turn - 90) * .pi / 180)
+                symbol.draw(at: CGPoint(x: -symbol.size.width / 2, y: -symbol.size.height / 2))
+                g.restoreGState()
+                UIColor.black.withAlphaComponent(0.68).setFill()
+                UIBezierPath(roundedRect: CGRect(x: 0, y: 21, width: w, height: 18), cornerRadius: 5).fill()
+                logo?.draw(in: CGRect(x: 4, y: 24, width: 12, height: 12))
+                text.draw(at: CGPoint(x: 5 + lw, y: 24), withAttributes: style)
+            }
+        }
+
+        /// Yellow gate number; your own gate is larger and blue.
+        private static func gate(_ name: String, mine: Bool) -> UIImage {
+            let style: [NSAttributedString.Key: Any] = [.font: UIFont.systemFont(ofSize: mine ? 14 : 10, weight: .bold), .foregroundColor: mine ? UIColor.white : UIColor.black]
+            let s = name as NSString, size = s.size(withAttributes: style)
+            let box = CGSize(width: max(size.width + 8, size.height + 2), height: size.height + 3)
+            return UIGraphicsImageRenderer(size: box).image { _ in
+                (mine ? UIColor.systemBlue : UIColor(red: 1, green: 0.784, blue: 0.118, alpha: 1)).setFill()
+                UIBezierPath(roundedRect: CGRect(origin: .zero, size: box), cornerRadius: 4).fill()
+                s.draw(at: CGPoint(x: (box.width - size.width) / 2, y: 1.5), withAttributes: style)
+            }
+        }
 
         /// Blue airport dot with a white ring and its code underneath.
         private static func dot(_ code: String) -> UIImage {
@@ -258,6 +366,7 @@ struct FlightMap: UIViewRepresentable {
         }
 
         func mapView(_ map: MKMapView, regionDidChangeAnimated animated: Bool) {
+            showGates(on: map)
             for case let p as Plane in map.annotations {
                 map.view(for: p)?.transform = CGAffineTransform(rotationAngle: (p.heading - 90 - map.camera.heading) * .pi / 180)
             }
@@ -278,6 +387,8 @@ struct MapScaffold<Content: View>: View {
     var mode: FlightMap.Mode = .live
     var mapHeight: CGFloat = 372
     var fitButton = false
+    /// Speed and altitude of this flight at the top while it's in the air.
+    var tracked: Flight?
     var onSelect: (String) -> Void = { _ in }
     @ViewBuilder var content: () -> Content
 
@@ -287,6 +398,8 @@ struct MapScaffold<Content: View>: View {
     @State private var atTop = true
     @State private var showAirports = false
     @State private var refit = 0
+    @State private var nearby: [NearbyPlane] = []
+    @State private var gates = false
     @AppStorage("mapSatelliteV4") private var satellite = false
     @AppStorage("mapRadar") private var radar = false
     @EnvironmentObject private var store: FlightStore
@@ -302,7 +415,7 @@ struct MapScaffold<Content: View>: View {
             ZStack(alignment: .top) {
                 TimelineView(.periodic(from: .now, by: 30)) { _ in
                     FlightMap(flights: flights, mode: mode, bottomInset: 50,
-                              refit: refit, satellite: satellite, radar: radar, offline: connection.isOffline, onSelect: onSelect)
+                              refit: refit, satellite: satellite, radar: radar, offline: connection.isOffline, nearby: nearby, onSelect: onSelect, onGates: { gates = $0 })
                 }
                 // Only as tall as the part you can see, so a whole long-haul route fits above the card.
                 .frame(height: (stop == .peek ? peek : mapHeight) + 50)
@@ -317,6 +430,16 @@ struct MapScaffold<Content: View>: View {
                         .glassEffect(.regular, in: .capsule)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.leading, 14).padding(.top, geo.safeAreaInsets.top + 14)
+                }
+                if let position, stop != .full {
+                    speedCapsule(position).padding(.top, geo.safeAreaInsets.top + 12)
+                }
+                if gates, stop != .full {
+                    Text("Gates © OpenStreetMap").font(.caption2.weight(.medium))
+                        .padding(.horizontal, 10).padding(.vertical, 5)
+                        .glassEffect(.regular, in: .capsule)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.leading, 14).padding(.top, top - 36)
                 }
                 if radar, !connection.isOffline, stop != .full {
                     legend.padding(.top, top - 44)
@@ -350,7 +473,32 @@ struct MapScaffold<Content: View>: View {
             .background(scheme == .dark ? Color(red: 0.02, green: 0.07, blue: 0.2) : Color(red: 0.03, green: 0.6, blue: 0.96))
             .ignoresSafeArea()
         }
+        .task(id: position?.updated) {
+            // Planes around yours, looked up again with each new position.
+            guard let position, !connection.isOffline, !ScreenshotMode.isOn else { nearby = []; return }
+            nearby = await NearbyPlanes.find(near: position, except: tracked?.icao24)
+        }
         .sheet(isPresented: $showAirports) { AirportsListSheet().environmentObject(store).presentationDetents([.medium, .large]) }
+    }
+
+    /// The plane's last real position, while it's recent and the flight is in the air.
+    private var position: LivePosition? {
+        guard let f = tracked, f.phase().isAirborne, let live = f.live, Date.now.timeIntervalSince(live.updated) < 20 * 60 else { return nil }
+        return live
+    }
+
+    @ViewBuilder private func speedCapsule(_ p: LivePosition) -> some View {
+        let miles = SharedStore.unit == .mi
+        if p.speedKt != nil || p.altitudeFt != nil {
+            HStack(spacing: 12) {
+                if let kt = p.speedKt { Label("\(Int((kt * (miles ? 1.15078 : 1.852)).rounded())) \(miles ? "MPH" : "KM/H")", systemImage: "gauge.with.dots.needle.67percent") }
+                if let ft = p.altitudeFt { Label("\(Int((miles ? ft : ft * 0.3048).rounded()).formatted()) \(miles ? "FT" : "M")", systemImage: "arrow.up.and.down") }
+            }
+            .labelIconToTitleSpacing(4)
+            .font(.system(size: 13, weight: .semibold)).monospacedDigit()
+            .padding(.horizontal, 13).padding(.vertical, 9)
+            .glassEffect(.regular, in: .capsule)
+        }
     }
 
     private var controls: some View {

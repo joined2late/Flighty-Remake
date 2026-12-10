@@ -37,9 +37,14 @@ final class FlightStore: ObservableObject {
         if ScreenshotMode.isOn && !SharedStore.hasSavedFlights {
             let seed = Demo.seed()
             flights = seed.flights; friends = seed.friends
+            // Screenshot job only: a position, so the speed and altitude show.
+            for i in flights.indices where flights[i].phase().isAirborne {
+                let p = flights[i].planePosition()
+                flights[i].live = LivePosition(lat: p.coordinate.latitude, lon: p.coordinate.longitude, altitudeFt: 34000, speedKt: 463, heading: p.heading, updated: .now, source: "sample")
+            }
             persist()
         } else if SharedStore.hasSavedFlights {
-            if let f = SharedStore.loadFlights() { flights = f } else { SharedStore.backUpUnreadableData() }
+            flights = SharedStore.loadFlights() ?? []
             friends = SharedStore.loadFriends() ?? []
         }
     }
@@ -52,18 +57,27 @@ final class FlightStore: ObservableObject {
         if isFavourite(p.iata) { favourites.removeAll { $0.iata == p.iata } } else { favourites.append(p) }
     }
 
-    func add(_ f: Flight) {
+    /// Returns the id the flight is saved under.
+    @discardableResult func add(_ f: Flight) -> String {
         var f = f
         // Adding a flight you already track keeps your seat, booking and notes.
-        if let old = flights.first(where: { $0.id == f.id }) {
+        // One typed in, imported or scanned before is replaced by the one with live data.
+        if let old = flights.first(where: { $0.id == f.id || $0.tripKey == f.tripKey }) {
+            if old.isReal && !f.isReal {
+                update(old.id) { $0.fillDetails(from: f); $0.archived = nil }
+                return old.id
+            }
+            if old.id != f.id { LiveActivityManager.end(old.id); flights.removeAll { $0.id == old.id } }
             let new = f
             f.keepDetails(of: old)
             f.seat = new.seat ?? old.seat; f.booking = new.booking ?? old.booking; f.notes = new.notes ?? old.notes
-            f.notify = new.notify; f.liveActivity = new.liveActivity
+            f.seatType = new.seatType ?? old.seatType; f.cabin = new.cabin ?? old.cabin
+            f.archived = nil
         }
         flights.removeAll { $0.id == f.id }
         flights.insert(f, at: 0)
         persist()
+        return f.id
     }
 
     func update(_ id: String, _ change: (inout Flight) -> Void) {
@@ -103,11 +117,14 @@ final class FlightStore: ObservableObject {
 
     func friend(of flightId: String) -> Friend? { friends.first { $0.flights.contains { $0.id == flightId } } }
 
-    /// Adds imported flights, skipping ones already saved (same flight number, day and route). Returns how many are new.
+    /// Adds imported flights. Ones already saved (same flight number, day and route) only get details they didn't have.
+    /// Returns how many are new.
     func importFlights(_ list: [Flight]) -> Int {
-        func key(_ f: Flight) -> String { "\(f.compactCode)\(f.dep.iata)\(f.arr.iata)\(Fmt.localDay(f.depSched, f.dep.timeZone))" }
-        var have = Set(flights.map(key))
-        let new = list.filter { have.insert(key($0)).inserted }
+        var have = Set(flights.map(\.tripKey)), new: [Flight] = []
+        for f in list {
+            if have.insert(f.tripKey).inserted { new.append(f) }
+            else if let i = flights.firstIndex(where: { $0.tripKey == f.tripKey }) { flights[i].fillDetails(from: f) }
+        }
         flights.insert(contentsOf: new, at: 0)
         persist()
         return new.count
@@ -145,12 +162,18 @@ final class FlightStore: ObservableObject {
     /// Refresh flights. Automatic refreshes only touch flights that are due under the free-plan budgets;
     /// manual ones (pull to refresh, Refresh buttons) update real flights within a day of departure or in the air.
     func refresh(only id: String? = nil, manual: Bool = false) async {
-        guard !isRefreshing else { return }   // never run two refreshes at once (double-spending calls)
+        // Never run two refreshes at once (double-spending calls). One the user asked for waits its turn.
+        if isRefreshing {
+            guard manual || id != nil else { return }
+            for _ in 0..<60 where isRefreshing { try? await Task.sleep(for: .milliseconds(500)) }
+            guard !isRefreshing else { return }
+        }
         isRefreshing = true
         defer { isRefreshing = false }
         let isManual = manual || id != nil
         let now = Date.now
         let targets = flights.filter { f in
+            if id == nil && f.archived == true { return false }
             if let id { return f.id == id }
             if isManual && f.isReal { return f.isActive(at: now) && f.depTime.timeIntervalSince(now) < 24 * 3600 }
             return f.source != .demo && (FlightService.isDue(f, now: now) || f.phase(at: now).isAirborne)
@@ -240,8 +263,8 @@ final class FlightStore: ObservableObject {
 
     private func publish() {
         WidgetCenter.shared.reloadAllTimelines()
-        LiveActivityManager.sync(flights)
-        Notifications.schedule(flights.filter { $0.isActive() }, friends: friends)
+        LiveActivityManager.sync(flights.filter { $0.archived != true })
+        Notifications.schedule(flights.filter { $0.isActive() && $0.archived != true }, friends: friends)
         // Logos for widgets and Live Activities, downloaded once per airline: tracked flights first,
         // then the rest of the list, so every logo is there without a connection.
         let airlines = (flights + friends.flatMap(\.flights)).map(\.airline)

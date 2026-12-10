@@ -14,8 +14,11 @@ enum SharedStore {
     private static let appearanceKey = "appearance"
     private static let unitKey = "unit"
 
-    /// Falls back to standard defaults if the App Group isn't available (e.g. a signing tool dropped it).
-    static var defaults: UserDefaults { UserDefaults(suiteName: appGroup) ?? .standard }
+    /// Falls back to the app's own storage if the App Group isn't available (e.g. a signing tool dropped it).
+    static let defaults: UserDefaults = {
+        guard isSharedContainerAvailable, let shared = UserDefaults(suiteName: appGroup) else { return .standard }
+        return shared
+    }()
 
     static var isSharedContainerAvailable: Bool {
         FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroup) != nil
@@ -24,29 +27,44 @@ enum SharedStore {
     private static let encoder = JSONEncoder()
     private static let decoder = JSONDecoder()
 
-    static var hasSavedFlights: Bool { defaults.data(forKey: flightsKey) != nil }
-
-    /// Keeps unreadable saved data aside instead of losing it.
-    static func backUpUnreadableData() {
-        if let data = defaults.data(forKey: flightsKey) { defaults.set(data, forKey: flightsKey + ".backup") }
+    /// A second copy in the app's own folder. The shared storage has another name after some re-signs
+    /// (SideStore names it after the Apple ID), and then this copy keeps the flights.
+    private static func backupFile(_ key: String) -> URL? {
+        guard Bundle.main.bundlePath.hasSuffix(".app"),
+              let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first else { return nil }
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir.appendingPathComponent("\(key).json")
     }
 
-    static func loadFlights() -> [Flight]? {
-        guard let data = defaults.data(forKey: flightsKey) else { return nil }
-        return try? decoder.decode([Flight].self, from: data)
+    private static func save<T: Encodable>(_ value: T, _ key: String) {
+        guard let data = try? encoder.encode(value) else { return }
+        defaults.set(data, forKey: key)
+        if let url = backupFile(key) { try? data.write(to: url, options: .atomic) }
     }
 
-    static func saveFlights(_ flights: [Flight]) {
-        if let data = try? encoder.encode(flights) { defaults.set(data, forKey: flightsKey) }
+    private struct Maybe<T: Decodable>: Decodable {
+        let value: T?
+        init(from decoder: Decoder) throws { value = try? T(from: decoder) }
     }
 
-    static func loadFriends() -> [Friend]? {
-        guard let data = defaults.data(forKey: friendsKey) else { return nil }
-        return try? decoder.decode([Friend].self, from: data)
+    /// Reads a saved list item by item, so one unreadable entry can't hide the others. Nil when nothing is saved.
+    private static func load<T: Decodable>(_ key: String) -> [T]? {
+        for data in [defaults.data(forKey: key), backupFile(key).flatMap { try? Data(contentsOf: $0) }] {
+            guard let data, let list = try? decoder.decode([Maybe<T>].self, from: data) else { continue }
+            let items = list.compactMap(\.value)
+            if items.count < list.count { defaults.set(data, forKey: key + ".backup") }
+            return items
+        }
+        return nil
     }
 
+    static var hasSavedFlights: Bool { defaults.data(forKey: flightsKey) != nil || backupFile(flightsKey).map { FileManager.default.fileExists(atPath: $0.path) } ?? false }
+
+    static func loadFlights() -> [Flight]? { load(flightsKey) }
+    static func saveFlights(_ flights: [Flight]) { save(flights, flightsKey) }
+    static func loadFriends() -> [Friend]? { load(friendsKey) }
     static func saveFriends(_ friends: [Friend]) {
-        if let data = try? encoder.encode(friends) { defaults.set(data, forKey: friendsKey) }
+        save(friends, friendsKey)
     }
 
     static func loadFavourites() -> [Place] {
@@ -64,13 +82,13 @@ enum SharedStore {
 
     /// The flight widgets should feature: airborne first, then the next departure.
     static func featuredFlight(_ flights: [Flight], now: Date = .now) -> Flight? {
-        let active = flights.filter { $0.isActive(at: now) && $0.phase(at: now) != .cancelled }
+        let active = flights.filter { $0.isActive(at: now) && $0.archived != true && $0.phase(at: now) != .cancelled }
         if let flying = active.first(where: { $0.phase(at: now).isAirborne }) { return flying }
         return active.filter { $0.phase(at: now) != .landed }.min { $0.depTime < $1.depTime }
             ?? active.max { $0.arrTime < $1.arrTime }
     }
 
     static func upcoming(_ flights: [Flight], now: Date = .now) -> [Flight] {
-        flights.filter { $0.isActive(at: now) }.sorted { $0.depTime < $1.depTime }
+        flights.filter { $0.isActive(at: now) && $0.archived != true }.sorted { $0.depTime < $1.depTime }
     }
 }

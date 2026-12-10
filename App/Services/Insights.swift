@@ -191,6 +191,10 @@ enum FlightFiles {
         let reg = col(["tail number", "registration"]) { $0.contains("tail") || $0.contains("regist") }
         let seat = col(["seat", "seat number"]), seatType = col(["seat type"]), cabin = col(["cabin class", "flight class", "class"])
         let pnr = col(["pnr", "booking code"]), notes = col(["notes", "note"])
+        let depTerminal = col(["dep terminal", "departure terminal"]), depGate = col(["dep gate", "departure gate"])
+        let arrTerminal = col(["arr terminal", "arrival terminal"]), arrGate = col(["arr gate", "arrival gate"])
+        let cancelled = col(["canceled", "cancelled"]), reason = col(["flight reason", "reason"])
+        let takeOff = col(["take off actual", "takeoff actual"]), landing = col(["landing actual"])
 
         var out = Result(flights: [], skipped: 0)
         for r in rows.dropFirst() {
@@ -210,7 +214,12 @@ enum FlightFiles {
             var f = make(code, a, b, depart, arrive)
             f.aircraftModel = v(type).map { String($0.prefix { $0 != "(" }).trimmingCharacters(in: .whitespaces) }
             f.aircraftReg = v(reg) ?? v(type)?.firstMatch(of: #/\(([^)]+)\)/#).map { String($0.1) }
-            f.seat = v(seat); f.seatType = v(seatType); f.cabin = v(cabin); f.booking = v(pnr); f.notes = v(notes)
+            f.seat = v(seat); f.seatType = pick(v(seatType), ["Aisle", "Middle", "Window", "Pilot", "Captain", "Jumpseat"])
+            f.cabin = pick(v(cabin), ["Premium Economy", "Economy", "Business", "First Class", "Private"])
+            f.reason = pick(v(reason), ["Personal", "Business Trip", "Crew"]); f.booking = v(pnr); f.notes = v(notes)
+            f.depTerminal = v(depTerminal); f.depGate = v(depGate); f.arrTerminal = v(arrTerminal); f.arrGate = v(arrGate)
+            f.takeOff = at(v(takeOff), a); f.landing = at(v(landing), b)
+            if ["true", "yes", "1"].contains(v(cancelled)?.lowercased() ?? "") { f.apiStatus = .cancelled }
             if let d = at(v(depActual), a) { f.depEst = d; f.depActual = d }
             if let d = at(v(arrActual), b) { f.arrEst = d; f.arrActual = d }
             out.flights.append(f)
@@ -321,6 +330,14 @@ enum FlightFiles {
         let end = arr.flatMap { $0 > dep && $0.timeIntervalSince(dep) < 30 * 3600 ? $0 : nil } ?? typical
         return Flight(id: "manual-\(airline)\(number)-\(Fmt.localDay(dep, a.timeZone))-\(a.iata)", airline: airline, number: number, dep: a, arr: b,
                       depSched: dep, arrSched: end, distanceKm: km, source: .manual, updatedAt: .now)
+    }
+
+    /// The app's own word for a value from another app: "ECONOMY", "PREMIUM_ECONOMY", "First", "BUSINESS", "LEISURE".
+    /// myFlightradar24 uses numbers, which mean nothing without its table, so they are left out.
+    private static func pick(_ s: String?, _ options: [String]) -> String? {
+        guard let s = s?.lowercased().replacingOccurrences(of: "_", with: " "), !s.isEmpty, Int(s) == nil else { return nil }
+        if options.contains("Personal"), ["leisure", "personal"].contains(s) { return "Personal" }
+        return options.first { $0.lowercased() == s } ?? options.first { $0.lowercased().hasPrefix(s) || s.hasPrefix($0.lowercased()) }
     }
 
     private static func airport(in s: String?) async -> Place? {

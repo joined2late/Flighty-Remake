@@ -22,7 +22,6 @@ struct MyFlightsView: View {
                     TripCard(trip: trip, now: now) { path.append(.flight($0)) }
                 }
             }
-            .refreshable { await store.refresh(manual: true) }
         }
         .toolbar(.hidden, for: .navigationBar)
     }

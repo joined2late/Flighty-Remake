@@ -4,6 +4,8 @@ import SwiftUI
 /// With real data, each date picked is one lookup (one API call); nothing is looked up while typing.
 struct SearchFlightsView: View {
     let onAdd: (Flight) -> Void
+    /// Opens a flight that is already saved (from a boarding pass).
+    var onOpen: (String) -> Void = { _ in }
 
     private enum Step: Equatable { case query, date(String, String), results(String, String, Date) }
 
@@ -24,8 +26,9 @@ struct SearchFlightsView: View {
     @State private var showManual = false
     @State private var forFriend = false
     /// Find by Route, starting from an airport when one was tapped.
-    private struct RouteStart: Identifiable { let from: Place?; var id: String { from?.iata ?? "" } }
+    private struct RouteStart: Identifiable { let from: Place?; var to: Place?; var date = Date.now; var id: String { from?.iata ?? "" } }
     @State private var routeStart: RouteStart?
+    @State private var importing = false
     @State private var airports: [Place] = []
     /// A friend's flight waiting for "Whose flight?".
     @State private var friendFlight: Flight?
@@ -68,19 +71,27 @@ struct SearchFlightsView: View {
                     .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { showKeys = false } } }
             }
         }
-        .sheet(item: $routeStart) { start in RouteSearchSheet(from: start.from) { add($0) }.environmentObject(store) }
+        .sheet(item: $routeStart) { start in RouteSearchSheet(title: start.to == nil ? "Find by Route" : "Return Flight", from: start.from, to: start.to, date: start.date) { add($0) }.environmentObject(store) }
         .task(id: query) {
             let q = query.trimmingCharacters(in: .whitespaces)
             guard q.count >= 2, parsed == nil else { airports = []; return }
             try? await Task.sleep(for: .milliseconds(200))
             if !Task.isCancelled { airports = await AirportDirectory.search(q) }
         }
+        .sheet(isPresented: $importing) { ImportSheet(open: onOpen).environmentObject(store) }
         .sheet(item: $friendFlight) { ChooseFriendSheet(flight: $0).environmentObject(store) }
         .sheet(isPresented: $showCalendar) {
             DatePicker("Departure date", selection: $pickDate, displayedComponents: .date)
                 .datePickerStyle(.graphical).padding()
-                .presentationDetents([.medium])
                 .onChange(of: pickDate) { _, d in showCalendar = false; choose(d) }
+                .safeAreaInset(edge: .bottom) {
+                    // Picking the day that is already marked changes nothing, so there is a button for it.
+                    Button { showCalendar = false; choose(pickDate) } label: {
+                        Text("Use \(Fmt.date(pickDate, .current, "EEE d MMM"))").font(.headline).frame(maxWidth: .infinity).frame(height: 40)
+                    }
+                    .buttonStyle(.glassProminent).padding(.horizontal, 20).padding(.bottom, 8)
+                }
+                .presentationDetents([.fraction(0.65), .large])
         }
         .onAppear {
             // Screenshot mode: a real search, as it looks before a key is added.
@@ -147,6 +158,12 @@ struct SearchFlightsView: View {
     @ViewBuilder private var queryList: some View {
         let q = query.trimmingCharacters(in: .whitespaces)
         if q.isEmpty {
+            if let f = returnOf {
+                row("arrow.uturn.backward", "Return Flight", "\(f.arr.iata) → \(f.dep.iata)") {
+                    routeStart = RouteStart(from: f.arr, to: f.dep, date: max(.now, f.arrTime))
+                }
+                Divider()
+            }
             caption("FREQUENTLY USED")
             ForEach(Array(frequentAirlines.enumerated()), id: \.offset) { item in
                 airlineRow(Airlines.find(item.element), first: item.offset == 0)
@@ -154,6 +171,7 @@ struct SearchFlightsView: View {
             caption("MORE")
             row("point.topleft.down.to.point.bottomright.curvepath", "Find by Route", "Every flight between two airports") { routeStart = RouteStart(from: nil) }
             row("number.square", "Find by Flight Number", nil) { focused = true }
+            row("barcode.viewfinder", "Import Flights", "Boarding pass, Flighty file or calendar") { importing = true }
             row("square.and.pencil", "Add Manually", "For flights search can't find") { showManual = true }
         } else {
             if let p = parsed {
@@ -248,6 +266,14 @@ struct SearchFlightsView: View {
     }
 
     // MARK: Pieces
+
+    /// The last flight coming up, or a recent one, when nothing flies back yet.
+    private var returnOf: Flight? {
+        let mine = store.flights.filter { $0.phase() != .cancelled }
+        let recent = mine.filter { $0.arrTime > .now.addingTimeInterval(-30 * 86_400) }.max { $0.depTime < $1.depTime }
+        guard let f = recent, !mine.contains(where: { $0.dep.iata == f.arr.iata && $0.arr.iata == f.dep.iata && $0.depTime > f.depTime }) else { return nil }
+        return f
+    }
 
     /// The two airlines you fly most, else Qantas and Virgin Australia.
     private var frequentAirlines: [String] {
