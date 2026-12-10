@@ -16,6 +16,10 @@ struct FlightMap: UIViewRepresentable {
     var onSelect: (String) -> Void = { _ in }
 
     static let routeBlue = Color(red: 0.25, green: 0.62, blue: 1.0)
+    /// Dark enough to stand out on the bright blue sea of the light map.
+    static func routeColor(dark: Bool) -> UIColor {
+        dark ? UIColor(red: 0.25, green: 0.62, blue: 1, alpha: 1) : UIColor(red: 0.04, green: 0.22, blue: 0.78, alpha: 1)
+    }
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
@@ -34,6 +38,7 @@ struct FlightMap: UIViewRepresentable {
         let look = "\(satellite)\(radar)"
         if c.look != look {
             c.look = look
+            c.satellite = satellite
             // Radar tiles only draw on the flat map.
             let elevation: MKMapConfiguration.ElevationStyle = radar ? .flat : .realistic
             if satellite {
@@ -63,13 +68,14 @@ struct FlightMap: UIViewRepresentable {
     final class Coordinator: NSObject, MKMapViewDelegate {
         var onSelect: (String) -> Void = { _ in }
         var look = "", fitKey = ""
+        var satellite = false
         private var drawn = ""
         private var tiles: MKTileOverlay?
 
         func draw(_ flights: [Flight], mode: Mode, on map: MKMapView) {
             let now = Date.now
             // Redraw when the flights change, and every half minute so planes move.
-            let key = flights.map { $0.id + ($0.live.map { "\($0.lat)" } ?? "") }.joined() + "\(mode)\(Int(now.timeIntervalSince1970 / 30))"
+            let key = flights.map { $0.id + ($0.live.map { "\($0.lat)" } ?? "") }.joined() + "\(mode)\(Int(now.timeIntervalSince1970 / 30))\(satellite)\(map.traitCollection.userInterfaceStyle.rawValue)"
             guard key != drawn else { return }
             drawn = key
             map.removeOverlays(map.overlays.filter { $0 is Route })
@@ -107,13 +113,22 @@ struct FlightMap: UIViewRepresentable {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak self, weak map] in if let map { self?.fit(flights, bottomInset: bottomInset, on: map, animated: false) } }
                 return
             }
-            let pad = UIEdgeInsets(top: 110, left: 45, bottom: bottomInset + 30, right: 75)
+            // Room on the right for the city label and the map buttons.
+            let pad = UIEdgeInsets(top: 80, left: 30, bottom: bottomInset + 25, right: flights.count == 1 ? 165 : 70)
             let rects = flights.map { f -> MKMapRect in
                 let a = CLLocationCoordinate2D(latitude: f.dep.lat, longitude: f.dep.lon), b = CLLocationCoordinate2D(latitude: f.arr.lat, longitude: f.arr.lon)
                 return MKGeodesicPolyline(coordinates: [a, b], count: 2).boundingMapRect
             }
             if let first = rects.first {
-                map.setVisibleMapRect(rects.dropFirst().reduce(first) { $0.union($1) }, edgePadding: pad, animated: animated)
+                // Routes over the Pacific reach past the edge of the map. Move each one a whole world left or right
+                // so they all sit together, otherwise the frame covers the empty side of the Earth.
+                let world = MKMapSize.world.width
+                var all = first
+                for rect in rects.dropFirst() {
+                    let options = [-world, 0, world].map { all.union(rect.offsetBy(dx: $0, dy: 0)) }
+                    all = options.min { $0.width < $1.width } ?? all
+                }
+                map.setVisibleMapRect(all, edgePadding: pad, animated: animated)
             } else {
                 // No flights: the user's own part of the world, from their time zone.
                 let home = Airports.all.first { $0.tz == TimeZone.current.identifier } ?? Airports.find("SYD")!
@@ -147,7 +162,7 @@ struct FlightMap: UIViewRepresentable {
             }
             let r = MKPolylineRenderer(overlay: overlay)
             let route = overlay as? Route
-            r.strokeColor = UIColor(FlightMap.routeBlue)
+            r.strokeColor = FlightMap.routeColor(dark: satellite || map.traitCollection.userInterfaceStyle == .dark)
             r.lineWidth = route?.thin == true ? 2.5 : 3.5
             if route?.dashed == true { r.lineDashPattern = [2, 7] }
             r.lineCap = .round
@@ -158,7 +173,7 @@ struct FlightMap: UIViewRepresentable {
             if let p = annotation as? Plane {
                 let v = map.dequeueReusableAnnotationView(withIdentifier: "plane") ?? MKAnnotationView(annotation: p, reuseIdentifier: "plane")
                 v.annotation = p
-                v.image = UIImage(systemName: "airplane", withConfiguration: UIImage.SymbolConfiguration(pointSize: 24, weight: .bold))?.withTintColor(.white, renderingMode: .alwaysOriginal)
+                v.image = Self.planeImage
                 v.layer.shadowOpacity = 0.55; v.layer.shadowRadius = 3; v.layer.shadowOffset = CGSize(width: 0, height: 1)
                 v.transform = CGAffineTransform(rotationAngle: (p.heading - 90 - map.camera.heading) * .pi / 180)
                 v.displayPriority = .required
@@ -179,6 +194,13 @@ struct FlightMap: UIViewRepresentable {
             v.displayPriority = .required
             return v
         }
+
+        /// White plane as a bitmap: map annotations ignore a symbol's own colour.
+        private static let planeImage: UIImage = {
+            let symbol = UIImage(systemName: "airplane", withConfiguration: UIImage.SymbolConfiguration(pointSize: 24, weight: .bold))!
+                .withTintColor(.white, renderingMode: .alwaysOriginal)
+            return UIGraphicsImageRenderer(size: symbol.size).image { _ in symbol.draw(at: .zero) }.withRenderingMode(.alwaysOriginal)
+        }()
 
         /// Blue airport dot with a white ring and its code underneath.
         private static func dot(_ code: String) -> UIImage {
@@ -245,6 +267,7 @@ struct MapScaffold<Content: View>: View {
     @AppStorage("mapSatelliteV4") private var satellite = false
     @AppStorage("mapRadar") private var radar = false
     @EnvironmentObject private var store: FlightStore
+    @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         GeometryReader { geo in
@@ -254,9 +277,11 @@ struct MapScaffold<Content: View>: View {
             let top = min(peek + 30, max(full, rest + drag))
             ZStack(alignment: .top) {
                 TimelineView(.periodic(from: .now, by: 30)) { _ in
-                    FlightMap(flights: flights, mode: mode, bottomInset: height - (stop == .peek ? peek : mapHeight),
+                    FlightMap(flights: flights, mode: mode, bottomInset: 50,
                               refit: refit, satellite: satellite, radar: radar, onSelect: onSelect)
                 }
+                // Only as tall as the part you can see, so a whole long-haul route fits above the card.
+                .frame(height: (stop == .peek ? peek : mapHeight) + 50)
                 controls
                     .frame(maxWidth: .infinity, alignment: .trailing)
                     .padding(.top, geo.safeAreaInsets.top + 10)
@@ -289,6 +314,8 @@ struct MapScaffold<Content: View>: View {
                     }))
                 .offset(y: top)
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            .background(scheme == .dark ? Color(red: 0.02, green: 0.07, blue: 0.2) : Color(red: 0.03, green: 0.6, blue: 0.96))
             .ignoresSafeArea()
         }
         .sheet(isPresented: $showAirports) { AirportsListSheet().environmentObject(store).presentationDetents([.medium, .large]) }
