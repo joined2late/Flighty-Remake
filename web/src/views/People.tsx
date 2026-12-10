@@ -6,6 +6,8 @@ import { airlineFor, parseFlightNumber } from "../data/airlines";
 import { airportFor } from "../data/airports";
 import { localDate } from "../lib/demo";
 import { searchFlights } from "../lib/api";
+import { friendFlight } from "../lib/more";
+import { EditFriend, YearReview } from "./More";
 import { actions } from "../lib/store";
 import { AirlineBadge } from "../components/AirlineBadge";
 import { FlightCard, Scaffold, ShareChip, Sheet, SheetHeader, useChrome } from "../components/UI";
@@ -25,11 +27,15 @@ export function Friends({ friends, now, theme, onOpen }: {
   const [jump, setJump] = useState(false);
   const [sel, setSel] = useState<string | null>(null);
   const shown = friends.filter((f) => !sel || f.id === sel);
-  const withFlights = shown.filter((f) => f.flight && arrTime(f.flight) > now - 6 * 3600_000).sort((a, b) => depTime(a.flight!) - depTime(b.flight!));
+  const [edit, setEdit] = useState<Friend | null>(null);
+  // One row per upcoming flight; friends without one are listed underneath.
+  const withFlights = shown.flatMap((fr) => fr.flights.filter((f) => arrTime(f) > now - 6 * 3600_000).map((flight) => ({ ...fr, flight })))
+    .sort((a, b) => depTime(a.flight) - depTime(b.flight));
+  const idle = shown.filter((fr) => !withFlights.some((x) => x.id === fr.id));
   const c = useChrome();
   return (
-    <Scaffold flights={withFlights.map((f) => f.flight!)} now={now} theme={theme}
-      onSelect={(id) => { const fr = friends.find((x) => x.flight?.id === id); if (fr) onOpen(fr.id); }}>
+    <Scaffold flights={withFlights.map((f) => f.flight)} now={now} theme={theme}
+      onSelect={onOpen}>
       <SheetHeader title="Friends" shareText="Friends' flights" extra={
         <button className="rbtn" onClick={() => setJump((v) => !v)} aria-label="More"><Icon name="dots" size={22} /></button>
       } />
@@ -41,7 +47,7 @@ export function Friends({ friends, now, theme, onOpen }: {
           <span style={{ width: 26, height: 26, borderRadius: 13, background: "var(--blue)", color: "#fff", display: "grid", placeItems: "center" }}><Plus size={14} /></span> Add Friend
         </button>
       </div>
-      {withFlights.length === 0 ? (
+      {withFlights.length === 0 && idle.length === 0 ? (
         <div className="empty" style={{ paddingTop: 120 }}>
           <b>Add Friends' Flights</b>
           <span>Add a friend to follow their flights, or tap <i className="inl"><SearchIcon size={10} /></i> Search to add a flight</span>
@@ -49,14 +55,23 @@ export function Friends({ friends, now, theme, onOpen }: {
       ) : (
         <div className="list flush">
           {withFlights.map((fr, i) => (
-            <FlightCard key={fr.id} f={fr.flight!} now={now} divider={i < withFlights.length - 1} onClick={() => onOpen(fr.id)}
+            <FlightCard key={fr.flight.id} f={fr.flight} now={now} divider={i < withFlights.length - 1 || idle.length > 0} onClick={() => onOpen(fr.flight.id)}
               lead={<>
                 <span className="avatar-lead" style={{ background: fr.color }}>{initials(fr.name)}
-                  {["enroute", "departed"].includes(phase(fr.flight!, now)) && <span className="pb"><Plane size={11} style={{ transform: "rotate(90deg)" }} /></span>}
+                  {["enroute", "departed"].includes(phase(fr.flight, now)) && <span className="pb"><Plane size={11} style={{ transform: "rotate(90deg)" }} /></span>}
                 </span>
                 <span className="unit" style={{ marginTop: 4 }}>{fr.name.split(" ")[0].toUpperCase()}</span>
               </>} />
           ))}
+          {idle.map((fr) => {
+            const last = friendFlight(fr, now);
+            return (
+              <button key={fr.id} className="arow" onClick={() => (last ? onOpen(last.id) : setEdit(fr))}>
+                <span className="avatar-lead" style={{ background: fr.color }}>{initials(fr.name)}</span>
+                <span className="t"><b>{fr.name}</b><span>{last ? `Last flight ${last.airline} ${last.number} to ${last.arr.city}` : "No flights yet"}</span></span>
+              </button>
+            );
+          })}
         </div>
       )}
       {jump && createPortal(
@@ -69,7 +84,7 @@ export function Friends({ friends, now, theme, onOpen }: {
               <button key={f.id} onClick={() => { setSel(f.id); setJump(false); }}>
                 <Icon name="check" size={18} color={sel === f.id ? "currentColor" : "transparent"} />
                 <span className="avatar-lead" style={{ width: 26, height: 26, fontSize: 11, background: f.color }}>{initials(f.name)}</span>{f.name}
-                <span className="r" onClick={(e) => { e.stopPropagation(); actions.removeFriend(f.id); if (sel === f.id) setSel(null); }}><Icon name="trash" size={17} /></span>
+                <span className="r" role="button" aria-label={`Edit ${f.name}`} onClick={(e) => { e.stopPropagation(); setJump(false); setSel(null); setEdit(f); }}><Icon name="note" size={18} /></span>
               </button>
             ))}
             <div className="sep" />
@@ -78,6 +93,7 @@ export function Friends({ friends, now, theme, onOpen }: {
           </div>
         </>, document.querySelector(".phone")!
       )}
+      {edit && createPortal(<EditFriend fr={edit} onClose={() => setEdit(null)} />, document.querySelector(".phone")!)}
       {intro && createPortal(<FriendIntro now={now} onClose={() => setIntro(false)} />, document.querySelector(".phone")!)}
     </Scaffold>
   );
@@ -106,7 +122,7 @@ function FriendIntro({ now, onClose }: { now: number; onClose: () => void }) {
       }
       if (!fl) { setError("No flight found today with that number."); return; }
     }
-    actions.addFriend({ id: "f" + Date.now(), name: name.trim(), color: ["#30D158", "#64D2FF", "#FF9F0A", "#BF5AF2", "#FF375F"][Date.now() % 5], flight: fl });
+    actions.addFriend({ id: "f" + Date.now(), name: name.trim(), color: ["#30D158", "#64D2FF", "#FF9F0A", "#BF5AF2", "#FF375F"][Date.now() % 5], flights: fl ? [fl] : [] });
     onClose();
   };
   const pin = (x: number, y: number, n: string, bg: string) => (
@@ -186,6 +202,9 @@ const hm = (ms: number) => {
 
 /* ------------------------------------------------------------------ Passport tab */
 
+/** Newest year with a past flight. */
+const newestYear = (flights: Flight[], now: number) => Math.max(0, ...flights.filter((f) => arrTime(f) <= now).map((f) => new Date(f.depSched).getFullYear())) || null;
+
 type Sort = "date" | "from" | "to" | "airline" | "aircraft" | "tail";
 
 export function Passport({ flights, now, settings, theme, onOpen }: {
@@ -196,6 +215,8 @@ export function Passport({ flights, now, settings, theme, onOpen }: {
   const [sort, setSort] = useState<Sort>("date");
   const [desc, setDesc] = useState(true);
   const [compact, setCompact] = useState(false);
+  const [review, setReview] = useState(false);
+  const reviewYear = period === "all" ? newestYear(flights, now) : period;
   const [find, setFind] = useState<string | null>(null);
   const done = flights.filter((f) => arrTime(f) <= now);
   const years = [...new Set(done.map((f) => new Date(f.depSched).getFullYear()))].sort((a, b) => b - a);
@@ -225,6 +246,7 @@ export function Passport({ flights, now, settings, theme, onOpen }: {
         <div className="empty" style={{ paddingTop: 80 }}><b>No Past Flights</b><span>Flights you've taken appear here with your stats.</span></div>
       ) : (
         <div className="list">
+          {reviewYear && <button className="promo" onClick={() => setReview(true)}><Icon name="passport" size={34} strokeWidth={1.6} /><div><b>{reviewYear} Year in Review</b><span>See your year in the air</span></div></button>}
           <div className="pcard passport">
             <button className="pshare" onClick={() => setFull("flights")} aria-label="Share"><Share size={18} color="#fff" /></button>
             <div className="ptitle">{label} PASSPORT</div>
@@ -289,6 +311,7 @@ export function Passport({ flights, now, settings, theme, onOpen }: {
         </>
       )}
 
+      {review && reviewYear && createPortal(<YearReview year={reviewYear} flights={done.filter((f) => inPeriod(f, reviewYear))} units={units} onClose={() => setReview(false)} />, document.querySelector(".phone")!)}
       {full && createPortal(<>{full === "flights" && <PassportStats flights={done} initial={period} years={years} units={units} onClose={() => setFull(null)} onOpen={(id) => { setFull(null); onOpen(id); }} />}
       {full === "delays" && <DelayReport flights={done} initial={period} years={years} onClose={() => setFull(null)} />}</>, document.querySelector(".phone")!)}
     </Scaffold>

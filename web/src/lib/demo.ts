@@ -152,7 +152,7 @@ export function seed(now: number): { flights: Flight[]; friends: Friend[] } {
     return fl;
   });
 
-  const friend = (id: string, name: string, color: string, f: Flight): Friend => ({ id, name, color, flight: f });
+  const friend = (id: string, name: string, color: string, f: Flight): Friend => ({ id, name, color, flights: [f] });
   const jl = buildFlight("QF", "1", ap("SYD"), ap("SIN"), now - 3 * H);
   const ps = buildFlight("JQ", "501", ap("SYD"), ap("OOL"), now - 20 * M);
   ps.depEst = ps.depSched; ps.depActual = ps.depSched; ps.arrEst = ps.arrSched;

@@ -4,6 +4,7 @@ import { airportFor, loadAirports, type Airport } from "../data/airports";
 import { localDate, zonedToUtc } from "./demo";
 import { distanceKm } from "./geo";
 import { arrTime, depTime, phase } from "./flight";
+import { changes } from "./more";
 
 // Real flight data, called straight from the browser with the user's own free keys.
 // Keys are typed into Settings, kept in this browser's localStorage, and only ever sent to the provider they
@@ -93,9 +94,9 @@ function inTurn<T>(run: () => Promise<T>): Promise<T> {
   return result;
 }
 
-async function adb(path: string, manual: boolean): Promise<any | null> {
+async function adb(path: string, manual: boolean, cost = 2): Promise<any | null> {
   return inTurn(async () => {
-    checkBudget("aerodatabox", 2, manual);
+    checkBudget("aerodatabox", cost, manual);
     let r: Response;
     try {
       r = await fetch(`https://${ADB_HOST}${path}`, { headers: { "X-RapidAPI-Key": getKey("aerodatabox"), "X-RapidAPI-Host": ADB_HOST } });
@@ -104,7 +105,7 @@ async function adb(path: string, manual: boolean): Promise<any | null> {
     }
     if (r.status === 401 || r.status === 403) throw new ApiError("AeroDataBox rejected the key. Check it in Settings, and that your RapidAPI account is subscribed to the free Basic plan.");
     if (r.status === 429) throw new ApiError("AeroDataBox says the rate or monthly limit was reached. Try again in a minute.");
-    setUsed("aerodatabox", used("aerodatabox") + 2);
+    setUsed("aerodatabox", used("aerodatabox") + cost);
     if (r.status === 204 || r.status === 404) return null;
     if (!r.ok) throw new ApiError(`AeroDataBox lookup failed (HTTP ${r.status}).`);
     return r.json();
@@ -285,13 +286,14 @@ export async function knownRoute(airline: string, number: string): Promise<Airpo
 
 /** Newer data for a tracked flight, keeping everything the user entered. */
 export function mergeLive(old: Flight, next: Flight): Flight {
-  const { seat, seatType, booking, cabin, reason, notes, notify, shared, liveActivity } = old;
+  const { seat, seatType, booking, cabin, reason, notes, notify, shared, liveActivity, leave } = old;
   const noSpot = (p: Place) => p.lat === 0 && p.lon === 0;
   return {
     ...next, id: old.id,
     dep: noSpot(next.dep) ? old.dep : next.dep, arr: noSpot(next.arr) ? old.arr : next.arr,
     aircraftModel: next.aircraftModel ?? old.aircraftModel, aircraftReg: next.aircraftReg ?? old.aircraftReg, icao24: next.icao24 ?? old.icao24,
-    seat, seatType, booking, cabin, reason, notes, notify, shared, liveActivity,
+    seat, seatType, booking, cabin, reason, notes, notify, shared, liveActivity, leave,
+    updates: [...(old.updates ?? []), ...changes(old, next)].slice(-40),
   };
 }
 
@@ -346,3 +348,65 @@ export async function findInbound(f: Flight): Promise<Flight | null> {
   return flight;
 }
 
+
+/* ------------------------------------------------------------------ Delay statistics (6 units each, only when asked) */
+
+const DELAYS = "window-seat:delays";
+/** Runs a lookup once and keeps the answer for a while, so opening a page again costs nothing. */
+async function kept<T>(key: string, hours: number, load: () => Promise<T>): Promise<T> {
+  const all = read<Record<string, { at: number; v: T }>>(DELAYS, {});
+  if (all[key] && Date.now() - all[key].at < hours * 3_600_000) return all[key].v;
+  const v = await load();
+  const fresh = Object.fromEntries(Object.entries(read<typeof all>(DELAYS, {})).filter(([, x]) => Date.now() - x.at < 7 * 86_400_000));
+  localStorage.setItem(DELAYS, JSON.stringify({ ...fresh, [key]: { at: Date.now(), v } }));
+  return v;
+}
+export const keptDelay = <T,>(key: string, hours: number): T | null => {
+  const x = read<Record<string, { at: number; v: T }>>(DELAYS, {})[key];
+  return x && Date.now() - x.at < hours * 3_600_000 ? x.v : null;
+};
+const needAdb = (what: string) => { if (!getKey("aerodatabox")) throw getKey("aviationstack") ? new ApiError(`${what} needs an AeroDataBox key.`) : new NoKeyError(); };
+
+/** "-00:12:30" -> -12.5 minutes. */
+export function delayMinutes(s?: string | null): number | null {
+  const m = s?.match(/^(-?)(?:(\d+)\.)?(\d+):(\d+)(?::(\d+))?/);
+  return m ? (m[1] ? -1 : 1) * ((+(m[2] ?? 0)) * 1440 + +m[3] * 60 + +m[4] + +(m[5] ?? 0) / 60) : null;
+}
+
+export interface Forecast { flights: number; median: number; buckets: [string, number][] }
+export const forecastKey = (f: Flight) => `fc-${f.airline}${f.number}-${f.arr.iata}`;
+/** How this flight number arrived over the last 90 days. */
+export function arrivalForecast(f: Flight): Promise<Forecast | null> {
+  return kept(forecastKey(f), 72, async () => {
+    needAdb("The arrival forecast");
+    const j = await adb(`/flights/${f.airline}${f.number}/delays`, true, 6);
+    await loadAirports();
+    const all = asList(j?.destinations), icao = airportFor(f.arr.iata)?.icao;
+    const rows = all.filter((x) => x.airportIcao === icao);
+    const use = rows.length ? rows : all.length === 1 ? all : [];
+    const n = [0, 0, 0, 0, 0];
+    use.forEach((x) => asList(x.numFlightsDelayedBrackets).forEach((b) => {
+      const from = delayMinutes(b.delayedFrom), to = delayMinutes(b.delayedTo);
+      n[to !== null && to <= 0 ? 0 : (from ?? 0) < 15 ? 1 : from! < 30 ? 2 : from! < 45 ? 3 : 4] += b.num ?? 0;
+    }));
+    const sum = n.reduce((a, b) => a + b, 0);
+    if (!sum) return null;
+    const total = use.reduce((a, x) => a + (x.numConsideredFlights ?? 0), 0) || sum;
+    const big = [...use].sort((a, b) => (b.numConsideredFlights ?? 0) - (a.numConsideredFlights ?? 0))[0];
+    return { flights: total, median: Math.round(delayMinutes(big.medianDelay) ?? 0), buckets: ["Early", "On Time", "15m Late", "30m Late", "45m+ Late"].map((l, i) => [l, Math.round((n[i] / sum) * 100)]) };
+  });
+}
+
+export interface AirportDelay { dep: DelaySide; arr: DelaySide }
+export interface DelaySide { total: number; cancelled: number; median: number; index: number }
+/** Delays at an airport over the last two hours. */
+export function airportDelays(iata: string): Promise<AirportDelay | null> {
+  return kept(`ap-${iata}`, 0.5, async () => {
+    needAdb("Airport delays");
+    const j = await adb(`/airports/iata/${iata}/delays`, true, 6);
+    const x = Array.isArray(j) ? j[0] : j;
+    if (!x) return null;
+    const side = (d: any): DelaySide => ({ total: d?.numTotal ?? 0, cancelled: d?.numCancelled ?? 0, median: Math.round(delayMinutes(d?.medianDelay) ?? 0), index: d?.delayIndex ?? 0 });
+    return { dep: side(x.departuresDelayInformation), arr: side(x.arrivalsDelayInformation) };
+  });
+}

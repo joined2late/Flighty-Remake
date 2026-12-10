@@ -31,6 +31,9 @@ export interface LivePosition {
   source: "aerodatabox" | "aviationstack" | "estimate";
 }
 
+/** One line in a flight's Updates list. */
+export interface FlightUpdate { at: number; text: string; tone: "green" | "orange" | "red" | "blue" }
+
 /** Where a flight came from. "demo" is sample data; "manual" was typed in and never updates. */
 export type FlightSource = "demo" | "manual" | "aerodatabox" | "aviationstack";
 
@@ -70,6 +73,9 @@ export interface Flight {
   liveActivity?: boolean;
   source: FlightSource;
   updatedAt: number;
+  updates?: FlightUpdate[];
+  /** Time to Leave plan: minutes to be at the airport before departure, and the drive in minutes. */
+  leave?: { buffer: number; drive: number };
   /** Last refresh attempt that found nothing new. */
   checkedAt?: number;
 }
@@ -78,13 +84,15 @@ export interface Friend {
   id: string;
   name: string;
   color: string;
-  flight?: Flight;
+  flights: Flight[];
 }
 
 export interface Settings {
   units: "km" | "mi";
   theme: "system" | "light" | "dark";
   developer?: boolean;
+  /** Shown to friends on shared links. */
+  name?: string;
 }
 
 export interface AppState {

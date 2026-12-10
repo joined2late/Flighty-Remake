@@ -5,6 +5,7 @@ import { getKey, hasAnyKey, setKey, SOURCES, used, type LiveSource } from "../li
 import { arrDelay, depDelay, delayTone, toneColor } from "../lib/flight";
 import { airportFor } from "../data/airports";
 import { Sheet, Switch } from "../components/UI";
+import { AirportDelayCard, ImportFlights } from "./More";
 import { Chevron, Icon } from "../components/Icons";
 
 /** Settings: grouped list with icons and chevrons (Alerts, Extensions, Customize, Manage, Help, Developer). */
@@ -26,9 +27,15 @@ export function Prefs({ settings, onClose, onPreview, toast }: { settings: Setti
   return (
     <Sheet title="Settings" center onClose={onClose}>
       <div className="slist">
+        <div className="cap2">PROFILE</div>
+        {item("pr1", "person", "Your Name", settings.name || "Not set", undefined, <div className="bfield"><input style={{ textTransform: "none", fontSize: 17 }} value={settings.name ?? ""} maxLength={40} onChange={(e) => actions.setSettings({ name: e.target.value })} placeholder="Shown on flights you share" /></div>)}
+
         <div className="cap2">ALERTS</div>
-        {item("al1", "bell", "My Flights", "Per flight", undefined, <span className="sec">Turn alerts on or off for each flight from its ··· menu. The iPhone app sends gate, delay, take-off and landing alerts.</span>)}
-        {item("al2", "friendsPlane", "Friends' Flights", "Basics", undefined, <span className="sec">Friends' flights alert you when they take off and land.</span>)}
+        {item("al1", "bell", "My Flights", "Per flight", undefined, <>
+          <span className="sec">Turn alerts on or off for each flight from its ··· menu. This website can only alert you while it is open; the iPhone app also checks in the background.</span>
+          <div className="optchips"><button onClick={() => { if ("Notification" in window) Notification.requestPermission().then((r) => toast(r === "granted" ? "Browser alerts on" : "Browser alerts are blocked")); else toast("This browser has no alerts"); }}>Allow Browser Alerts</button></div>
+        </>)}
+        {item("al2", "friendsPlane", "Friends' Flights", "Basics", undefined, <span className="sec">While this page is open, you get an alert when a friend's gate, times or status change.</span>)}
 
         <div className="cap2">EXTENSIONS</div>
         {item("ex1", "liveActivity", "Live Activities", undefined, onPreview)}
@@ -40,6 +47,7 @@ export function Prefs({ settings, onClose, onPreview, toast }: { settings: Setti
         {item("cu2", "units", "Units", settings.units === "km" ? "Metric" : "Imperial", undefined, seg(settings.units, [["km", "Metric (km, °C)"], ["mi", "Imperial (mi, °F)"]], (u) => actions.setSettings({ units: u })))}
 
         <div className="cap2">MANAGE</div>
+        {item("ma0", "note", "Import and Export", undefined, undefined, <ImportFlights toast={toast} />)}
         {item("ma1", "download", "Load Sample Flights", undefined, () => { actions.resetDemo(); toast("Sample flights loaded"); onClose(); })}
         {item("ma2", "trash", "Remove All Flights", undefined, () => { if (confirm("Remove all your flights and friends from this browser?")) { actions.clearAll(); toast("All flights and friends removed"); onClose(); } })}
 
@@ -140,7 +148,7 @@ export function Airports({ flights, now, onClose, onOpen }: { flights: Flight[];
       {rows.length === 0 && <div className="empty" style={{ paddingTop: 60 }}><b>No Airports Yet</b><span>Airports from your upcoming flights appear here.</span></div>}
       {issues.length > 0 && <><div className="apsec">Delays</div><div className="apsub">Airports where one of your flights is late</div>{issues.map(row)}</>}
       {ok.length > 0 && <><div className="apsec">For You</div><div className="apsub">Airports from your active flights</div>{ok.map(row)}</>}
-      <div className="sec" style={{ fontSize: 13, marginTop: 14 }}>Airport-wide delay numbers need a paid data feed, so this shows your own flights at each airport.</div>
+      {rows.length > 0 && <><div className="apsec">Airport Delays</div><div className="apsub">Every flight at your airports, from AeroDataBox</div><div className="stack">{rows.map(([k]) => <AirportDelayCard key={k} iata={k} />)}</div></>}
     </Sheet>
   );
 }

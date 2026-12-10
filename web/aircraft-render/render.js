@@ -77,9 +77,9 @@ Object.assign(window,{plane,ac});
 const LEN={a319:33.84,a319neo:33.84,a320:37.57,a320neo:37.57,a321:44.51,a321neo:44.51,a332:58.82,a333:63.66,a343:63.69,a346:75.36,a359:66.8,a380:72.72,b737:33.63,b738:39.47,b739:42.11,b744:70.66,b748:76.25,b752:47.32,b753:54.43,b762:48.51,b763:54.94,b764:61.37,b772:63.73,b773:73.86,b788:56.72,b789:62.81,bae146:28.6,atr42:22.67,atr72:27.17,crj700:32.3,crj900:36.2,cs100:35,cs300:38.7,e170:29.9,e190:36.24,q400:32.8};
 const GAIN={a319:1.16,a320:1.16,cs100:1.75,cs300:1.75,bae146:1.12,b737:1.08,b738:1.08,b739:1.08,b762:1.06,b763:1.06,b764:1.08};
 NEO.a320neo[0]='w_a320neo.png';NEO.a319neo[0]='w_a319neo.png';
-function clean(m,n){for(const x of Object.values(m.mats))if(x.name==='Material_002-effect'&&n==='a359'||x.map&&x.opacity<.8&&/neo/.test(n)){x.map=null;x.transparent=true;x.opacity=.9}for(const x of Object.values(m.mats))if(x.transparent&&!x.map&&x.opacity>.05&&x.opacity<.99&&!/fr24|bypass/.test(x.name)){x.color.set(0x1b222b);x.opacity=.94;x.roughness=.12;x.userData.glass=true}m.root.traverse(q=>{if(q.isMesh&&q.name==='cabin'){q.castShadow=false}if(q.isMesh&&q.material.map?.userData?.src?.startsWith('cargo-door'))q.visible=false});const prop=/atr72|q400/.test(n),lift={b762:.5,b763:.5,b764:.35,cs100:.6,cs300:.6}[n],GN=GAIN[n]||1,seen=new Map();
+function clean(m,n,painted){for(const x of Object.values(m.mats))if(x.name==='Material_002-effect'&&n==='a359'||x.map&&x.opacity<.8&&/neo/.test(n)){x.map=null;x.transparent=true;x.opacity=.9}for(const x of Object.values(m.mats))if(x.transparent&&!x.map&&x.opacity>.05&&x.opacity<.99&&!/fr24|bypass/.test(x.name)){x.color.set(0x1b222b);x.opacity=.94;x.roughness=.12;x.userData.glass=true}m.root.traverse(q=>{if(q.isMesh&&q.name==='cabin'){q.castShadow=false}if(q.isMesh&&q.material.map?.userData?.src?.startsWith('cargo-door'))q.visible=false});const prop=/atr72|q400/.test(n),lift={b762:.5,b763:.5,b764:.35,cs100:.6,cs300:.6}[n],GN=GAIN[n]||1,seen=new Map();
   for(const x of Object.values(m.mats)){if(x.isMeshBasicMaterial||x.userData.glass)continue;
-    if(x.map&&x.map.image){let t=seen.get(x.map);if(!t){const im=x.map.image,c=document.createElement('canvas');c.width=im.width;c.height=im.height;const g=c.getContext('2d',{willReadFrequently:true});g.drawImage(im,0,0);const d=g.getImageData(0,0,c.width,c.height),p=d.data;
+    if(x.userData.livery){x.color.setScalar(1);x.needsUpdate=true;continue}if(x.map&&x.map.image){let t=seen.get(x.map);if(!t){const im=x.map.image,c=document.createElement('canvas');c.width=im.width;c.height=im.height;const g=c.getContext('2d',{willReadFrequently:true});g.drawImage(im,0,0);const d=g.getImageData(0,0,c.width,c.height),p=d.data;
       for(let i=0;i<p.length;i+=4){if(lift)for(let q=0;q<3;q++){const v=Math.min(255,p[i+q]*GN);if(v>120)p[i+q]=250-(250-v)*(v>170?lift:lift+(1-lift)*(170-v)/50);else p[i+q]=v}const r=p[i],G=p[i+1],b=p[i+2],mx=Math.max(r,G,b),mn=Math.min(r,G,b),s=mx?(mx-mn)/mx:0;if(prop)continue;
         if(n!=='b764'&&s>.18&&r>=G&&G>b&&G>r*.72&&mx>90){const k=Math.min(1,(s-.18)/.15);p[i]=r+(38-r)*k;p[i+1]=G+(43-G)*k;p[i+2]=b+(50-b)*k}      // lit cabin windows -> dark
         else if(s>.3&&mx>60){const l=Math.min(235,mx*.85);p[i]=p[i+1]=p[i+2]=l}}
@@ -93,8 +93,12 @@ function silhouette(px,W,H){ // top of the body between the fin and the nose -> 
   const top=[];for(let x=Math.round(W*.34);x<W*.72;x+=3){for(let y=0;y<H;y++)if(px[(y*W+x)*4+3]>200){top.push(y);break}}top.sort((a,b)=>a-b);return top[Math.floor(top.length*.6)]}
 const cv=(w,h)=>{const c=document.createElement('canvas');c.width=w;c.height=h;return c};
 const MW=4200;
+const mirror=c=>{const o=cv(c.width,c.height),x=o.getContext('2d');x.translate(c.width,0);x.scale(-1,1);x.drawImage(c,0,0);return o};
+// The aircraft's left side, worked on mirrored (nose right) and turned back at the end.
+const port=(m,o)=>mirror(shoot(m,{...o,flip:true}));
 function raw(m,mat){const{r}=studio();const b=new THREE.Box3().setFromObject(m.root,true);return b}
-export async function final(n,{w=1200,dark=false}={}){const m=await plane(n);if(!dark)m.flipSafe=false;clean(m,n);const base=shoot(m,{w:MW,ss:1,pad:.01});
+export async function final(n,{w=1200}={}){return renderModel(await plane(n),n,w,false)}
+async function renderModel(m,n,w,painted){m.flipSafe=false;clean(m,n,painted);const base=port(m,{w:MW,ss:1,pad:.01});
   const W=base.width,H=base.height,g=base.getContext('2d',{willReadFrequently:true}),d=g.getImageData(0,0,W,H),p=d.data;
   // holes (windows you can see straight through) are dark cabin, not sky: everything not connected to the outside
   const out=new Uint8Array(W*H),st=[];for(let x=0;x<W;x++)st.push(x,(H-1)*W+x);for(let y=0;y<H;y++)st.push(y*W,y*W+W-1);
@@ -109,7 +113,7 @@ export async function final(n,{w=1200,dark=false}={}){const m=await plane(n);if(
   // fin mask: above the crown line, in the tail, near the centreline (leaves out a T-tail's stabiliser)
   const crownY=yOf(crown)+bodyH*.004,tailZ=C.z-( (x0+(x1-x0)*.36) -W/2)*mpp;
   const mk=new THREE.ShaderMaterial({side:THREE.DoubleSide,uniforms:{c:{value:crownY},z:{value:tailZ},x:{value:C.x}},vertexShader:'varying vec3 w;void main(){w=(modelMatrix*vec4(position,1.)).xyz;gl_Position=projectionMatrix*viewMatrix*vec4(w,1.);}',fragmentShader:'varying vec3 w;uniform float c,z,x;void main(){float f=(w.y>c&&w.z>z&&abs(w.x-x)<.75)?1.:0.;gl_FragColor=vec4(f,f,f,1.);}'});
-  const keep=[];m.root.traverse(q=>{if(q.isMesh){keep.push([q,q.material]);q.material=mk}});const mask=shoot({root:m.root,mats:{}},{w:MW,ss:1,pad:.01});
+  const keep=[];m.root.traverse(q=>{if(q.isMesh){keep.push([q,q.material]);q.material=mk}});const mask=port({root:m.root,mats:{}},{w:MW,ss:1,pad:.01});
   const md=mask.getContext('2d').getImageData(0,0,W,H);for(let q=0;q<W*H;q++){const v=md.data[q*4];md.data[q*4]=md.data[q*4+1]=md.data[q*4+2]=0;md.data[q*4+3]=v}mask.getContext('2d').putImageData(md,0,0);
   // keep only the fin itself, not antennas on the roof
   {const M=mask.getContext('2d').getImageData(0,0,W,H),q4=M.data,lab=new Int32Array(W*H);let best=0,bl=0,L=0;for(let s0=0;s0<W*H;s0++){if(lab[s0]||q4[s0*4+3]<40)continue;L++;let n=0;const st=[s0];lab[s0]=L;while(st.length){const q=st.pop();n++;for(const t of[q-1,q+1,q-W,q+W])if(t>=0&&t<W*H&&!lab[t]&&q4[t*4+3]>=40){lab[t]=L;st.push(t)}}if(n>best){best=n;bl=L}}for(let q=0;q<W*H;q++)if(lab[q]!==bl&&!(lab[q]&&false))q4[q*4+3]=lab[q]?0:(q4[q*4+3]);mask.getContext('2d').putImageData(M,0,0)}
@@ -119,9 +123,21 @@ export async function final(n,{w=1200,dark=false}={}){const m=await plane(n);if(
   const patch=(x,y,bw,bh)=>{const d=c2.getImageData(x-3,y,1,bh);for(let i=0;i<bh;i++){if(d.data[i*4+3]<250){c2.clearRect(x,y+i,bw,1)}c2.fillStyle=`rgba(${d.data[i*4]},${d.data[i*4+1]},${d.data[i*4+2]},${d.data[i*4+3]/255})`;c2.fillRect(x,y+i,bw,1)}};
   if(w===1200&&n==='atr72')patch(627,291,47,27);
   if(w===1200&&n==='b789'){patch(415,221,54,35);c2.fillStyle='#1a1f27';c2.beginPath();[[1127.6,196.6],[1132.5,189],[1146.5,187],[1156,195.6],[1168,198.6],[1140,199.7]].forEach(([x,y],i)=>i?c2.lineTo(x,y):c2.moveTo(x,y));c2.closePath();c2.fill();c2.strokeStyle='#c9ced4';c2.lineWidth=1.1;c2.beginPath();c2.moveTo(1146.5,187);c2.lineTo(1153,199);c2.stroke()}
-  return{base:B2,mask:M2,info:{n,model:+bodyL.toFixed(2),real:LEN[n],h}}}
+  return{base:mirror(B2),mask:mirror(M2),info:{n,model:+bodyL.toFixed(2),real:LEN[n],h}}}
 export async function exportAll(list){const r=[];for(const n of list){const f=await final(n);for(const[c,k]of[[f.base,''],[f.mask,'-fin']]){const b=await new Promise(q=>c.toBlob(q,'image/webp',k?.8:.9));await fetch('/x-'+n+k+'.webp',{method:'POST',body:b})}r.push([n,f.info.h])}return r}
 export const tint=(f,color)=>{const{base:b,mask:k}=f,t=cv(b.width,b.height),x=t.getContext('2d');x.drawImage(k,0,0);x.globalCompositeOperation='source-in';x.fillStyle=color;x.fillRect(0,0,t.width,t.height);const o=cv(b.width,b.height),y=o.getContext('2d');y.drawImage(b,0,0);y.globalCompositeOperation='multiply';y.drawImage(t,0,0);y.globalCompositeOperation='destination-in';y.drawImage(b,0,0);return o};
 export async function proof(list,name,cols=3,opt={}){const tw=640,rh=225,o=cv(cols*tw,Math.ceil(list.length/cols)*rh),x=o.getContext('2d');x.fillStyle='#9cc0e8';x.fillRect(0,0,o.width,o.height);x.font='15px sans-serif';const C=['#e0001b','#5b1f69','#003366','#006564','#ff5a00','#111111','#0078d2'],e=[];
   for(let i=0;i<list.length;i++){const X=i%cols*tw,Y=Math.floor(i/cols)*rh;x.fillStyle='#000';try{const f=await final(list[i],opt),c=tint(f,C[i%7]);const h=Math.round((tw-16)*c.height/c.width);x.imageSmoothingQuality='high';x.drawImage(c,X+8,Y+rh-h-3,tw-16,h);x.fillText(`${list[i]}  ${f.info.model} / ${f.info.real} m`,X+190,Y+15)}catch(r){e.push(list[i]+' '+r.stack.slice(0,300))}}await post(o,name);return e}
 window.__bx=-1.13;window.__by=-3.09;Object.assign(window,{exportAll,clean,final,tint,proof,LEN});
+
+// ---- airline liveries: swap the body paint for the airline's, keep cabin glass dark
+export async function livery(n,al,w=1200){const m=await plane(n);let main=null,best=0;
+  if(NEO[n]){main='NEO'}else{m.root.updateMatrixWorld(true);m.root.traverse(q=>{if(q.isMesh&&q.material.map){const b=new THREE.Box3().setFromObject(q),s=b.getSize(new THREE.Vector3());const L=s.z*(s.x<9?1:.3);if(L>best){best=L;main=q.material.map}}})}
+  const t=await img(`/planes/liv/${n}_${al}.png`);const isNeo=!!NEO[n];t.flipY=isNeo;t.needsUpdate=true;
+  const same=(x)=>isNeo?/A3\d\dneo\.png$/.test(x.name):(x.map===main||(main.userData?.src&&x.map.userData?.src===main.userData.src));
+  for(const x of Object.values(m.mats))if(x.map&&(same(x)||(/b73[79]/.test(n)&&x.map.image.width>=1024))){x.map=t;x.userData.livery=true;x.needsUpdate=true}
+  return renderModel(m,n,w,true)}
+window.livery=livery;
+
+export async function exportLiveries(list,w=900){const bad=[];for(const[k,a]of list){try{const f=await livery(k,a,w);const b=await new Promise(q=>f.base.toBlob(q,'image/webp',.86));await fetch('/v-'+k+'-'+a+'.webp',{method:'POST',body:b})}catch(e){bad.push(k+a+String(e&&e.message))}}return bad}
+window.exportLiveries=exportLiveries;

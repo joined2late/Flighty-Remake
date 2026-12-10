@@ -6,6 +6,9 @@ import {
 import { connections, demoInbound, groupTrips } from "../lib/extras";
 import { findInbound, isReal, SOURCES, type LiveSource } from "../lib/api";
 import { appleMapsAirport, appleMapsDirections } from "../lib/appleMaps";
+import { AirportDelayCard, canPlanLeave, ForecastCard, LeaveCard, UpdatesCard } from "./More";
+import { shareLink } from "../lib/more";
+import { localDate } from "../lib/demo";
 import { actions, refreshNow, useAppState } from "../lib/store";
 import { AirlineBadge } from "../components/AirlineBadge";
 import { Card, DirDot, RoundButton, Scaffold, Sheet } from "../components/UI";
@@ -48,9 +51,10 @@ function tzDiff(f: Flight): number {
 const dayKey = (t: number, tz: string) => new Intl.DateTimeFormat("en-CA", { timeZone: tz }).format(t);
 
 /** Flight page: header, status box, times, booking and seat, Good to Know, plane, timetable, airline, history, notes. */
-export function Detail({ f, now, settings, theme, readOnly, onBack, onDelete, toast }: {
+export function Detail({ f, now, settings, theme, readOnly, onBack, onDelete, toast, onAlternates, onFriend }: {
   f: Flight; now: number; settings: Settings; theme: "light" | "dark"; readOnly?: boolean;
   onBack: () => void; onDelete: () => void; onExpand?: () => void; toast: (m: string) => void;
+  onAlternates: (from: string, to: string, date: string) => void; onFriend: (f: Flight) => void;
 }) {
   const { flights } = useAppState();
   const [wDep, setWDep] = useState<Weather | null>(null);
@@ -243,6 +247,8 @@ export function Detail({ f, now, settings, theme, readOnly, onBack, onDelete, to
           </div>
         )}
 
+        {!readOnly && canPlanLeave(f, now) && <LeaveCard f={f} now={now} />}
+
         <div className="h2">Good to Know</div>
         <div className="stack">
           {apCard(f.dep, wDep, false)}
@@ -263,6 +269,8 @@ export function Detail({ f, now, settings, theme, readOnly, onBack, onDelete, to
             </Card>
           )}
         </div>
+
+        {f.source !== "demo" && phase(f, now) !== "landed" && <ForecastCard f={f} />}
 
         <div className="wmp" style={{ marginTop: 18 }}>
           <div className="hd"><b>Where's My Plane?</b><span>{f.aircraftModel ?? "Aircraft not assigned yet"}</span></div>
@@ -351,6 +359,8 @@ export function Detail({ f, now, settings, theme, readOnly, onBack, onDelete, to
           )}
         </Card>
 
+        {f.source !== "demo" && <UpdatesCard f={f} />}
+
         {!readOnly && (
           <Card style={{ marginTop: 18 }}>
             <div className="ctitle">Notes</div>
@@ -368,6 +378,7 @@ export function Detail({ f, now, settings, theme, readOnly, onBack, onDelete, to
           <div className="menu-catch" onClick={() => setMenu(false)} />
           <div className="menu" style={{ left: 66, bottom: 90 }} onClick={() => setMenu(false)}>
             <button onClick={() => { navigator.clipboard?.writeText(`${f.airline}${f.number}`); toast("Flight number copied"); }}><Icon name="copy" size={20} /> Copy Flight Number</button>
+            <button onClick={() => onAlternates(f.dep.iata, f.arr.iata, localDate(f.depSched, f.dep.tz))}><Icon name="route" size={20} /> Alternate Flights</button>
             {isReal(f) && <button onClick={refresh}><Icon name="history" size={20} /> Refresh</button>}
             <div className="sep" />
             <a className="mi" href={appleMapsAirport(f.dep)} target="_blank" rel="noreferrer"><Icon name="map" size={20} /> Open {f.dep.iata} In Maps</a>
@@ -378,7 +389,7 @@ export function Detail({ f, now, settings, theme, readOnly, onBack, onDelete, to
                 <button onClick={() => { actions.updateFlight(f.id, { notify: !f.notify }); toast(f.notify ? "Alerts off" : "Alerts on"); }}><Icon name="bell" size={20} /> {f.notify ? "Disable Alerts" : "Enable Alerts"}</button>
                 <button onClick={() => { actions.updateFlight(f.id, { liveActivity: f.liveActivity === false }); toast(f.liveActivity === false ? "Live Activity on" : "Live Activity off"); }}><Icon name="bolt" size={20} /> {f.liveActivity === false ? "Enable Live Activities" : "Disable Live Activities"}</button>
                 <div className="sep" />
-                <button onClick={() => { actions.removeFlight(f.id); actions.addFriend({ id: "f" + Date.now(), name: "Friend", color: "#BF5AF2", flight: f }); onBack(); toast("Moved to Friends"); }}><Icon name="friendsPlane" size={20} /> Move To Friends</button>
+                <button onClick={() => { onFriend(f); }}><Icon name="friendsPlane" size={20} /> Move To Friends</button>
               </>
             )}
             <button className="danger" onClick={() => setConfirmDelete(true)}><Icon name="trash" size={20} /> Delete Flight</button>
@@ -404,7 +415,7 @@ export function Detail({ f, now, settings, theme, readOnly, onBack, onDelete, to
 
       {booking && <BookingDetails f={f} onClose={() => setBooking(false)} toast={toast} />}
 
-      {sharing && <ShareSheet f={f} text={plainText} onClose={() => setSharing(false)} onShare={doShare} />}
+      {sharing && <ShareSheet f={f} name={settings.name} text={plainText} onClose={() => setSharing(false)} onShare={doShare} />}
 
       {ap && (() => {
         const w = ap.iata === f.dep.iata ? wDep : wArr;
@@ -414,10 +425,11 @@ export function Detail({ f, now, settings, theme, readOnly, onBack, onDelete, to
           <Sheet title={ap.name} subtitle={<>{ap.iata} • {ap.city} • {fmtTime(now, ap.tz)} local</>} onClose={() => setAp(null)} className="half small">
             <div className="stack">
               <Card><div className="aprow"><span className="dot" style={{ background: toneColor[tone] }} />{tone === "green" ? "Your flight here is on time" : "Your flight here is delayed"}</div></Card>
+              {f.source !== "demo" && <AirportDelayCard iata={ap.iata} />}
               {w && <Card><div className="gk"><span className="ic"><Icon name={weatherIcon(w)} size={28} color={weatherColor(w)} strokeWidth={2} /></span><div><b>Weather now</b><span>{temp(w)} and {weatherText(w.code)}</span></div></div></Card>}
               <a className="card" href={appleMapsAirport(ap)} target="_blank" rel="noreferrer"><div className="gk"><span className="ic"><Icon name="map" size={24} color="var(--blue)" /></span><div><b>Open in Apple Maps</b><span>Terminals, parking and directions</span></div></div></a>
             </div>
-            <div className="sec" style={{ fontSize: 13, marginTop: 12 }}>Delay information comes from your tracked flight, not from the airport.</div>
+            <div className="sec" style={{ fontSize: 13, marginTop: 12 }}>Your status comes from your own flight. Airport delays come from AeroDataBox.</div>
           </Sheet>
         );
       })()}
@@ -463,9 +475,18 @@ function BookingDetails({ f, onClose, toast }: { f: Flight; onClose: () => void;
 }
 
 /** Share sheet: swipe between Plain Text, a boarding-pass card and a departures-board card. */
-function ShareSheet({ f, text, onClose, onShare }: { f: Flight; text: string; onClose: () => void; onShare: (t: string) => void }) {
+function ShareSheet({ f, name, text, onClose, onShare }: { f: Flight; name?: string; text: string; onClose: () => void; onShare: (t: string) => void }) {
   const [page, setPage] = useState(0);
   const pages = [
+    {
+      title: "Flight Link", sub: "Opens this flight in any browser", btn: "Share Link",
+      node: (
+        <div className="wmp" style={{ margin: "10px auto", maxWidth: 330, padding: "14px 6px", textAlign: "left" }}>
+          <div className="hd"><b style={{ fontSize: 20 }}>{f.dep.city} to {f.arr.city}</b><span style={{ fontSize: 15 }}>{f.airline} {f.number} • {fmtDate(f.depSched, f.dep.tz)}</span></div>
+          <AircraftArt model={f.aircraftModel} airline={f.airline} tail={airlineFor(f.airline).color} width={320} />
+        </div>
+      ),
+    },
     { title: "Plain Text", sub: "Current details and status", btn: "Share Text", node: <div className="plaintext">{text}</div> },
     {
       title: "Boarding Pass", sub: "A pass-style card for your story", btn: "Share",
@@ -494,7 +515,7 @@ function ShareSheet({ f, text, onClose, onShare }: { f: Flight; text: string; on
         {pages.map((p) => <div key={p.title}><h3>{p.title}</h3><p>{p.sub}</p>{p.node}</div>)}
       </div>
       <div className="dots">{pages.map((_, i) => <i key={i} className={i === page ? "on" : ""} />)}</div>
-      <button className="bigbtn" onClick={() => onShare(page === 0 ? text : `${f.airline} ${f.number} ${f.dep.city} to ${f.arr.city}, departs ${fmtTime(depTime(f), f.dep.tz)}`)}><Share size={19} color="#fff" /> {pages[page].btn}</button>
+      <button className="bigbtn" onClick={() => onShare(page === 0 ? `${name ? `${name} is flying` : "Follow"} ${f.airline} ${f.number} ${f.dep.city} to ${f.arr.city}: ${shareLink(f, name)}` : page === 1 ? text : `${f.airline} ${f.number} ${f.dep.city} to ${f.arr.city}, departs ${fmtTime(depTime(f), f.dep.tz)}`)}><Share size={19} color="#fff" /> {pages[page].btn}</button>
     </Sheet>
   );
 }

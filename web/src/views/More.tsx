@@ -1,0 +1,255 @@
+import { useRef, useState, type ReactNode } from "react";
+import type { Flight, Friend } from "../lib/types";
+import { airportDelays, arrivalForecast, forecastKey, keptDelay, NoKeyError, type AirportDelay, type DelaySide, type Forecast } from "../lib/api";
+import { arrDelay, arrTime, depTime, fmtDate, fmtDistance, fmtDuration, fmtTime, phase, toneColor } from "../lib/flight";
+import { driveMinutes, fromCsv, fromIcs, toCsv } from "../lib/more";
+import { actions, useAppState } from "../lib/store";
+import { airlineFor } from "../data/airlines";
+import { Card, FlightCard, Sheet, useChrome } from "../components/UI";
+import { AircraftArt } from "../components/AircraftArt";
+import { MapView } from "../components/MapView";
+import { Close, Icon, Share } from "../components/Icons";
+
+const COLORS = ["#30D158", "#64D2FF", "#FF9F0A", "#BF5AF2", "#FF375F", "#5E5CE6"];
+export const initials = (n: string) => n.split(/\s+/).map((w) => w[0]).join("").slice(0, 2).toUpperCase();
+const myTz = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
+
+/** A button that runs one lookup (which costs monthly units) and shows why it failed, if it did. */
+function Lookup<T>({ label, run, onDone }: { label: string; run: () => Promise<T>; onDone: (v: T) => void }) {
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<Error | null>(null);
+  const c = useChrome();
+  return (
+    <>
+      <button className="bigbtn" style={{ height: 46, fontSize: 16, marginTop: 12 }} disabled={busy} onClick={async () => {
+        if (err instanceof NoKeyError) return c.openSettings();
+        setBusy(true); setErr(null);
+        try { onDone(await run()); } catch (e) { setErr(e as Error); } finally { setBusy(false); }
+      }}>{busy ? "Loading…" : err instanceof NoKeyError ? "Add a Free Key" : label}</button>
+      <div className="sec" style={{ fontSize: 13, marginTop: 8, color: err ? "var(--red)" : undefined }}>{err?.message ?? "Uses 6 of your 400 free monthly units."}</div>
+    </>
+  );
+}
+
+const BUCKET = ["#1e9e48", "#34c759", "#ffcc00", "#ff9500", "#ff3b30"];
+
+/** Arrival Forecast: how this flight number did over the last 90 days. */
+export function ForecastCard({ f }: { f: Flight }) {
+  const [v, setV] = useState<Forecast | null | undefined>(() => keptDelay<Forecast>(forecastKey(f), 72) ?? undefined);
+  const late = v ? v.buckets.slice(2).reduce((a, b) => a + b[1], 0) : 0;
+  return (
+    <Card style={{ marginTop: 18 }}>
+      <div className="ctitle">Arrival Forecast</div>
+      <div className="csub">{f.airline} {f.number} over the last 90 days</div>
+      {v === undefined && <Lookup label="Show Forecast" run={() => arrivalForecast(f)} onDone={setV} />}
+      {v === null && <div className="sec" style={{ marginTop: 12 }}>Not enough recent flights to make a forecast.</div>}
+      {v && (
+        <>
+          <div className="kv3" style={{ marginTop: 14 }}>
+            <div><span>Late</span><b>{late}%</b></div>
+            <div><span>Median</span><b>{Math.abs(v.median) < 2 ? "On time" : `${Math.abs(v.median)}m ${v.median > 0 ? "late" : "early"}`}</b></div>
+            <div><span>Observed</span><b>{v.flights} flights</b></div>
+          </div>
+          <div className="bars">{v.buckets.map(([l, p], i) => [<span key={l}>{l}</span>, <span className="tr" key={l + "b"}><i style={{ width: `${p}%`, background: BUCKET[i] }} /></span>, <span className="pc" key={l + "p"}>{p}%</span>])}</div>
+        </>
+      )}
+    </Card>
+  );
+}
+
+/** Real delays at an airport over the last two hours. */
+export function AirportDelayCard({ iata }: { iata: string }) {
+  const [v, setV] = useState<AirportDelay | null | undefined>(() => keptDelay<AirportDelay>(`ap-${iata}`, 0.5) ?? undefined);
+  const side = (l: string, d: DelaySide) => {
+    const tone = d.index >= 3.5 ? "red" : d.index >= 2 ? "orange" : "green";
+    return (
+      <div className="kv3" style={{ marginTop: 10, alignItems: "end" }}>
+        <div><span>{l}</span><b style={{ color: toneColor[tone] }}>{tone === "red" ? "Major" : tone === "orange" ? "Some" : "Normal"}</b></div>
+        <div><span>Typical delay</span><b>{Math.max(0, d.median)}m</b></div>
+        <div><span>Cancelled</span><b>{d.total ? Math.round((d.cancelled / d.total) * 100) : 0}%</b></div>
+      </div>
+    );
+  };
+  return (
+    <Card>
+      <div style={{ fontSize: 18 }}>{iata} delays, last 2 hours</div>
+      {v === undefined && <Lookup label="Check Delays" run={() => airportDelays(iata)} onDone={setV} />}
+      {v === null && <div className="sec" style={{ marginTop: 8 }}>No delay data for this airport right now.</div>}
+      {v && <>{side("Departures", v.dep)}{side("Arrivals", v.arr)}</>}
+    </Card>
+  );
+}
+
+/** Everything that changed on this flight since it was added. */
+export function UpdatesCard({ f }: { f: Flight }) {
+  const list = [...(f.updates ?? [])].reverse();
+  const [all, setAll] = useState(false);
+  return (
+    <Card style={{ marginTop: 18 }}>
+      <div className="ctitle">Updates</div>
+      <div className="csub">{list.length ? `${list.length} update${list.length > 1 ? "s" : ""} for this flight` : "Gate, time and status changes appear here"}</div>
+      {list.slice(0, all ? 40 : 4).map((u, i) => (
+        <div key={i} style={{ display: "flex", gap: 12, marginTop: 14, fontSize: 16 }}>
+          <span style={{ width: 10, height: 10, borderRadius: 5, background: toneColor[u.tone], marginTop: 6, flex: "none" }} />
+          <span style={{ flex: 1 }}>{u.text}</span>
+          <span className="sec" style={{ fontSize: 14 }}>{fmtDate(u.at, myTz(), { day: "numeric", month: "short" })}, {fmtTime(u.at, myTz())}</span>
+        </div>
+      ))}
+      {list.length > 4 && <button className="morelink" onClick={() => setAll(!all)}>{all ? "Show Less" : "Show More"}</button>}
+    </Card>
+  );
+}
+
+export const canPlanLeave = (f: Flight, now: number) => ["scheduled", "boarding"].includes(phase(f, now)) && depTime(f) - now < 72 * 3_600_000;
+
+/** Time to Leave: drive time plus the time the user wants at the airport. */
+export function LeaveCard({ f, now }: { f: Flight; now: number }) {
+  const [err, setErr] = useState("");
+  const [busy, setBusy] = useState(false);
+  const buffer = f.leave?.buffer ?? (f.dep.tz.split("/")[0] === f.arr.tz.split("/")[0] ? 90 : 180);
+  const save = (b: number, drive: number) => actions.updateFlight(f.id, { leave: { buffer: b, drive } });
+  const at = f.leave ? depTime(f) - (f.leave.buffer + f.leave.drive) * 60_000 : 0;
+  return (
+    <Card style={{ marginTop: 18 }}>
+      <div className="gk">
+        <span className="ic"><Icon name="car" size={26} /></span>
+        <div>
+          <b>{f.leave ? `Leave by ${fmtTime(at, f.dep.tz)}` : "Time to Leave"}</b>
+          <span>{f.leave ? `${at > now ? `In ${fmtDuration(at - now)}` : "Leave now"} • ${fmtDuration(f.leave.drive * 60_000)} drive to ${f.dep.iata}` : `Plan the drive to ${f.dep.iata}`}</span>
+        </div>
+      </div>
+      {f.leave && <div className="optchips">{[60, 90, 120, 180].map((b) => <button key={b} className={buffer === b ? "on" : ""} onClick={() => save(b, f.leave!.drive)}>{fmtDuration(b * 60_000).replace(" 0m", "")}</button>)}</div>}
+      <button className="morelink" disabled={busy} onClick={async () => {
+        setBusy(true); setErr("");
+        try { save(buffer, await driveMinutes(f.dep)); } catch (e) { setErr((e as Error).message); } finally { setBusy(false); }
+      }}>{busy ? "Finding the route…" : f.leave ? "Update Drive Time" : "Plan from My Location"}</button>
+      <div className="sec" style={{ fontSize: 13, marginTop: 6, color: err ? "var(--red)" : undefined }}>{err || `${f.leave ? "The buttons set how early you want to be at the airport. " : ""}Your rough location goes to OSRM, a free route service. Traffic isn't included.`}</div>
+    </Card>
+  );
+}
+
+/* ------------------------------------------------------------------ Friends */
+
+const NameField = ({ value, set, hint }: { value: string; set: (s: string) => void; hint: string }) => (
+  <div className="bfield" style={{ margin: "14px 0 12px" }}><Icon name="person" size={20} color="var(--sec)" /><input style={{ textTransform: "none" }} value={value} onChange={(e) => set(e.target.value)} placeholder={hint} /></div>
+);
+
+/** Whose flight is this? An existing friend or a new one. */
+export function ChooseFriend({ f, onClose, onDone }: { f: Flight; onClose: () => void; onDone: () => void }) {
+  const { friends } = useAppState();
+  const [name, setName] = useState("");
+  return (
+    <Sheet title="Whose flight?" subtitle={`${f.airline} ${f.number} ${f.dep.city} to ${f.arr.city}`} onClose={onClose} className="half small">
+      {friends.map((x) => (
+        <button key={x.id} className="arow" onClick={() => { actions.addFriendFlight(x.id, f); onDone(); }}>
+          <span className="avatar-lead" style={{ width: 36, height: 36, fontSize: 14, background: x.color }}>{initials(x.name)}</span><span className="t"><b>{x.name}</b></span>
+        </button>
+      ))}
+      <NameField value={name} set={setName} hint="New friend's name" />
+      <button className="bigbtn" disabled={!name.trim()} onClick={() => { actions.addFriend({ id: "f" + Date.now(), name: name.trim(), color: COLORS[friends.length % 6], flights: [f] }); onDone(); }}>Add Friend</button>
+    </Sheet>
+  );
+}
+
+export function EditFriend({ fr, onClose }: { fr: Friend; onClose: () => void }) {
+  const [name, setName] = useState(fr.name);
+  const [color, setColor] = useState(fr.color);
+  return (
+    <Sheet title="Edit Friend" onClose={onClose} className="half small">
+      <div style={{ display: "grid", placeItems: "center", margin: "4px 0 10px" }}><span className="avatar-lead" style={{ width: 84, height: 84, fontSize: 30, background: color }}>{initials(name || "?")}</span></div>
+      <NameField value={name} set={setName} hint="Name" />
+      <div style={{ display: "flex", justifyContent: "space-between", margin: "18px 4px" }}>{COLORS.map((c) => <button key={c} aria-label={`Colour ${c}`} onClick={() => setColor(c)} style={{ width: 40, height: 40, borderRadius: 20, background: c, boxShadow: c === color ? "0 0 0 3px var(--sheet), 0 0 0 6px var(--blue)" : "none" }} />)}</div>
+      <button className="bigbtn" disabled={!name.trim()} onClick={() => { actions.updateFriend(fr.id, { name: name.trim(), color }); onClose(); }}>Save</button>
+      <button className="bigbtn" style={{ marginTop: 10, background: "var(--field)", color: "var(--red)" }} onClick={() => { actions.removeFriend(fr.id); onClose(); }}>Remove Friend</button>
+    </Sheet>
+  );
+}
+
+/** A flight opened from a shared link. */
+export function SharedFlight({ f, name, now, onClose, onFriend, onMine }: { f: Flight; name?: string; now: number; onClose: () => void; onFriend: () => void; onMine: () => void }) {
+  return (
+    <Sheet title={name ? `${name}'s flight` : "Shared flight"} subtitle={`${airlineFor(f.airline).name} ${f.number} • ${fmtDate(f.depSched, f.dep.tz)}`} onClose={onClose} className="half small">
+      <div className="wmp" style={{ margin: "4px 0 10px", padding: "12px 6px" }}><AircraftArt model={f.aircraftModel} airline={f.airline} tail={airlineFor(f.airline).color} width={340} /></div>
+      <FlightCard f={f} now={now} divider={false} />
+      <button className="bigbtn" onClick={onFriend}>Add to Friends</button>
+      <button className="bigbtn" style={{ marginTop: 10, background: "var(--field)", color: "var(--label)" }} onClick={onMine}>Add to My Flights</button>
+      <div className="sec" style={{ fontSize: 13, marginTop: 10, textAlign: "center" }}>Times are from when the link was made.</div>
+    </Sheet>
+  );
+}
+
+/* ------------------------------------------------------------------ Import */
+
+export function ImportFlights({ toast }: { toast: (m: string) => void }) {
+  const { flights } = useAppState();
+  const input = useRef<HTMLInputElement>(null);
+  const read = async (file?: File) => {
+    if (!file) return;
+    const text = await file.text();
+    const r = /BEGIN:VCALENDAR/.test(text) ? await fromIcs(text) : await fromCsv(text);
+    const n = actions.importFlights(r.flights);
+    toast(r.flights.length ? `${n} flight${n === 1 ? "" : "s"} imported${r.flights.length - n ? `, ${r.flights.length - n} already here` : ""}${r.skipped ? `, ${r.skipped} skipped` : ""}` : "No flights found in this file");
+    if (input.current) input.current.value = "";
+  };
+  return (
+    <>
+      <span className="sec">Pick a CSV file (Flighty, myFlightradar24 or Window Seat export) or a calendar .ics file. It is read in this browser and never uploaded.</span>
+      <input ref={input} type="file" accept=".csv,.ics,text/csv,text/calendar" style={{ display: "none" }} onChange={(e) => read(e.target.files?.[0])} />
+      <div className="optchips">
+        <button onClick={() => input.current?.click()}><Icon name="download" size={17} /> Choose File</button>
+        <button disabled={!flights.length} onClick={() => {
+          const a = document.createElement("a");
+          a.href = URL.createObjectURL(new Blob([toCsv(flights)], { type: "text/csv" }));
+          a.download = "window-seat-flights.csv";
+          a.click();
+          URL.revokeObjectURL(a.href);
+        }}>Export CSV</button>
+      </div>
+    </>
+  );
+}
+
+/* ------------------------------------------------------------------ Year in Review */
+
+export function YearReview({ year, flights, units, onClose }: { year: number; flights: Flight[]; units: "km" | "mi"; onClose: () => void }) {
+  const [i, setI] = useState(0);
+  const c = useChrome();
+  const km = flights.reduce((a, f) => a + (f.distanceKm ?? 0), 0);
+  const ms = flights.reduce((a, f) => a + arrTime(f) - depTime(f), 0);
+  const top = (key: (f: Flight) => string[]) => {
+    const m = new Map<string, number>();
+    flights.forEach((f) => key(f).forEach((k) => k && m.set(k, (m.get(k) ?? 0) + 1)));
+    return [...m.entries()].sort((a, b) => b[1] - a[1]);
+  };
+  const airports = top((f) => [f.dep.iata, f.arr.iata]), airlines = top((f) => [f.airline]), types = top((f) => [f.aircraftModel ?? ""]);
+  const cities = new Map(flights.flatMap((f) => [[f.dep.iata, f.dep.city], [f.arr.iata, f.arr.city]] as [string, string][]));
+  const long = [...flights].sort((a, b) => (b.distanceKm ?? 0) - (a.distanceKm ?? 0))[0];
+  const late = [...flights].sort((a, b) => arrDelay(b) - arrDelay(a))[0];
+  const month = top((f) => [fmtDate(f.depSched, f.dep.tz, { month: "long" })])[0];
+  const al = airlineFor(airlines[0]?.[0]);
+  const typeAl = airlineFor(flights.find((f) => f.aircraftModel === types[0]?.[0])?.airline);
+  const n = (k: number, w: string) => `${k} ${w}${k === 1 ? "" : "s"}`;
+  const big = (v: string, l: string, sub?: ReactNode) => <><div className="yv">{v}</div><div className="yl">{l}</div>{sub && <div className="ys">{sub}</div>}</>;
+  const pages: [string, ReactNode][] = [
+    ["#1d1f6b, #3b1a8c", big(String(year), "Your year in the air", `${n(flights.length, "flight")} through ${n(airports.length, "airport")}`)],
+    ["#200a5e, #5b2ce0", <><div style={{ height: 300, borderRadius: 20, overflow: "hidden", position: "relative", marginBottom: 24 }}><MapView flights={flights} now={0} bottomInset={20} style="history" theme="light" look="passport" /></div>{big(fmtDistance(km, units), "flown", `${(km / 40075).toFixed(1)} times around the Earth`)}</>],
+    ["#00466b, #0a84ff", big(fmtDuration(ms), "in the air", month && `Busiest month: ${month[0]}, ${n(month[1], "flight")}`)],
+    ["#064d3b, #12a37a", <>{big(al.name, "Most flown airline", n(airlines[0]?.[1] ?? 0, "flight"))}{types[0] && <div style={{ marginTop: 34 }}><AircraftArt model={types[0][0]} airline={typeAl.iata} tail={typeAl.color} width={360} /><div className="ys">Most flown aircraft: {types[0][0]}</div></div>}</>],
+    ["#7a3b00, #ff9f0a", big(cities.get(airports[0]?.[0]) ?? "", "Most visited airport", `${airports[0]?.[0]}, ${n(airports[0]?.[1] ?? 0, "flight")}`)],
+  ];
+  if (long) pages.push(["#4a0d4f, #bf5af2", big(`${long.dep.iata} to ${long.arr.iata}`, "Longest flight", `${long.airline} ${long.number}, ${fmtDistance(long.distanceKm ?? 0, units)} in ${fmtDuration(arrTime(long) - depTime(long))}`)]);
+  if (late && arrDelay(late) >= 15) pages.push(["#3d120d, #c62828", big(fmtDuration(arrDelay(late) * 60_000), "Longest delay", `${late.airline} ${late.number}, ${late.dep.city} to ${late.arr.city}`)]);
+  return (
+    <div className="review" style={{ background: `linear-gradient(160deg, ${pages[i][0]})` }} onClick={(e) => {
+      const r = e.currentTarget.getBoundingClientRect();
+      if (e.clientX - r.left < r.width / 3) setI(Math.max(0, i - 1));
+      else if (i < pages.length - 1) setI(i + 1);
+      else onClose();
+    }}>
+      <div className="dash">{pages.map((_, k) => <i key={k} className={k <= i ? "on" : ""} />)}</div>
+      <div className="rtop"><span>{year} Year in Review</span><button aria-label="Close" onClick={(e) => { e.stopPropagation(); onClose(); }}><Close size={16} color="#fff" /></button></div>
+      <div className="rbody" key={i}>{pages[i][1]}</div>
+      <button className="rshare" onClick={(e) => { e.stopPropagation(); c.share(`My ${year} in the air: ${n(flights.length, "flight")}, ${fmtDistance(km, units)}, ${fmtDuration(ms)}, ${n(airports.length, "airport")}.`); }}><Share size={18} color="#fff" /> Share</button>
+    </div>
+  );
+}

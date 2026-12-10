@@ -9,6 +9,8 @@ import { Detail } from "./views/Detail";
 import { AddFlight } from "./views/Search";
 import { Friends, Passport } from "./views/People";
 import { Airports, Prefs, WeatherLayers } from "./views/Prefs";
+import { ChooseFriend, SharedFlight } from "./views/More";
+import { readShareLink } from "./lib/more";
 import { HomeScreen, Island, LockScreen, sampleFlight, type Stage } from "./sim/Sim";
 import { Chevron, Icon, People, Plane, Search as SearchIcon, StatusGlyphs } from "./components/Icons";
 
@@ -58,6 +60,12 @@ export default function App() {
   const [tab, setTab] = useState<Tab>("flights");
   const [openId, setOpenId] = useState<string | null>(null);
   const [sheet, setSheet] = useState<null | "add" | "settings" | "airports" | "weather">(null);
+  const [forFriend, setForFriend] = useState<Flight | null>(null);
+  const [shared, setShared] = useState<{ flight: Flight; name?: string } | null>(null);
+  const [route, setRoute] = useState<{ from: string; to: string; date: string } | undefined>();
+  useEffect(() => {
+    readShareLink(location.hash).then((x) => { if (x) { setShared(x); history.replaceState(null, "", location.pathname + location.search); } });
+  }, []);
   const [profileMenu, setProfileMenu] = useState(false);
   const [mapStyle, setMapStyle] = useState<"standard" | "muted">("standard");
   const [radar, setRadar] = useState(false);
@@ -97,8 +105,8 @@ export default function App() {
   const open = useMemo(() => {
     if (!openId) return null;
     if (openId.startsWith("friend:")) {
-      const fr = state.friends.find((x) => x.id === openId.slice(7));
-      return fr?.flight ? { f: fr.flight, readOnly: true, friendId: fr.id } : null;
+      const f = state.friends.flatMap((x) => x.flights).find((x) => x.id === openId.slice(7));
+      return f ? { f, readOnly: true, friendId: f.id } : null;
     }
     const f = state.flights.find((x) => x.id === openId);
     return f ? { f, readOnly: false, friendId: null } : null;
@@ -116,9 +124,7 @@ export default function App() {
   const addFlight = (f: Flight, friend: boolean) => {
     setSheet(null);
     if (friend) {
-      actions.addFriend({ id: "f" + Date.now(), name: "Friend", color: ["#FF9F0A", "#BF5AF2", "#64D2FF", "#FF375F"][Date.now() % 4], flight: f });
-      setTab("friends");
-      setAdded("friend");
+      setForFriend(f);
     } else {
       actions.addFlight({ ...f, notify: true, liveActivity: true });
       setTab("flights");
@@ -126,11 +132,23 @@ export default function App() {
     }
   };
 
+  const friendAdded = () => { setTab("friends"); setAdded("friend"); };
+  const sharedToFriends = (x: { flight: Flight; name?: string }) => {
+    const fr = state.friends.find((y) => y.name === x.name);
+    setShared(null);
+    if (!x.name) return setForFriend(x.flight);
+    if (fr) actions.addFriendFlight(fr.id, x.flight);
+    else actions.addFriend({ id: "f" + Date.now(), name: x.name, color: "#64D2FF", flights: [x.flight] });
+    friendAdded();
+  };
+
   const appScreen = () => {
     if (open) {
       return <Detail f={open.f} now={now} settings={state.settings} theme={theme} readOnly={open.readOnly}
         onBack={() => setOpenId(null)} toast={toast}
-        onDelete={() => (open.friendId ? actions.removeFriend(open.friendId) : actions.removeFlight(open.f.id))} />;
+        onAlternates={(from, to, date) => { setOpenId(null); setRoute({ from, to, date }); setSheet("add"); }}
+        onFriend={(f) => { setOpenId(null); setForFriend(f); }}
+        onDelete={() => (open.friendId ? actions.removeFriendFlight(open.friendId) : actions.removeFlight(open.f.id))} />;
     }
     switch (tab) {
       case "friends":
@@ -191,7 +209,7 @@ export default function App() {
                     <button key={k} className={`tab ${tab === k ? "on" : ""}`} onClick={() => { setTab(k); setAdded(null); }}><span className="ico">{k === "flights" ? <Plane size={20} /> : k === "friends" ? <People size={22} /> : <Icon name="passport" size={21} strokeWidth={2} />}</span>{l}</button>
                   ))}
                 </div>
-                <button className="round glass" onClick={() => setSheet("add")} aria-label="Search"><SearchIcon size={22} /></button>
+                <button className="round glass" onClick={() => { setRoute(undefined); setSheet("add"); }} aria-label="Search"><SearchIcon size={22} /></button>
               </nav>
             )}
 
@@ -203,7 +221,7 @@ export default function App() {
               <>
                 <div className="menu-catch" onClick={() => setProfileMenu(false)} />
                 <div className="menu" style={{ right: 16, top: 120 }} onClick={() => setProfileMenu(false)}>
-                  <div className="mi who"><span className="avatar" style={{ width: 34, height: 34 }}><Icon name="person" size={17} color="#fff" strokeWidth={2.2} /></span><div><b>Window Seat</b><span>Flights saved in this browser</span></div></div>
+                  <div className="mi who"><span className="avatar" style={{ width: 34, height: 34 }}><Icon name="person" size={17} color="#fff" strokeWidth={2.2} /></span><div><b>{state.settings.name || "Window Seat"}</b><span>Flights saved in this browser</span></div></div>
                   <div className="sep" />
                   <button onClick={() => setTab("friends")}><People size={20} /> Manage Friends</button>
                   <button onClick={() => setTab("passport")}><Icon name="passport" size={20} /> My Flight Log</button>
@@ -212,7 +230,10 @@ export default function App() {
               </>
             )}
 
-            {sheet === "add" && <AddFlight now={now} recent={state.flights} onClose={() => setSheet(null)} onAdd={addFlight} onKeys={() => { actions.setSettings({ developer: true }); setSheet("settings"); }} />}
+            {sheet === "add" && <AddFlight now={now} recent={state.flights} initialRoute={route} onClose={() => { setSheet(null); setRoute(undefined); }} onAdd={addFlight} onKeys={() => { actions.setSettings({ developer: true }); setSheet("settings"); }} />}
+            {forFriend && <ChooseFriend f={forFriend} onClose={() => setForFriend(null)} onDone={() => { actions.removeFlight(forFriend.id); setForFriend(null); friendAdded(); }} />}
+            {shared && <SharedFlight f={shared.flight} name={shared.name} now={now} onClose={() => setShared(null)}
+              onMine={() => { addFlight(shared.flight, false); setShared(null); }} onFriend={() => sharedToFriends(shared)} />}
             {sheet === "settings" && <Prefs settings={state.settings} onClose={() => setSheet(null)} onPreview={() => { setSheet(null); setDevice("home"); }} toast={toast} />}
             {sheet === "weather" && <WeatherLayers radar={radar} onChange={(v) => { setRadar(v); setSheet(null); }} onClose={() => setSheet(null)} />}
             {sheet === "airports" && <Airports flights={state.flights} now={now} onClose={() => setSheet(null)} onOpen={(id) => { setSheet(null); setOpenId(id); }} />}

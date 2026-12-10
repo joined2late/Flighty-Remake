@@ -20,7 +20,6 @@ struct AircraftArt: View {
                 }
                 .compositingGroup()
                 .aspectRatio(plane.size, contentMode: .fit)
-                .scaleEffect(x: -1)   // the images face right; the app shows the nose to the left
                 .accessibilityLabel(model ?? "Aircraft")
         }
     }

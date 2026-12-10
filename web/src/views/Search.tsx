@@ -33,10 +33,13 @@ function hl(text: string, q: string): ReactNode {
 }
 
 /** Add Flight sheet: airline/airport/flight → date → tap the flight to add. */
-export function AddFlight({ now, recent, onClose, onAdd, onKeys }: {
-  now: number; recent: Flight[]; onClose: () => void; onKeys: () => void; onAdd: (f: Flight, friend: boolean) => void;
+export function AddFlight({ now, recent, onClose, onAdd, onKeys, initialRoute }: {
+  now: number; recent: Flight[]; onClose: () => void; onKeys: () => void; initialRoute?: { from: string; to: string; date: string }; onAdd: (f: Flight, friend: boolean) => void;
 }) {
-  const [step, setStep] = useState<Step>({ k: "query" });
+  const [step, setStep] = useState<Step>(() => {
+    const a = initialRoute && airportFor(initialRoute.from), b = initialRoute && airportFor(initialRoute.to);
+    return a && b ? { k: "routeResults", from: a, to: b, date: initialRoute!.date } : { k: "query" };
+  });
   const [q, setQ] = useState("");
   const [friend, setFriend] = useState(false);
   const input = useRef<HTMLInputElement>(null);

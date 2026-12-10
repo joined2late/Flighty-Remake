@@ -3,6 +3,7 @@ import type { AppState, Flight, Friend, Settings } from "./types";
 import { seed } from "./demo";
 import { mergeLive, refreshEvery, refreshFlight } from "./api";
 import { arrTime } from "./flight";
+import { notify } from "./more";
 
 const KEY = "window-seat:v3";
 const VERSION = 3;
@@ -10,7 +11,10 @@ const VERSION = 3;
 function initial(): AppState {
   try {
     const saved = JSON.parse(localStorage.getItem(KEY) ?? "null") as AppState | null;
-    if (saved && saved.version === VERSION) return saved;
+    if (saved && saved.version === VERSION) {
+      // Friends used to hold one flight.
+      return { ...saved, friends: saved.friends.map((x) => (x.flights ? x : { ...x, flights: (x as unknown as { flight?: Flight }).flight ? [(x as unknown as { flight: Flight }).flight] : [] })) };
+    }
   } catch {
     /* fall through to a fresh seed */
   }
@@ -46,7 +50,7 @@ export const actions = {
     set({
       ...state,
       flights: state.flights.map((x) => (x.id === id ? f : x)),
-      friends: state.friends.map((x) => (x.flight?.id === id ? { ...x, flight: f } : x)),
+      friends: state.friends.map((x) => ({ ...x, flights: x.flights.map((y) => (y.id === id ? f : y)) })),
     });
   },
   removeFlight(id: string) {
@@ -54,6 +58,23 @@ export const actions = {
   },
   addFriend(fr: Friend) {
     set({ ...state, friends: [...state.friends, fr] });
+  },
+  updateFriend(id: string, patch: Partial<Friend>) {
+    set({ ...state, friends: state.friends.map((x) => (x.id === id ? { ...x, ...patch } : x)) });
+  },
+  addFriendFlight(id: string, f: Flight) {
+    set({ ...state, friends: state.friends.map((x) => (x.id === id ? { ...x, flights: [f, ...x.flights.filter((y) => y.id !== f.id)] } : x)) });
+  },
+  removeFriendFlight(flightId: string) {
+    set({ ...state, friends: state.friends.map((x) => ({ ...x, flights: x.flights.filter((y) => y.id !== flightId) })) });
+  },
+  /** Adds imported flights, skipping ones already saved (same flight number, day and route). */
+  importFlights(list: Flight[]): number {
+    const key = (f: Flight) => `${f.airline}${f.number}${f.dep.iata}${f.arr.iata}${new Date(f.depSched).toISOString().slice(0, 10)}`;
+    const have = new Set(state.flights.map(key));
+    const add = list.filter((f) => !have.has(key(f)) && have.add(key(f)));
+    set({ ...state, flights: [...add, ...state.flights] });
+    return add.length;
   },
   removeFriend(id: string) {
     set({ ...state, friends: state.friends.filter((f) => f.id !== id) });
@@ -84,7 +105,7 @@ export function useNow(ms = 15_000): number {
 export const isActive = (f: Flight, now: number) => arrTime(f) > now - 6 * 3_600_000;
 
 /** Newest saved copy of a flight, mine or a friend's. */
-const find = (id: string) => state.flights.find((f) => f.id === id) ?? state.friends.find((x) => x.flight?.id === id)?.flight;
+const find = (id: string) => state.flights.find((f) => f.id === id) ?? state.friends.flatMap((x) => x.flights).find((f) => f.id === id);
 
 /** Looks up one flight again and saves the result. Returns false when the provider has no matching flight. */
 export async function refreshNow(id: string, manual: boolean): Promise<boolean> {
@@ -97,7 +118,13 @@ export async function refreshNow(id: string, manual: boolean): Promise<boolean> 
     // Merge into the copy saved now, so edits made while waiting are kept. A failed try still counts as an
     // attempt, so a failing source isn't asked again (and charged) every minute.
     const latest = find(id);
-    if (latest) actions.applyUpdate(id, next ? mergeLive(latest, next) : { ...latest, checkedAt: Date.now() });
+    if (latest) {
+      const merged = next ? mergeLive(latest, next) : { ...latest, checkedAt: Date.now() };
+      actions.applyUpdate(id, merged);
+      const fr = state.friends.find((x) => x.flights.some((y) => y.id === id));
+      const news = (merged.updates ?? []).slice((latest.updates ?? []).length);
+      if (news.length && latest.notify !== false) notify(`${fr ? `${fr.name}: ` : ""}${latest.airline} ${latest.number} to ${latest.arr.city}`, news.map((x) => x.text).join(". "));
+    }
   }
   return next !== null;
 }
@@ -111,7 +138,7 @@ export function useLiveRefresh() {
       busy = true;
       try {
         const now = Date.now();
-        for (const f of [...state.flights, ...state.friends.flatMap((x) => (x.flight ? [x.flight] : []))]) {
+        for (const f of [...state.flights, ...state.friends.flatMap((x) => x.flights)]) {
           const every = refreshEvery(f, now);
           if (every === null || now - Math.max(f.updatedAt, f.checkedAt ?? 0) < every * 60_000) continue;
           await refreshNow(f.id, false).catch(() => { /* keeps the last good data */ });

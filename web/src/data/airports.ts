@@ -3,6 +3,7 @@ export interface Airport {
   name: string;
   city: string;
   country: string;
+  icao?: string;
   lat: number;
   lon: number;
   /** IANA time zone, used to show local times. */
@@ -110,8 +111,9 @@ let worldwide: Airport[] = AIRPORTS;
 export function loadAirports(): Promise<void> {
   loading ??= fetch(`${import.meta.env.BASE_URL}airports.json`)
     .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
-    .then((rows: typeof RAW) => {
-      const more = rows.filter(([iata]) => !byIata.has(iata)).map(([iata, name, city, country, lat, lon, tz]) => ({ iata, name, city, country, lat, lon, tz }));
+    .then((rows: [string, string, string, string, number, number, string, string][]) => {
+      rows.forEach(([iata, , , , , , , icao]) => { const a = byIata.get(iata); if (a) a.icao = icao; });
+      const more = rows.filter(([iata]) => !byIata.has(iata)).map(([iata, name, city, country, lat, lon, tz, icao]) => ({ iata, name, city, country, lat, lon, tz, icao }));
       more.forEach((a) => byIata.set(a.iata, a));
       worldwide = [...AIRPORTS, ...more];
     })

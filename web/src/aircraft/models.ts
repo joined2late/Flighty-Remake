@@ -12,3 +12,6 @@ export function aircraftKey(model?: string | null): string {
 }
 
 export const aircraftSize = (key: string): [number, number] => (data.sizes as unknown as Record<string, [number, number]>)[key];
+
+/** True when there is an image of this aircraft in this airline's own paint (public/aircraft/liveries). */
+export const hasLivery = (key: string, airline?: string) => !!airline && ((data.liveries as Record<string, string[]>)[key] ?? []).includes(airline);
