@@ -4,7 +4,7 @@ import { actions, isActive, useAppState } from "../lib/store";
 import { getKey, hasAnyKey, setKey, SOURCES, used, type LiveSource } from "../lib/api";
 import { arrDelay, depDelay, delayTone, fmtTime, toneColor } from "../lib/flight";
 import { airportFor, findAirports, regionOf, REGIONS, type Airport } from "../data/airports";
-import { AirportCard } from "./Detail";
+import { AirportCard } from "./Airport";
 import { Sheet, Switch } from "../components/UI";
 import { AirportDelayCard, ImportFlights } from "./More";
 import { Chevron, Icon } from "../components/Icons";

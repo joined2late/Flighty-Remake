@@ -146,7 +146,7 @@ export default function App() {
   const appScreen = () => {
     if (open) {
       return <Detail f={open.f} now={now} settings={state.settings} theme={theme} readOnly={open.readOnly}
-        onBack={() => setOpenId(null)} toast={toast}
+        onBack={() => setOpenId(null)} toast={toast} onMoved={setOpenId}
         onAlternates={(from, to, date) => { setOpenId(null); setRoute({ from, to, date }); setSheet("add"); }}
         onFriend={(f) => { setOpenId(null); setForFriend(f); }}
         onDelete={() => (open.friendId ? actions.removeFriendFlight(open.friendId) : actions.removeFlight(open.f.id))} />;
@@ -233,7 +233,7 @@ export default function App() {
               </>
             )}
 
-            {sheet === "add" && <AddFlight now={now} recent={state.flights} initialRoute={route} onClose={() => { setSheet(null); setRoute(undefined); }} onAdd={addFlight} onKeys={() => { actions.setSettings({ developer: true }); setSheet("settings"); }} />}
+            {sheet === "add" && <AddFlight now={now} recent={state.flights} initialRoute={route} onClose={() => { setSheet(null); setRoute(undefined); }} onAdd={addFlight} onKeys={() => { actions.setSettings({ developer: true }); setSheet("settings"); }} toast={toast} />}
             {forFriend && <ChooseFriend f={forFriend} onClose={() => setForFriend(null)} onDone={() => { actions.removeFlight(forFriend.id); setForFriend(null); friendAdded(); }} />}
             {shared && <SharedFlight f={shared.flight} name={shared.name} now={now} onClose={() => setShared(null)}
               onMine={() => { addFlight(shared.flight, false); setShared(null); }} onFriend={() => sharedToFriends(shared)} />}

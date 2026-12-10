@@ -15,6 +15,7 @@ import { AircraftArt } from "../components/AircraftArt";
 import { MapView } from "../components/MapView";
 import { Chevron, Close, Icon, Plane, Plus, Search as SearchIcon, Share } from "../components/Icons";
 import { CountryDot } from "./Search";
+import { AircraftStats } from "./AircraftStats";
 
 const initials = (n: string) => n.split(/\s+/).map((w) => w[0]).join("").slice(0, 2).toUpperCase();
 
@@ -219,14 +220,16 @@ export function Passport({ flights, now, settings, theme, onOpen }: {
   flights: Flight[]; now: number; settings: Settings; theme: "light" | "dark"; onOpen: (id: string) => void; onExpand?: () => void;
 }) {
   const [period, setPeriod] = useState<Period>("all");
-  const [full, setFull] = useState<null | "flights" | "delays">(null);
+  const [full, setFull] = useState<null | "flights" | "delays" | "aircraft">(null);
   const [sort, setSort] = useState<Sort>("date");
   const [desc, setDesc] = useState(true);
   const [compact, setCompact] = useState(false);
   const [review, setReview] = useState(false);
   const reviewYear = period === "all" ? newestYear(flights, now) : period;
   const [find, setFind] = useState<string | null>(null);
-  const done = flights.filter((f) => arrTime(f) <= now);
+  // The log also keeps cancelled and archived flights; they don't count in the stats.
+  const log = flights.filter((f) => arrTime(f) <= now || f.archived || phase(f, now) === "landed");
+  const done = log.filter((f) => phase(f, now) === "landed" || (phase(f, now) === "diverted" && arrTime(f) <= now));
   const years = [...new Set(done.map((f) => new Date(f.depSched).getFullYear()))].sort((a, b) => b - a);
   const past = done.filter((f) => inPeriod(f, period));
   const s = stats(past);
@@ -238,7 +241,7 @@ export function Passport({ flights, now, settings, theme, onOpen }: {
     date: String(new Date(f.depSched).getFullYear()), from: f.dep.city, to: f.arr.city,
     airline: airlineFor(f.airline).name, aircraft: f.aircraftModel ?? "Unknown aircraft", tail: f.aircraftReg ?? "Unknown tail",
   })[sort];
-  const list = past
+  const list = log.filter((f) => inPeriod(f, period))
     .filter((f) => !find || `${f.airline}${f.number} ${f.dep.city} ${f.arr.city} ${f.dep.iata} ${f.arr.iata} ${f.aircraftModel ?? ""} ${f.aircraftReg ?? ""}`.toLowerCase().includes(find.toLowerCase()))
     .sort((a, b) => (sort === "date" ? (desc ? depTime(b) - depTime(a) : depTime(a) - depTime(b)) : keyOf(a).localeCompare(keyOf(b)) * (desc ? 1 : -1) || depTime(b) - depTime(a)));
   const groups = new Map<string, Flight[]>();
@@ -279,12 +282,12 @@ export function Passport({ flights, now, settings, theme, onOpen }: {
             <div style={{ font: "300 38px/1.1 -apple-system, system-ui, sans-serif", marginTop: 2 }}>{s.types[0] ? shortType(s.types[0][0]) : "None yet"}</div>
             <div style={{ fontSize: 17, opacity: 0.7 }}>{s.types[0] ? `${s.types[0][1]} flight${s.types[0][1] > 1 ? "s" : ""}` : "No flights with a known aircraft yet."}</div>
             {s.types[0] && <div style={{ margin: "8px -6px 0" }}><AircraftArt model={s.types[0][0]} tail="#ffffff" width={360} /></div>}
-            <button className="pbtn" onClick={() => setFull("flights")}>All Aircraft Stats <Chevron size={13} /></button>
+            <button className="pbtn" onClick={() => setFull("aircraft")}>All Aircraft Stats <Chevron size={13} /></button>
           </div>
         </div>
       )}
 
-      {done.length > 0 && (
+      {log.length > 0 && (
         <>
           <div style={{ display: "flex", alignItems: "center", marginTop: 26 }}>
             <div className="h2" style={{ margin: 0, flex: 1 }}>Past Flights</div>
@@ -308,7 +311,7 @@ export function Passport({ flights, now, settings, theme, onOpen }: {
                   <button key={f.id} className="pfr" onClick={() => onOpen(f.id)} style={compact ? { paddingTop: 6 } : undefined}>
                     <AirlineBadge code={f.airline} size={compact ? 22 : 30} />
                     <div className="t" style={compact ? { paddingBottom: 6 } : undefined}>
-                      {!compact && <div className="l1"><span>{f.airline} {f.number}  {f.dep.iata} → {f.arr.iata}</span><span>{fmtDate(f.depSched, f.dep.tz, { day: "numeric", month: "short", year: "numeric" })}</span></div>}
+                      {!compact && <div className="l1"><span>{f.airline} {f.number}  {f.dep.iata} → {f.arr.iata}{phase(f, now) === "cancelled" ? <em style={{ color: "var(--red)", fontStyle: "normal" }}> Cancelled</em> : f.archived ? " • Archived" : ""}</span><span>{fmtDate(f.depSched, f.dep.tz, { day: "numeric", month: "short", year: "numeric" })}</span></div>}
                       <div className="l2" style={compact ? { fontSize: 16, display: "flex", justifyContent: "space-between" } : undefined}><span><b>{f.dep.city}</b> to <b>{f.arr.city}</b></span>{compact && <span className="sec" style={{ fontSize: 14 }}>{fmtDate(f.depSched, f.dep.tz, { day: "numeric", month: "short" })}</span>}</div>
                     </div>
                   </button>
@@ -321,6 +324,7 @@ export function Passport({ flights, now, settings, theme, onOpen }: {
 
       {review && reviewYear && createPortal(<YearReview year={reviewYear} flights={done.filter((f) => inPeriod(f, reviewYear))} units={units} onClose={() => setReview(false)} />, document.querySelector(".phone")!)}
       {full && createPortal(<>{full === "flights" && <PassportStats flights={done} initial={period} years={years} units={units} onClose={() => setFull(null)} onOpen={(id) => { setFull(null); onOpen(id); }} />}
+      {full === "aircraft" && <AircraftStats flights={done} initial={period} years={years} units={units} onClose={() => setFull(null)} />}
       {full === "delays" && <DelayReport flights={done} initial={period} years={years} onClose={() => setFull(null)} />}</>, document.querySelector(".phone")!)}
     </Scaffold>
   );

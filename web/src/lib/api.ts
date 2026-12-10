@@ -106,7 +106,12 @@ async function adb(path: string, manual: boolean, cost = 2): Promise<any | null>
       throw new OfflineError("Couldn't reach AeroDataBox. Check your connection.");
     }
     if (r.status === 401 || r.status === 403) throw new ApiError("AeroDataBox rejected the key. Check it in Settings, and that your RapidAPI account is subscribed to the free Basic plan.");
-    if (r.status === 429) throw new ApiError("AeroDataBox says the rate or monthly limit was reached. Try again in a minute.");
+    if (r.status === 429) {
+      // The same code means "too fast" and "monthly units used up"; only the text tells them apart.
+      if (/month/i.test(await r.text().catch(() => ""))) { setUsed("aerodatabox", SOURCES.aerodatabox.limit); throw new ApiError("AeroDataBox free limit reached for this month."); }
+      throw new ApiError("AeroDataBox is limiting requests. Try again in a minute.");
+    }
+    if (r.status === 400) { const m = await r.json().then((j) => j?.message).catch(() => ""); throw new ApiError(m ? `AeroDataBox: ${m}` : "AeroDataBox has no flights for this date."); }
     setUsed("aerodatabox", used("aerodatabox") + cost);
     if (r.status === 204 || r.status === 404) return null;
     if (!r.ok) throw new ApiError(`AeroDataBox lookup failed (HTTP ${r.status}).`);
@@ -325,10 +330,15 @@ export function refreshEvery(f: Flight, now: number): number | null {
   if (p === "landed") {
     // A last look after landing for the actual time, gate and belt.
     const settled = f.apiStatus === "landed" || f.apiStatus === "arrived";
-    return settled || now > arrTime(f) + 2 * 3_600_000 ? null : adbPlan ? 30 : 60;
+    if (settled) return null;
+    const since = (now - arrTime(f)) / 3_600_000;
+    if (since < 2) return adbPlan ? 30 : 60;
+    // No connection at the time? Look once more within three days, so the log gets the real times.
+    return adbPlan && since < 72 && Math.max(f.updatedAt, f.checkedAt ?? 0) < arrTime(f) + 2 * 3_600_000 ? 0 : null;
   }
   if (until <= 0) return adbPlan ? 60 : 180;
   if (until < 3) return adbPlan ? 30 : 60;
+  if (until < 8 && adbPlan) return 90;
   if (until < 24) return adbPlan ? 360 : 720;
   return null;
 }
@@ -399,6 +409,13 @@ export function arrivalForecast(f: Flight): Promise<Forecast | null> {
     const big = [...use].sort((a, b) => (b.numConsideredFlights ?? 0) - (a.numConsideredFlights ?? 0))[0];
     return { flights: total, median: Math.round(delayMinutes(big.medianDelay) ?? 0), buckets: ["Early", "On Time", "15m Late", "30m Late", "45m+ Late"].map((l, i) => [l, Math.round((n[i] / sum) * 100)]) };
   });
+}
+
+/** Departures and arrivals between two local times at an airport (at most 12 hours). 2 units. */
+export async function fetchBoard(iata: string, from: string, to: string): Promise<any> {
+  needAdb("The airport board");
+  await loadAirports();
+  return adb(`/flights/airports/iata/${iata}/${from}/${to}?direction=Both&withLeg=true&withCancelled=true&withCodeshared=false&withCargo=false&withPrivate=false`, true);
 }
 
 export interface AirportDelay { dep: DelaySide; arr: DelaySide }

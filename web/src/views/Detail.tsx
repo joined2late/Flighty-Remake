@@ -5,47 +5,21 @@ import {
   fmtAgo,
 } from "../lib/flight";
 import { connections, demoInbound, groupTrips } from "../lib/extras";
-import { findInbound, isReal, SOURCES, type LiveSource } from "../lib/api";
+import { findInbound, isReal, SOURCES, type LiveSource, searchFlights } from "../lib/api";
 import { appleMapsAirport, appleMapsDirections } from "../lib/appleMaps";
-import { AirportDelayCard, canPlanLeave, ForecastCard, LeaveCard, UpdatesCard } from "./More";
+import { canPlanLeave, ForecastCard, LeaveCard, UpdatesCard } from "./More";
 import { shareLink } from "../lib/more";
 import { localDate } from "../lib/demo";
-import { actions, refreshNow, useAppState } from "../lib/store";
+import { actions, refreshNow, tripKey, useAppState } from "../lib/store";
 import { AirlineBadge } from "../components/AirlineBadge";
 import { Card, DirDot, RoundButton, Scaffold, Sheet } from "../components/UI";
 import { AircraftArt } from "../components/AircraftArt";
 import { airlineFor } from "../data/airlines";
 import { Chevron, Close, Icon, Share } from "../components/Icons";
+import { weatherAge, weatherAt, weatherColor, weatherIcon, weatherText, type Weather } from "../lib/weather";
+import { AirportCard } from "./Airport";
 
-interface Weather { temp: number; code: number; day: boolean; at: number }
-
-const WEATHER = "window-seat:weather";
 const HOUR = 3_600_000;
-/** Weather is kept for a day, so it can still be shown (with its age) without a connection. */
-const savedWeather = (): Record<string, Weather> => {
-  try { return JSON.parse(localStorage.getItem(WEATHER) ?? "{}"); } catch { return {}; }
-};
-async function weatherAt(lat: number, lon: number): Promise<Weather | null> {
-  const key = `${lat.toFixed(2)},${lon.toFixed(2)}`;
-  const saved = savedWeather()[key];
-  if (saved && Date.now() - saved.at < HOUR / 2) return saved;
-  try {
-    const r = await fetch(`https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&current=temperature_2m,weather_code,is_day`);
-    const j = await r.json();
-    const w = { temp: j.current.temperature_2m, code: j.current.weather_code, day: j.current.is_day === 1, at: Date.now() };
-    const recent = Object.entries(savedWeather()).filter(([, x]) => Date.now() - x.at < 24 * HOUR).slice(-60);
-    try { localStorage.setItem(WEATHER, JSON.stringify({ ...Object.fromEntries(recent), [key]: w })); } catch { /* storage full */ }
-    return w;
-  } catch {
-    return saved && Date.now() - saved.at < 24 * HOUR ? saved : null;
-  }
-}
-/** " • 3h ago" when the weather is more than an hour old. */
-const weatherAge = (w: Weather) => (Date.now() - w.at > HOUR ? ` • ${fmtAgo(Date.now() - w.at)}` : "");
-const weatherIcon = (w: Weather) => (w.code <= 1 ? (w.day ? "sun" : "moon") : w.code <= 2 ? "cloudSun" : w.code === 3 ? "cloud" : w.code <= 48 ? "fog" : w.code <= 67 ? "rain" : w.code <= 77 ? "snow" : w.code <= 82 ? "rain" : "storm");
-const weatherText = (c: number) => (c === 0 ? "clear" : c === 1 ? "mostly clear" : c === 2 ? "few clouds" : c === 3 ? "overcast" : c <= 48 ? "fog" : c <= 67 ? "rain" : c <= 77 ? "snow" : c <= 82 ? "showers" : "thunderstorms");
-const weatherColor = (w: Weather) => (w.code <= 2 ? "#ffb300" : w.code === 3 || w.code <= 48 ? "#8e8e93" : "#3d8bfd");
-
 const cleanCode = (s: string) => s.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 12);
 
 /** Hours between two zones at a moment, e.g. -3. */
@@ -61,10 +35,10 @@ function tzDiff(f: Flight): number {
 const dayKey = (t: number, tz: string) => new Intl.DateTimeFormat("en-CA", { timeZone: tz }).format(t);
 
 /** Flight page: header, status box, times, booking and seat, Good to Know, plane, timetable, airline, history, notes. */
-export function Detail({ f, now, settings, theme, readOnly, onBack, onDelete, toast, onAlternates, onFriend }: {
+export function Detail({ f, now, settings, theme, readOnly, onBack, onDelete, toast, onAlternates, onFriend, onMoved }: {
   f: Flight; now: number; settings: Settings; theme: "light" | "dark"; readOnly?: boolean;
   onBack: () => void; onDelete: () => void; onExpand?: () => void; toast: (m: string) => void;
-  onAlternates: (from: string, to: string, date: string) => void; onFriend: (f: Flight) => void;
+  onAlternates: (from: string, to: string, date: string) => void; onFriend: (f: Flight) => void; onMoved?: (id: string) => void;
 }) {
   const { flights } = useAppState();
   const [wDep, setWDep] = useState<Weather | null>(null);
@@ -92,6 +66,18 @@ export function Detail({ f, now, settings, theme, readOnly, onBack, onDelete, to
     toast("Updating…");
     try { toast((await refreshNow(f.id, true)) ? "Flight updated" : "No newer data for this flight"); }
     catch (e) { toast((e as Error).message); }
+  };
+
+  /** Swaps a flight that was typed in, imported or scanned for the same one with live data. */
+  const goLive = async () => {
+    toast("Searching…");
+    try {
+      const found = (await searchFlights(f.airline, f.number, localDate(f.depSched, f.dep.tz))).find((x) => tripKey(x) === tripKey(f));
+      if (!found) return toast("No live data for this flight on this date");
+      actions.addFlight({ ...found, notify: true });
+      toast("Live data added");
+      onMoved?.(found.id);
+    } catch (e) { toast((e as Error).message); }
   };
 
   const p = phase(f, now);
@@ -291,7 +277,7 @@ export function Detail({ f, now, settings, theme, readOnly, onBack, onDelete, to
             <div className="inleg">
               <Icon name="takeoff" size={18} />
               <span>This Flight</span>
-              <span className="r" style={{ color: toneColor[delayTone(depDelay(f))] }}>{depDelay(f) >= 2 ? `${fmtDuration(depDelay(f) * 60_000)} late` : "On Time"}</span>
+              <span className="r" style={{ color: depDelay(f) >= 2 ? "var(--red)" : "var(--gtext)" }}>{depDelay(f) >= 2 ? `${fmtDuration(depDelay(f) * 60_000)} late` : "On Time"}</span>
             </div>
             {inbound && (
               <div className="inleg" style={{ background: "none", padding: "8px 12px 0" }}>
@@ -407,6 +393,8 @@ export function Detail({ f, now, settings, theme, readOnly, onBack, onDelete, to
                 <button onClick={() => { actions.updateFlight(f.id, { liveActivity: f.liveActivity === false }); toast(f.liveActivity === false ? "Live Activity on" : "Live Activity off"); }}><Icon name="bolt" size={20} /> {f.liveActivity === false ? "Enable Live Activities" : "Disable Live Activities"}</button>
                 <div className="sep" />
                 <button onClick={() => { onFriend(f); }}><Icon name="friendsPlane" size={20} /> Move To Friends</button>
+                {f.source === "manual" && arrTime(f) > now && <button onClick={goLive}><Icon name="radar" size={20} /> Look Up Live Data</button>}
+                <button onClick={() => { actions.updateFlight(f.id, { archived: !f.archived }); if (f.archived) toast("Back on My Flights"); else { toast("Archived. It stays in Past Flights."); onBack(); } }}><Icon name="bag" size={20} /> {f.archived ? "Unarchive Flight" : "Archive Flight"}</button>
               </>
             )}
             <button className="danger" onClick={() => setConfirmDelete(true)}><Icon name="trash" size={20} /> Delete Flight</button>
@@ -434,47 +422,8 @@ export function Detail({ f, now, settings, theme, readOnly, onBack, onDelete, to
 
       {sharing && <ShareSheet f={f} name={settings.name} text={plainText} onClose={() => setSharing(false)} onShare={doShare} />}
 
-      {ap && (() => {
-        const w = ap.iata === f.dep.iata ? wDep : wArr;
-        const delay = f.dep.iata === ap.iata ? depDelay(f) : arrDelay(f);
-        const tone = delayTone(delay);
-        return (
-          <Sheet title={ap.name} subtitle={<>{ap.iata} • {ap.city} • {fmtTime(now, ap.tz)} local</>} onClose={() => setAp(null)} className="half small">
-            <StarRow iata={ap.iata} />
-            <div className="stack">
-              <Card><div className="aprow"><span className="dot" style={{ background: toneColor[tone] }} />{tone === "green" ? "Your flight here is on time" : "Your flight here is delayed"}</div></Card>
-              {f.source !== "demo" && <AirportDelayCard iata={ap.iata} />}
-              {w && <Card><div className="gk"><span className="ic"><Icon name={weatherIcon(w)} size={28} color={weatherColor(w)} strokeWidth={2} /></span><div><b>Weather now</b><span>{temp(w)} and {weatherText(w.code)}{weatherAge(w)}</span></div></div></Card>}
-              <a className="card" href={appleMapsAirport(ap)} target="_blank" rel="noreferrer"><div className="gk"><span className="ic"><Icon name="map" size={24} color="var(--blue)" /></span><div><b>Open in Apple Maps</b><span>Terminals, parking and directions</span></div></div></a>
-            </div>
-            <div className="sec" style={{ fontSize: 13, marginTop: 12 }}>Your status comes from your own flight. Airport delays come from AeroDataBox.</div>
-          </Sheet>
-        );
-      })()}
+      {ap && <AirportCard ap={ap} now={now} onClose={() => setAp(null)} />}
     </>
-  );
-}
-
-/** Adds an airport to the favourites in Airports, or removes it. */
-function StarRow({ iata }: { iata: string }) {
-  const on = !!useAppState().settings.favourites?.includes(iata);
-  return <button className="sharechip" style={{ marginBottom: 12 }} aria-pressed={on} onClick={() => actions.toggleFavourite(iata)}><span style={{ color: on ? "#f5b400" : undefined }}>{on ? "★" : "☆"}</span> {on ? "Favourite" : "Add to Favourites"}</button>;
-}
-
-/** Any airport: favourite star, delays, weather and Apple Maps. */
-export function AirportCard({ ap, now, onClose }: { ap: Flight["dep"]; now: number; onClose: () => void }) {
-  const [w, setW] = useState<Weather | null>(null);
-  const { units } = useAppState().settings;
-  useEffect(() => { weatherAt(ap.lat, ap.lon).then(setW); }, [ap.iata]);
-  return (
-    <Sheet title={ap.name} subtitle={<>{ap.iata} • {ap.city} • {fmtTime(now, ap.tz)} local</>} onClose={onClose} className="half small">
-      <StarRow iata={ap.iata} />
-      <div className="stack">
-        <AirportDelayCard iata={ap.iata} />
-        {w && <Card><div className="gk"><span className="ic"><Icon name={weatherIcon(w)} size={28} color={weatherColor(w)} strokeWidth={2} /></span><div><b>Weather now</b><span>{units === "mi" ? `${Math.round(w.temp * 9 / 5 + 32)}°F` : `${Math.round(w.temp)}°C`} and {weatherText(w.code)}{weatherAge(w)}</span></div></div></Card>}
-        <a className="card" href={appleMapsAirport(ap)} target="_blank" rel="noreferrer"><div className="gk"><span className="ic"><Icon name="map" size={24} color="var(--blue)" /></span><div><b>Open in Apple Maps</b><span>Terminals, parking and directions</span></div></div></a>
-      </div>
-    </Sheet>
   );
 }
 

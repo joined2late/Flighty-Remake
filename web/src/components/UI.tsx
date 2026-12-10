@@ -1,6 +1,7 @@
 import { createContext, useContext, useRef, useState, type ReactNode } from "react";
 import type { Flight } from "../lib/types";
 import { arrDelay, arrTime, depDelay, depTime, delayTone, fmtDuration, fmtTime, phase, relDay, toneColor, type Tone } from "../lib/flight";
+import { useAppState } from "../lib/store";
 import { AirlineBadge } from "./AirlineBadge";
 import { MapView } from "./MapView";
 import { Close, Icon, Locate, Plane, Share } from "./Icons";
@@ -163,6 +164,9 @@ export function Scaffold({ flights, now, theme, mode = "active", selectedId, onS
   const [full, setFull] = useState(false);
   /** Sheet pushed down so the globe fills the screen. */
   const [wide, setWide] = useState(false);
+  // Speed and altitude while the one flight shown is in the air and its position is recent.
+  const one = onFit && flights.length === 1 ? flights[0] : undefined, live = one?.live, mi = useAppState().settings.units === "mi";
+  const air = !!one && !!live && now - live.at < 20 * 60_000 && ["departed", "enroute"].includes(phase(one, now)) && (live.speedKt !== undefined || live.altitudeFt !== undefined);
   return (
     <div className="screen">
       <div className="map" style={{ height: wide ? 790 : 430 }}>
@@ -170,6 +174,7 @@ export function Scaffold({ flights, now, theme, mode = "active", selectedId, onS
           look={c?.mapStyle ?? "standard"} radar={c?.radar ?? false} refit={fitKey} />
       </div>
       <MapControls wide={wide} onWide={() => { setWide(!wide); scroller.current?.scrollTo({ top: 0 }); }} onFit={onFit ? () => { setFitKey((k) => k + 1); scroller.current?.scrollTo({ top: 0, behavior: "smooth" }); } : undefined} />
+      {air && <div className="aircapsule">{live!.speedKt !== undefined && <span><Icon name="radar" size={15} /> {Math.round(live!.speedKt * (mi ? 1.15078 : 1.852))} {mi ? "MPH" : "KM/H"}</span>}{live!.altitudeFt !== undefined && <span>↕ {Math.round(mi ? live!.altitudeFt : live!.altitudeFt * 0.3048).toLocaleString("en-AU")} {mi ? "FT" : "M"}</span>}</div>}
       <div className="scroller" ref={scroller} onScroll={(e) => setFull((e.target as HTMLDivElement).scrollTop > (wide ? 650 : 330))}>
         <div className="map-spacer" style={{ height: wide ? 700 : undefined }} />
         <div className={`panel ${full ? "full" : ""}`}>

@@ -134,6 +134,14 @@ function manual(code: string, from: Airport, to: Airport, dep: number, arr: numb
   return { ...f, id: `manual-${f.id}`, source: "manual", arrSched: end, depEst: dep, arrEst: end, depGate: undefined, arrGate: undefined, depTerminal: undefined, arrTerminal: undefined, baggage: undefined, aircraftModel: undefined, aircraftReg: undefined, ...extra };
 }
 
+/** The app's own word for a value from another app ("PREMIUM_ECONOMY", "First", "LEISURE"). Numbers mean nothing without their table. */
+const pick = (s: string | undefined, options: string[]): string | undefined => {
+  const t = s?.toLowerCase().replace(/_/g, " ");
+  if (!t || /^\d+$/.test(t)) return undefined;
+  if (t === "leisure" && options.includes("Personal")) return "Personal";
+  return options.find((o) => o.toLowerCase() === t) ?? options.find((o) => o.toLowerCase().startsWith(t) || t.startsWith(o.toLowerCase()));
+};
+
 /** Flights from a CSV export (Window Seat, Flighty, myFlightradar24 and similar). Columns are matched by name. */
 export async function fromCsv(text: string): Promise<{ flights: Flight[]; skipped: number }> {
   await loadAirports();
@@ -144,6 +152,8 @@ export async function fromCsv(text: string): Promise<{ flights: Flight[]; skippe
     date: col("date", /date|day/), airline: col("airline", /airline/), num: col("flight number", "flight", "flight no", /flight n/), from: col("from", "origin", /^dep.*airport|departure$/), to: col("to", "destination", /^arr.*airport|arrival$/),
     dep: col("gate departure scheduled", "dep time", /dep.*(sched|time)/), arr: col("gate arrival scheduled", "arr time", /arr.*(sched|time)/), depA: col("gate departure actual"), arrA: col("gate arrival actual"),
     type: col("aircraft type name", "aircraft", /aircraft type|equipment/), reg: col("tail number", "registration", /tail|regist/), seat: col("seat", "seat number"), seatType: col("seat type"), cabin: col("cabin class", "flight class", "class"), pnr: col("pnr", "booking code"), notes: col("notes", "note"),
+    depT: col("dep terminal", "departure terminal"), depG: col("dep gate", "departure gate"), arrT: col("arr terminal", "arrival terminal"), arrG: col("arr gate", "arrival gate"),
+    off: col("canceled", "cancelled"), reason: col("flight reason", "reason"), takeOff: col("take off actual", "takeoff actual"), landing: col("landing actual"),
   };
   const flights: Flight[] = [];
   let skipped = 0;
@@ -161,7 +171,9 @@ export async function fromCsv(text: string): Promise<{ flights: Flight[]; skippe
     const code = /^\d+$/.test(num) ? `${airlineFor(al).iata}${num}` : num.replace(/\s/g, "");
     const reg = v(c.type)?.match(/\(([^)]+)\)/)?.[1];
     const depA = at(v(c.depA), from), arrA = at(v(c.arrA), to);
-    flights.push(manual(code, from, to, dep, arr, { aircraftModel: v(c.type)?.replace(/\s*\(.*\)/, ""), aircraftReg: v(c.reg) ?? reg, seat: v(c.seat), seatType: v(c.seatType), cabin: v(c.cabin), booking: v(c.pnr), notes: v(c.notes), ...(depA ? { depEst: depA, depActual: depA } : {}), ...(arrA ? { arrEst: arrA, arrActual: arrA } : {}) }));
+    flights.push(manual(code, from, to, dep, arr, { aircraftModel: v(c.type)?.replace(/\s*\(.*\)/, ""), aircraftReg: v(c.reg) ?? reg, seat: v(c.seat), seatType: pick(v(c.seatType), ["Aisle", "Middle", "Window", "Pilot", "Captain", "Jumpseat"]), cabin: pick(v(c.cabin), ["Premium Economy", "Economy", "Business", "First Class", "Private"]),
+      reason: pick(v(c.reason), ["Personal", "Business Trip", "Crew"]), booking: v(c.pnr), notes: v(c.notes), depTerminal: v(c.depT), depGate: v(c.depG), arrTerminal: v(c.arrT), arrGate: v(c.arrG),
+      takeOff: at(v(c.takeOff), from), landing: at(v(c.landing), to), ...(/^(true|yes|1)$/i.test(v(c.off) ?? "") ? { apiStatus: "cancelled" as const } : {}), ...(depA ? { depEst: depA, depActual: depA } : {}), ...(arrA ? { arrEst: arrA, arrActual: arrA } : {}) }));
   }
   return { flights, skipped };
 }

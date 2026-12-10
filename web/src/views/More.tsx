@@ -15,7 +15,7 @@ export const initials = (n: string) => n.split(/\s+/).map((w) => w[0]).join("").
 const myTz = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
 
 /** A button that runs one lookup (which costs monthly units) and shows why it failed, if it did. */
-function Lookup<T>({ label, run, onDone }: { label: string; run: () => Promise<T>; onDone: (v: T) => void }) {
+export function Lookup<T>({ label, cost = 6, run, onDone }: { label: string; cost?: number; run: () => Promise<T>; onDone: (v: T) => void }) {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<Error | null>(null);
   const c = useChrome();
@@ -26,7 +26,7 @@ function Lookup<T>({ label, run, onDone }: { label: string; run: () => Promise<T
         setBusy(true); setErr(null);
         try { onDone(await run()); } catch (e) { setErr(e as Error); } finally { setBusy(false); }
       }}>{busy ? "Loading…" : err instanceof NoKeyError ? "Add a Free Key" : label}</button>
-      <div className="sec" style={{ fontSize: 13, marginTop: 8, color: err ? "var(--red)" : undefined }}>{err?.message ?? "Uses 6 of your 400 free monthly units."}</div>
+      <div className="sec" style={{ fontSize: 13, marginTop: 8, color: err ? "var(--red)" : undefined }}>{err?.message ?? `Uses ${cost} of your 400 free monthly units.`}</div>
     </>
   );
 }
@@ -181,30 +181,32 @@ export function SharedFlight({ f, name, now, onClose, onFriend, onMine }: { f: F
 
 /* ------------------------------------------------------------------ Import */
 
-export function ImportFlights({ toast }: { toast: (m: string) => void }) {
+export function ImportFlights({ toast, exporting = true }: { toast: (m: string) => void; exporting?: boolean }) {
   const { flights } = useAppState();
   const input = useRef<HTMLInputElement>(null);
   const read = async (file?: File) => {
     if (!file) return;
-    const text = await file.text();
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    // Excel also saves UTF-16.
+    const text = new TextDecoder(bytes[0] === 0xff && bytes[1] === 0xfe ? "utf-16le" : bytes[0] === 0xfe && bytes[1] === 0xff ? "utf-16be" : "utf-8").decode(bytes);
     const r = /BEGIN:VCALENDAR/.test(text) ? await fromIcs(text) : await fromCsv(text);
     const n = actions.importFlights(r.flights);
-    toast(r.flights.length ? `${n} flight${n === 1 ? "" : "s"} imported${r.flights.length - n ? `, ${r.flights.length - n} already here` : ""}${r.skipped ? `, ${r.skipped} skipped` : ""}` : "No flights found in this file");
+    toast(r.flights.length ? `${n} flight${n === 1 ? "" : "s"} imported${r.flights.length - n ? `, ${r.flights.length - n} already here` : ""}${r.skipped ? `, ${r.skipped} skipped (no known airports or date)` : ""}` : r.skipped ? `No flights could be read. ${r.skipped} rows had no known airports or date.` : "No flights found in this file");
     if (input.current) input.current.value = "";
   };
   return (
     <>
-      <span className="sec">Pick a CSV file (Flighty, myFlightradar24 or Window Seat export) or a calendar .ics file. It is read in this browser and never uploaded.</span>
+      <span className="sec">Pick a CSV file (Flighty, myFlightradar24 or Window Seat export) or a calendar .ics file. It is read in this browser and never uploaded. Flighty: open Settings, then Export Data.</span>
       <input ref={input} type="file" accept=".csv,.ics,text/csv,text/calendar" style={{ display: "none" }} onChange={(e) => read(e.target.files?.[0])} />
       <div className="optchips">
         <button onClick={() => input.current?.click()}><Icon name="download" size={17} /> Choose File</button>
-        <button disabled={!flights.length} onClick={() => {
+        {exporting && <button disabled={!flights.length} onClick={() => {
           const a = document.createElement("a");
           a.href = URL.createObjectURL(new Blob([toCsv(flights)], { type: "text/csv" }));
           a.download = "window-seat-flights.csv";
           a.click();
           URL.revokeObjectURL(a.href);
-        }}>Export CSV</button>
+        }}>Export CSV</button>}
       </div>
     </>
   );

@@ -82,6 +82,8 @@ export interface Flight {
   /** The provider's own forecast of the gate times, when it has one. */
   depPredicted?: number;
   arrPredicted?: number;
+  /** Put away by the user: off the home list, still in the flight log. */
+  archived?: boolean;
   /** Last refresh attempt that found nothing new. */
   checkedAt?: number;
 }

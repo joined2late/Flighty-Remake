@@ -1,6 +1,6 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 import type { AppState, Flight, Friend, Settings } from "./types";
-import { seed } from "./demo";
+import { seed, localDate } from "./demo";
 import { mergeLive, OfflineError, refreshEvery, refreshFlight } from "./api";
 import { arrTime } from "./flight";
 import { notify, remind } from "./more";
@@ -38,12 +38,20 @@ export function useAppState(): AppState {
   );
 }
 
+/** The same flight whatever it was added from: number, route and departure day. */
+export const tripKey = (f: Flight) => `${f.airline}${f.number}-${f.dep.iata}-${f.arr.iata}-${localDate(f.depSched, f.dep.tz)}`;
+const TYPED = ["seat", "seatType", "booking", "cabin", "reason", "notes"] as const;
+/** Fills in typed details `f` doesn't have from another copy of the same flight. */
+const fill = (f: Flight, from: Flight): Flight => ({ ...f, ...Object.fromEntries(TYPED.filter((k) => f[k] === undefined && from[k] !== undefined).map((k) => [k, from[k]])) });
+
 export const actions = {
   /** Adding a flight that is already here keeps what was typed into it (seat, booking code, notes and so on). */
   addFlight(x: Flight) {
-    const old = state.flights.find((y) => y.id === x.id);
+    // One typed in, imported or scanned before is replaced by the one with live data, and never the other way round.
+    const old = state.flights.find((y) => y.id === x.id) ?? state.flights.find((y) => tripKey(y) === tripKey(x));
+    if (old && x.source === "manual" && old.source !== "manual" && old.source !== "demo") { actions.updateFlight(old.id, { ...fill(old, x), archived: undefined }); return; }
     const f = old ? { ...x, ...Object.fromEntries((["seat", "seatType", "booking", "cabin", "reason", "notes", "leave", "updates"] as const).map((k) => [k, x[k] ?? old[k]])) } as Flight : x;
-    set({ ...state, flights: [f, ...state.flights.filter((x) => x.id !== f.id)] });
+    set({ ...state, flights: [f, ...state.flights.filter((x) => x.id !== f.id && x.id !== old?.id)] });
   },
   updateFlight(id: string, patch: Partial<Flight>) {
     set({ ...state, flights: state.flights.map((f) => (f.id === id ? { ...f, ...patch } : f)) });
@@ -71,12 +79,11 @@ export const actions = {
   removeFriendFlight(flightId: string) {
     set({ ...state, friends: state.friends.map((x) => ({ ...x, flights: x.flights.filter((y) => y.id !== flightId) })) });
   },
-  /** Adds imported flights, skipping ones already saved (same flight number, day and route). */
+  /** Adds imported flights. Ones already saved only get the details they didn't have. Returns how many are new. */
   importFlights(list: Flight[]): number {
-    const key = (f: Flight) => `${f.airline}${f.number}${f.dep.iata}${f.arr.iata}${new Date(f.depSched).toISOString().slice(0, 10)}`;
-    const have = new Set(state.flights.map(key));
-    const add = list.filter((f) => !have.has(key(f)) && have.add(key(f)));
-    set({ ...state, flights: [...add, ...state.flights] });
+    const have = new Set(state.flights.map(tripKey)), given = new Map(list.map((f) => [tripKey(f), f]));
+    const add = list.filter((f) => !have.has(tripKey(f)) && have.add(tripKey(f)));
+    set({ ...state, flights: [...add, ...state.flights.map((f) => (given.has(tripKey(f)) ? fill(f, given.get(tripKey(f))!) : f))] });
     return add.length;
   },
   removeFriend(id: string) {
@@ -121,7 +128,7 @@ export function useNow(ms = 15_000): number {
 }
 
 /** Flights that still matter: not yet landed, or landed in the last 6 hours. */
-export const isActive = (f: Flight, now: number) => arrTime(f) > now - 6 * 3_600_000;
+export const isActive = (f: Flight, now: number) => !f.archived && arrTime(f) > now - 6 * 3_600_000;
 
 /** Newest saved copy of a flight, mine or a friend's. */
 const find = (id: string) => state.flights.find((f) => f.id === id) ?? state.friends.flatMap((x) => x.flights).find((f) => f.id === id);

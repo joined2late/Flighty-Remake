@@ -5,8 +5,11 @@ import { AIRPORTS, airportFor, findAirports, loadAirports, type Airport } from "
 import { buildFlight, localDate, place, zonedToUtc } from "../lib/demo";
 import { getKey, knownRoute, NoKeyError, searchFlights, searchRoute, SOURCES } from "../lib/api";
 import { AirlineBadge } from "../components/AirlineBadge";
-import { FlightCard, Sheet } from "../components/UI";
+import { Card, FlightCard, Sheet } from "../components/UI";
 import { Chevron, Close, Icon } from "../components/Icons";
+import { arrTime, phase } from "../lib/flight";
+import { readPass, type PassLeg } from "../lib/pass";
+import { ImportFlights } from "./More";
 
 type Step =
   | { k: "query" }
@@ -15,7 +18,8 @@ type Step =
   | { k: "route"; from?: Airport }
   | { k: "routeDate"; from: Airport; to: Airport }
   | { k: "routeResults"; from: Airport; to: Airport; date: string }
-  | { k: "manual"; from?: string; to?: string; date?: string; code?: string };
+  | { k: "manual"; from?: string; to?: string; date?: string; code?: string; pass?: PassLeg }
+  | { k: "import" };
 
 const userTz = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
 const COUNTRY_COLORS: Record<string, string> = { AU: "#012169", NZ: "#00247d", US: "#3c3b6e", GB: "#012169", SG: "#ef3340", MY: "#010066", JP: "#bc002d", VN: "#da251d", AE: "#00732f", HK: "#de2910", CN: "#de2910", FR: "#0055a4", DE: "#000", CA: "#d52b1e", IN: "#ff9933", TH: "#2d2a4a", ID: "#ce1126", FJ: "#68bfe5", QA: "#8a1538" };
@@ -33,7 +37,8 @@ function hl(text: string, q: string): ReactNode {
 }
 
 /** Add Flight sheet: airline/airport/flight → date → tap the flight to add. */
-export function AddFlight({ now, recent, onClose, onAdd, onKeys, initialRoute }: {
+export function AddFlight({ now, recent, onClose, onAdd, onKeys, initialRoute, toast }: {
+  toast: (m: string) => void;
   now: number; recent: Flight[]; onClose: () => void; onKeys: () => void; initialRoute?: { from: string; to: string; date: string }; onAdd: (f: Flight, friend: boolean) => void;
 }) {
   const [step, setStep] = useState<Step>(() => {
@@ -51,6 +56,12 @@ export function AddFlight({ now, recent, onClose, onAdd, onKeys, initialRoute }:
       airlines: al.length ? al : [airlineFor("QF"), airlineFor("VA")],
       airports: ap.length ? ap : [airportFor("SYD")!, airportFor("MEL")!],
     };
+  }, [recent]);
+
+  /** The last flight coming up, or a recent one, when nothing flies back yet. */
+  const back = useMemo(() => {
+    const mine = recent.filter((f) => phase(f, now) !== "cancelled"), last = mine.filter((f) => arrTime(f) > now - 30 * 86_400_000).sort((a, b) => b.depSched - a.depSched)[0];
+    return last && !mine.some((f) => f.dep.iata === last.arr.iata && f.arr.iata === last.dep.iata && f.depSched > last.depSched) ? last : undefined;
   }, [recent]);
 
   const parsed = parseFlightNumber(q);
@@ -71,6 +82,7 @@ export function AddFlight({ now, recent, onClose, onAdd, onKeys, initialRoute }:
     routeDate: "Enter departure date",
     routeResults: <>Tap flight to add to <button onClick={() => setFriend((v) => !v)}>{friend ? "Friends' Flights" : "My Flights"} <span style={{ display: "inline-block", transform: "rotate(90deg)" }}><Chevron size={11} /></span></button></>,
     manual: "Airports and date are required",
+    import: "Boarding pass, file or calendar",
   };
 
   const pickNumber = (airline: string, number: string) => { setStep({ k: "date", airline, number }); setQ(""); };
@@ -159,7 +171,7 @@ export function AddFlight({ now, recent, onClose, onAdd, onKeys, initialRoute }:
         </div>
       );
     }
-    if (step.k === "manual") return null;
+    if (step.k === "manual" || step.k === "import") return null;
     return (
       <div className="afield">
         {step.k === "route" && step.from && <button className="chipf" onClick={() => setStep({ k: "route" })}>{step.from.iata}</button>}
@@ -209,12 +221,14 @@ export function AddFlight({ now, recent, onClose, onAdd, onKeys, initialRoute }:
 
       {step.k === "query" && !query && (
         <>
+          {back && <button className="arow" onClick={() => setStep({ k: "routeDate", from: airportFor(back.arr.iata) ?? { ...back.arr, country: "" }, to: airportFor(back.dep.iata) ?? { ...back.dep, country: "" } })}><span className="ic"><Icon name="swap" size={24} /></span><span className="t"><b>Return Flight</b><span>{back.arr.iata} → {back.dep.iata}</span></span><Chevron size={13} /></button>}
           <div className="capsec">FREQUENTLY USED</div>
           {freq.airlines.map((a, i) => airlineRow(a, i === 0))}
           {freq.airports.map((a) => airportRow(a, false))}
           <div className="capsec">MORE</div>
           <button className="arow" onClick={() => setStep({ k: "route" })}><span className="ic"><Icon name="route" size={24} /></span><span className="t"><b>Find by Route</b></span></button>
           <button className="arow" onClick={() => input.current?.focus()}><span className="ic"><Icon name="ticket" size={24} /></span><span className="t"><b>Find by Flight Number</b></span></button>
+          <button className="arow" onClick={() => setStep({ k: "import" })}><span className="ic"><Icon name="download" size={24} /></span><span className="t"><b>Import Flights</b><span>Boarding pass, Flighty file or calendar</span></span></button>
           <button className="arow" onClick={() => setStep({ k: "manual" })}><span className="ic"><Icon name="note" size={24} /></span><span className="t"><b>Add Manually</b><span>For flights search can't find</span></span></button>
         </>
       )}
@@ -273,13 +287,64 @@ export function AddFlight({ now, recent, onClose, onAdd, onKeys, initialRoute }:
         </>
       )}
 
+      {step.k === "import" && (
+        <div className="stack">
+          <PassImport recent={recent} onAdd={(f) => onAdd(f, false)} onManual={(leg) => setStep({ k: "manual", from: leg.from, to: leg.to, date: leg.day, code: leg.airline + leg.number, pass: leg })} />
+          <Card><div style={{ fontSize: 20, fontWeight: 600, marginBottom: 8 }}>Flight History</div><ImportFlights toast={toast} exporting={false} /></Card>
+          <button className="bigbtn" style={{ background: "var(--field)", color: "var(--label)" }} onClick={() => setStep({ k: "query" })}>Back to Search</button>
+        </div>
+      )}
       {step.k === "manual" && <Manual now={now} initial={step} onAdd={(f) => onAdd(f, friend)} onBack={() => setStep({ k: "query" })} />}
     </Sheet>
   );
 }
 
+/** Finds the flight on a boarding pass picture, then adds it or saves its seat and booking code. */
+function PassImport({ recent, onAdd, onManual }: { recent: Flight[]; onAdd: (f: Flight) => void; onManual: (leg: PassLeg) => void }) {
+  const [legs, setLegs] = useState<PassLeg[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState("");
+  const read = async (file?: File) => {
+    if (!file) return;
+    setBusy(true); setMsg("");
+    try {
+      await loadAirports();
+      const found = await readPass(file);
+      setLegs(found);
+      if (!found.length) setMsg("No boarding pass barcode found. Try a sharper picture with the whole code in it.");
+    } catch { setMsg("Couldn't read this picture. The barcode reader needs a connection the first time."); } finally { setBusy(false); }
+  };
+  const details = (l: PassLeg) => ({ ...(l.seat ? { seat: l.seat } : {}), ...(l.booking ? { booking: l.booking } : {}), ...(l.cabin ? { cabin: l.cabin } : {}) });
+  const saved = (l: PassLeg) => recent.find((f) => f.airline === l.airline && f.number === l.number && f.dep.iata === l.from && localDate(f.depSched, f.dep.tz) === l.day);
+  const add = async (l: PassLeg) => {
+    const old = saved(l);
+    if (old) return onAdd({ ...old, ...details(l) });
+    setBusy(true);
+    const f = (await searchFlights(l.airline, l.number, l.day).catch(() => [])).find((x) => x.dep.iata === l.from && x.arr.iata === l.to);
+    setBusy(false);
+    if (f) onAdd({ ...f, ...details(l) }); else onManual(l);
+  };
+  const pick = (label: string, icon: string, camera: boolean) => <label><Icon name={icon} size={17} /> {label}<input type="file" accept="image/*" {...(camera ? { capture: "environment" as const } : {})} style={{ display: "none" }} onChange={(e) => { read(e.target.files?.[0]); e.target.value = ""; }} /></label>;
+  return (
+    <Card>
+      <div style={{ fontSize: 20, fontWeight: 600, marginBottom: 8 }}>Boarding Pass</div>
+      <span className="sec">The barcode holds the flight, date, seat and booking code. It is read in this browser.</span>
+      <div className="optchips">{pick("Choose Photo or Screenshot", "ticket", false)}{pick("Use Camera", "camera", true)}</div>
+      {busy && <div className="sec" style={{ marginTop: 12 }}>Reading…</div>}
+      {msg && <div style={{ marginTop: 12 }}>{msg}</div>}
+      {legs.map((l) => (
+        <div key={l.airline + l.number + l.day} style={{ marginTop: 14 }}>
+          <div className="regular"><AirlineBadge code={l.airline} size={34} /><b>{l.airline} {l.number} {l.from} → {l.to}</b></div>
+          <div className="sec">{[new Intl.DateTimeFormat("en-AU", { weekday: "short", day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }).format(new Date(l.day + "T12:00:00Z")), l.seat && `Seat ${l.seat}`, l.booking].filter(Boolean).join(" • ")}</div>
+          <button className="bigbtn" style={{ height: 46, fontSize: 16, marginTop: 10 }} disabled={busy} onClick={() => add(l)}>{saved(l) ? "Save Seat and Booking Code" : "Add Flight"}</button>
+        </div>
+      ))}
+    </Card>
+  );
+}
+
 /** Flights search can't find: airports and date are required; arrival is estimated from the distance. */
-function Manual({ now, initial, onBack, onAdd }: { now: number; initial: { from?: string; to?: string; date?: string; code?: string }; onBack: () => void; onAdd: (f: Flight) => void }) {
+function Manual({ now, initial, onBack, onAdd }: { now: number; initial: { from?: string; to?: string; date?: string; code?: string; pass?: PassLeg }; onBack: () => void; onAdd: (f: Flight) => void }) {
   const [from, setFrom] = useState(initial.from ?? "");
   const [to, setTo] = useState(initial.to ?? "");
   const [date, setDate] = useState(initial.date ?? localDate(now, userTz()));
@@ -295,12 +360,13 @@ function Manual({ now, initial, onBack, onAdd }: { now: number; initial: { from?
     const p = parseFlightNumber(code);
     const f = buildFlight(p?.airline ?? "ZZ", p?.number ?? `${a.iata}${b.iata}`, place(a), place(b), dep,
       { source: "manual", depEst: dep, depGate: undefined, arrGate: undefined, baggage: undefined, depTerminal: undefined, arrTerminal: undefined, aircraftReg: undefined, aircraftModel: undefined });
-    onAdd({ ...f, arrEst: f.arrSched, id: `manual-${f.id}` });
+    onAdd({ ...f, arrEst: f.arrSched, id: `manual-${f.id}`, seat: initial.pass?.seat, booking: initial.pass?.booking, cabin: initial.pass?.cabin });
   };
   const row = (label: string, node: ReactNode) => <label className="arow" style={{ borderBottom: "1px solid var(--sep)" }}><span className="t"><b>{label}</b></span>{node}</label>;
   const inp: React.CSSProperties = { background: "none", border: 0, outline: 0, textAlign: "right", fontSize: 17, color: "var(--sec)", width: "50%" };
   return (
     <>
+      {initial.pass && <div className="sec" style={{ marginBottom: 8 }}>A boarding pass doesn't hold the departure time. Enter it below.</div>}
       {row("From", <input style={inp} value={from} onChange={(e) => setFrom(e.target.value.toUpperCase())} placeholder="SYD" maxLength={3} />)}
       {row("To", <input style={inp} value={to} onChange={(e) => setTo(e.target.value.toUpperCase())} placeholder="MEL" maxLength={3} />)}
       {row("Date", <input style={inp} type="date" value={date} onChange={(e) => setDate(e.target.value)} />)}

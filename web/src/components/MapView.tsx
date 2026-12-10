@@ -4,6 +4,7 @@ import "maplibre-gl/dist/maplibre-gl.css";
 import type { Flight } from "../lib/types";
 import { greatCircle } from "../lib/geo";
 import { phase, planePosition, progress } from "../lib/flight";
+import { gatesAt, nearAirport } from "../lib/board";
 
 const ROUTE_BLUE = "#2F7BF5";
 
@@ -94,6 +95,32 @@ export function MapView({ flights, now, selectedId, bottomInset, style = "active
     };
     restyle.current = apply;
     apply();
+    // Gate numbers, once you zoom into an airport of the flight shown. Your own gate is blue.
+    const gates: maplibregl.Marker[] = [];
+    let gateKey = "";
+    const showGates = async () => {
+      const { flights, selectedId, style } = latest.current;
+      const shown = style === "active" ? (selectedId ? flights.filter((f) => f.id === selectedId) : flights) : [];
+      const c = m.getCenter(), one = shown.length === 1 ? shown[0] : undefined;
+      const at = one && nearAirport([one.dep, one.arr], { lat: c.lat, lon: c.lng }, m.getZoom());
+      const mine = at && (at.iata === one!.dep.iata ? one!.depGate : one!.arrGate), key = at ? `${at.iata}|${mine ?? ""}` : "";
+      if (key === gateKey) return;
+      gateKey = key;
+      gates.splice(0).forEach((g) => g.remove());
+      el.current?.classList.toggle("gates", false);
+      if (!at) return;
+      const list = await gatesAt(at);
+      if (gone || gateKey !== key) return;
+      if (!list.length) { gateKey = ""; return; }
+      for (const g of list) {
+        const node = document.createElement("div");
+        node.className = g.name === mine ? "gate-label mine" : "gate-label";
+        node.textContent = g.name;
+        gates.push(new maplibregl.Marker({ element: node }).setLngLat([g.lon, g.lat]).addTo(m));
+      }
+      el.current?.classList.toggle("gates", true);
+    };
+    m.on("moveend", showGates);
     const online = () => {
       noTiles.delete(m);
       if (plain.current) apply();
@@ -116,7 +143,9 @@ export function MapView({ flights, now, selectedId, bottomInset, style = "active
       m.addSource("remaining", { type: "geojson", data: empty() });
       m.addSource("flown", { type: "geojson", data: empty() });
       m.addSource("airports", { type: "geojson", data: empty() });
-      m.addLayer({ id: "remaining", type: "line", source: "remaining", paint: { "line-color": ROUTE_BLUE, "line-opacity": 0.85, "line-width": 2.2 }, layout: { "line-cap": "round" } });
+      m.addLayer({ id: "remaining", type: "line", source: "remaining", paint: { "line-color": ["case", ["==", ["get", "ahead"], true], themeRef.current === "dark" ? "#ffffff" : ROUTE_BLUE, ROUTE_BLUE], "line-opacity": 0.85, "line-width": 2.2 }, filter: ["!=", ["get", "ahead"], true], layout: { "line-cap": "round" } });
+      // The part still to fly, dashed.
+      m.addLayer({ id: "ahead", type: "line", source: "remaining", paint: { "line-color": themeRef.current === "dark" ? "#ffffff" : ROUTE_BLUE, "line-opacity": 0.95, "line-width": 2.6, "line-dasharray": [0.2, 2.2] }, filter: ["==", ["get", "ahead"], true], layout: { "line-cap": "round" } });
       m.addLayer({ id: "flown", type: "line", source: "flown", paint: { "line-color": lookRef.current === "passport" ? "#ffd3a8" : ["get", "color"], "line-width": ["get", "width"], "line-opacity": ["get", "opacity"] }, layout: { "line-cap": "round", "line-join": "round" } });
       m.addLayer({ id: "airports", type: "circle", source: "airports", paint: { "circle-radius": 5, "circle-color": "#fff", "circle-stroke-color": ROUTE_BLUE, "circle-stroke-width": 2.5 } });
       ready.current = true;
@@ -194,8 +223,8 @@ export function MapView({ flights, now, selectedId, bottomInset, style = "active
       }
       const t = progress(f, now);
       const cut = Math.max(1, Math.round(t * (line.length - 1)));
-      if (t > 0) flown.push(lineFeature(line.slice(0, cut + 1), { color: ROUTE_BLUE, width: 3, opacity: 1 }));
-      if (t < 1) remaining.push(lineFeature(line.slice(t > 0 ? cut : 0), {}));
+      if (t > 0) flown.push(lineFeature(line.slice(0, cut + 1), { color: ROUTE_BLUE, width: 4, opacity: 1 }));
+      if (t < 1) remaining.push(lineFeature(line.slice(t > 0 ? cut : 0), { ahead: t > 0 }));
     }
     (m.getSource("flown") as GeoJSONSource).setData(collection(flown));
     (m.getSource("remaining") as GeoJSONSource).setData(collection(remaining));
