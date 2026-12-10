@@ -119,7 +119,7 @@ export function fmtDuration(ms: number): string {
   return `${d} days`;
 }
 
-function fmtAgo(ms: number): string {
+export function fmtAgo(ms: number): string {
   return ms < 60_000 ? "just now" : `${fmtDuration(ms)} ago`;
 }
 

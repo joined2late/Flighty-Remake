@@ -10,6 +10,14 @@ const ROUTE_BLUE = "#2F7BF5";
 // Free vector map tiles (no key): a light style and a dark style, recoloured on load.
 const STYLES = { light: "https://tiles.openfreemap.org/styles/liberty", dark: "https://tiles.openfreemap.org/styles/dark" };
 
+/** Country outlines that come with the app (Natural Earth, public domain). They show wherever the tiles can't load. */
+const WORLD = `${import.meta.env.BASE_URL}world.json`;
+const PLAIN: maplibregl.StyleSpecification = { version: 8, sources: {}, layers: [{ id: "background", type: "background", paint: {} }] };
+
+/** The online map style, or a plain one to draw the outlines on when there's no connection. */
+const loadStyle = (theme: "light" | "dark"): Promise<maplibregl.StyleSpecification> =>
+  fetch(STYLES[theme]).then((r) => (r.ok ? r.json() : PLAIN)).catch(() => PLAIN);
+
 const planeSvg =
   '<svg width="16" height="16" viewBox="0 0 24 24"><path fill="#fff" d="M12 1.6c.9 0 1.5 1.3 1.5 3.1v5l7.8 4.6c.4.2.6.6.6 1v1.2c0 .4-.4.6-.8.5l-7.6-2.4v4.6l2.3 1.7c.2.2.3.4.3.6v1c0 .3-.3.5-.6.4L12 21.8l-3.5 1.1c-.3.1-.6-.1-.6-.4v-1c0-.2.1-.5.3-.6l2.3-1.7v-4.6l-7.6 2.4c-.4.1-.8-.1-.8-.5v-1.2c0-.4.2-.8.6-1l7.8-4.6v-5C10.5 2.9 11.1 1.6 12 1.6Z"/></svg>';
 
@@ -50,6 +58,9 @@ export function MapView({ flights, now, selectedId, bottomInset, style = "active
   const el = useRef<HTMLDivElement>(null);
   const map = useRef<maplibregl.Map | null>(null);
   const ready = useRef(false);
+  /** True while the plain offline style is showing. */
+  const plain = useRef(false);
+  const restyle = useRef(() => {});
   const markers = useRef(new Map<string, maplibregl.Marker>());
   const labels = useRef(new Map<string, maplibregl.Marker>());
   const lastFit = useRef("");
@@ -59,7 +70,6 @@ export function MapView({ flights, now, selectedId, bottomInset, style = "active
   useEffect(() => {
     const m = new maplibregl.Map({
       container: el.current!,
-      style: STYLES[themeRef.current],
       center: [140, -15],
       zoom: 1.8,
       minZoom: 0.2,
@@ -71,10 +81,37 @@ export function MapView({ flights, now, selectedId, bottomInset, style = "active
     });
     map.current = m;
     if (import.meta.env.DEV) (window as unknown as { __map: maplibregl.Map }).__map = m;
+    let gone = false;
+    const apply = () => {
+      const wanted = themeRef.current;
+      ready.current = false;
+      lastFit.current = "";
+      loadStyle(wanted).then((s) => {
+        if (gone || wanted !== themeRef.current) return;
+        plain.current = s === PLAIN;
+        m.setStyle(s);
+      });
+    };
+    restyle.current = apply;
+    apply();
+    const online = () => {
+      noTiles.delete(m);
+      if (plain.current) apply();
+      else recolour(m, themeRef.current, lookRef.current);
+    };
+    const offline = () => { noTiles.add(m); if (ready.current) recolour(m, themeRef.current, lookRef.current); };
+    if (!navigator.onLine) noTiles.add(m);
+    window.addEventListener("online", online);
+    window.addEventListener("offline", offline);
     m.on("style.load", () => {
       // A real globe: spin it any way, zoom in and it flattens into a street map.
       m.setProjection({ type: lookRef.current === "passport" ? "mercator" : "globe" });
       setAir(m, themeRef.current);
+      // Under the tiles, so real coastlines cover it as they arrive.
+      m.addSource("world", { type: "geojson", data: WORLD });
+      const above = m.getStyle().layers[1]?.id;
+      m.addLayer({ id: "world", type: "fill", source: "world" }, above);
+      if (plain.current) m.addLayer({ id: "world-borders", type: "line", source: "world", paint: { "line-width": 0.6 } });
       recolour(m, themeRef.current, lookRef.current, true);
       m.addSource("remaining", { type: "geojson", data: empty() });
       m.addSource("flown", { type: "geojson", data: empty() });
@@ -91,6 +128,9 @@ export function MapView({ flights, now, selectedId, bottomInset, style = "active
       draw();
     });
     return () => {
+      gone = true;
+      window.removeEventListener("online", online);
+      window.removeEventListener("offline", offline);
       markers.current.forEach((mk) => mk.remove());
       markers.current.clear();
       labels.current.forEach((mk) => mk.remove());
@@ -124,9 +164,7 @@ export function MapView({ flights, now, selectedId, bottomInset, style = "active
     const m = map.current;
     if (!m || appliedTheme.current === theme) return;
     appliedTheme.current = theme;
-    ready.current = false;
-    lastFit.current = "";
-    m.setStyle(STYLES[theme]);
+    restyle.current();
   }, [theme]);
 
   function draw() {
@@ -248,6 +286,8 @@ function setAir(m: maplibregl.Map, theme: "light" | "dark") {
 
 /** The land colour each map should end up with (the theme or style can change while tiles are loading). */
 const landColour = new WeakMap<maplibregl.Map, string>();
+/** Maps without a connection. Their background stays sea, because missing tiles would otherwise look like land. */
+const noTiles = new WeakSet<maplibregl.Map>();
 
 /** Physical-map colours like Apple Maps' standard style: bright green land, saturated blue sea. */
 function recolour(m: maplibregl.Map, theme: "light" | "dark", look: "standard" | "muted" | "passport", fresh = false) {
@@ -256,7 +296,7 @@ function recolour(m: maplibregl.Map, theme: "light" | "dark", look: "standard" |
       if (l.type === "symbol" || l.type === "line" || l.type === "raster" || l.type === "hillshade" || l.type === "fill-extrusion") m.setLayoutProperty(l.id, "visibility", "none");
       else if (l.type === "fill" && !/water/.test(l.id)) m.setPaintProperty(l.id, "fill-color", "#6a35f0");
     }
-    if (m.getLayer("background")) m.setPaintProperty("background", "background-color", "#6a35f0");
+    if (m.getLayer("background")) m.setPaintProperty("background", "background-color", noTiles.has(m) || !m.getLayer("water") ? "#200a5e" : "#6a35f0");
     if (m.getLayer("water")) m.setPaintProperty("water", "fill-color", "#200a5e");
     return;
   }
@@ -268,8 +308,13 @@ function recolour(m: maplibregl.Map, theme: "light" | "dark", look: "standard" |
   const land = dark ? (bright ? "#24402c" : "#2a2d33") : bright ? "#bfe08a" : "#f1efe9";
   const sea = dark ? (bright ? "#0c2c55" : "#0d1b2e") : bright ? "#3d98e8" : "#a9cdf0";
   // Sea first: the tiles only hold water shapes, so an empty globe would otherwise be all land until they arrive.
-  paint("background", "background-color", fresh ? sea : land);
-  landColour.set(m, land);
+  const bare = noTiles.has(m) || !m.getLayer("water");
+  paint("background", "background-color", fresh || bare ? sea : land);
+  landColour.set(m, bare ? sea : land);
+  // The shaded relief would leave the sea pale where its water tile is missing.
+  for (const l of m.getStyle().layers ?? []) if (l.type === "raster" && l.id !== "radar") m.setLayoutProperty(l.id, "visibility", noTiles.has(m) ? "none" : "visible");
+  paint("world", "fill-color", land);
+  paint("world-borders", "line-color", dark ? "#6a6f79" : "#8b8f7a");
   m.once("idle", () => paint("background", "background-color", landColour.get(m) ?? land));
   paint("water", "fill-color", sea);
   paint("waterway", "line-color", sea);

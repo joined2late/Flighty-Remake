@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { actions, isActive, useAppState, useLiveRefresh, useNow } from "./lib/store";
+import { actions, isActive, useAppState, useLiveRefresh, useNow, useOnline } from "./lib/store";
 import { loadAirports } from "./data/airports";
 import type { Flight } from "./lib/types";
 import { depTime, phase } from "./lib/flight";
@@ -42,6 +42,7 @@ export default function App() {
   useLiveRefresh();
   useEffect(() => { loadAirports(); }, []);
   const now = useNow(10_000);
+  const online = useOnline();
   const tick = useNow(1_000);
   const systemDark = useSystemDark();
   const theme: "light" | "dark" = (state.settings.theme ?? "system") === "system" ? (systemDark ? "dark" : "light") : (state.settings.theme as "light" | "dark");
@@ -198,7 +199,9 @@ export default function App() {
           <>
             {appScreen()}
 
-            {radar && !sheet && (
+            {!online && !sheet && <div className="offline" role="status"><Icon name="cloud" size={15} strokeWidth={2.2} /> Offline. Showing saved flights.</div>}
+
+            {radar && online && !sheet && (
               <div className="legend">Rain <i style={{ background: "#7ed957" }} /><i style={{ background: "#f5d000" }} /><i style={{ background: "#ff9500" }} /><i style={{ background: "#ff3b30" }} /><i style={{ background: "#c13bd6" }} /> Snow <i style={{ background: "#c9e7ff" }} /><i style={{ background: "#7fb6ff" }} /><i style={{ background: "#3f6fe0" }} /></div>
             )}
 

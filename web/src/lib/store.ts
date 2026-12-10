@@ -98,6 +98,18 @@ export const actions = {
   },
 };
 
+/** False while the device has no connection. */
+export function useOnline(): boolean {
+  const [online, setOnline] = useState(navigator.onLine);
+  useEffect(() => {
+    const on = () => setOnline(navigator.onLine);
+    window.addEventListener("online", on);
+    window.addEventListener("offline", on);
+    return () => { window.removeEventListener("online", on); window.removeEventListener("offline", on); };
+  }, []);
+  return online;
+}
+
 /** Re-renders every `ms` so countdowns and plane positions move. */
 export function useNow(ms = 15_000): number {
   const [now, setNow] = useState(Date.now());
