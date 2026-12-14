@@ -105,7 +105,11 @@ async function adb(path: string, manual: boolean, cost = 2): Promise<any | null>
     } catch {
       throw new OfflineError("Couldn't reach AeroDataBox. Check your connection.");
     }
-    if (r.status === 401 || r.status === 403) throw new ApiError("AeroDataBox rejected the key. Check it in Settings, and that your RapidAPI account is subscribed to the free Basic plan.");
+    if (r.status === 401 || r.status === 403) {
+      // RapidAPI gives the same answer for a wrong key and for a key without the free plan.
+      const why = String(await r.json().then((j) => j?.message ?? "").catch(() => ""));
+      throw new ApiError(/subscribed/i.test(why) ? "RapidAPI says: not subscribed. Either this key isn't the X-RapidAPI-Key of the RapidAPI account that subscribed to the free Basic plan of AeroDataBox, or it was copied with a letter missing. A key from aerodatabox.com itself doesn't work here." : `AeroDataBox rejected the key${why ? ` (${why})` : ""}. Check it in Settings, and that your RapidAPI account is subscribed to the free Basic plan.`);
+    }
     if (r.status === 429) {
       // The same code means "too fast" and "monthly units used up"; only the text tells them apart.
       if (/month/i.test(await r.text().catch(() => ""))) { setUsed("aerodatabox", SOURCES.aerodatabox.limit); throw new ApiError("AeroDataBox free limit reached for this month."); }
