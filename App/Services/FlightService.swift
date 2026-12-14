@@ -57,7 +57,7 @@ enum FlightService {
     }
 
     /// How long to wait between automatic refreshes for a flight, per source.
-    /// Sized for the free plans: a long-haul trip on AeroDataBox costs about 40 of the 400 monthly units, and
+    /// Sized for the free plans: a long-haul trip on AeroDataBox costs about 50 of the 400 monthly units, and
     /// AviationStack (100 calls a month) is used very sparingly. Live positions are free and refresh often.
     static func refreshInterval(for f: Flight, now: Date = .now) -> TimeInterval? {
         let phase = f.phase(at: now)
@@ -80,6 +80,9 @@ enum FlightService {
             if untilDep < 3 * 3600 { return 30 * 60 }
             if untilDep < 8 * 3600 { return 90 * 60 }
             if untilDep < 24 * 3600 { return 6 * 3600 }
+            // The day-before check (about one lookup), then a weekly look for schedule changes in the last month.
+            if untilDep < 36 * 3600 { return 12 * 3600 }
+            if untilDep < 30 * 24 * 3600 { return 7 * 24 * 3600 }
             return nil
         case .aviationstack:
             if phase.isAirborne { return 3 * 3600 }
@@ -107,6 +110,7 @@ enum FlightService {
                 next = leg
                 next.id = f.id
                 next.keepDetails(of: f)
+                next.dataAt = .now
                 if next.icao24 == nil { next.icao24 = f.icao24 }
                 if next.aircraftReg == nil { next.aircraftReg = f.aircraftReg }
                 if next.aircraftModel == nil { next.aircraftModel = f.aircraftModel }

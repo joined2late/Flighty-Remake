@@ -164,6 +164,8 @@ struct RootView: View {
             if let f = store.flights.first(where: { $0.phase().isAirborne }) ?? store.flights.first {
                 flightsPath = [.flight(f.id)]
             }
+        case "checklist":
+            if let f = store.flights.first(where: { $0.phase() == .scheduled }) { flightsPath = [.flight(f.id)] }
         case "boarding":
             if let f = store.flights.first(where: { $0.phase() == .boarding }) { flightsPath = [.flight(f.id)] }
         case "landed":

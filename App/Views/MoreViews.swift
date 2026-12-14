@@ -28,8 +28,9 @@ struct LookupButton<T>: View {
                     .background(Color.blue, in: .capsule)
             }
             .buttonStyle(.plain).disabled(busy)
-            Text(error ?? "Uses \(cost) of your \(Quota.limit(.aerodatabox)) free monthly units.")
-                .font(.footnote).foregroundStyle(error == nil || needsKey ? Color.secondary : Color.red)
+            if let error {
+                Text(error).font(.footnote).foregroundStyle(needsKey ? Color.secondary : Color.red)
+            }
         }
         .padding(.top, 10)
         .sheet(isPresented: $showKeys, onDismiss: { needsKey = false; error = nil }) { KeysSheet().environmentObject(store) }
@@ -448,8 +449,9 @@ struct RouteSearchSheet: View {
                                 .frame(maxWidth: .infinity).frame(height: 52).background(Color.blue, in: .capsule)
                         }
                         .buttonStyle(.plain).disabled(busy)
-                        Text(error ?? "Uses \(AeroDataBox.routeCost) of your \(Quota.limit(.aerodatabox)) free monthly units.")
-                            .font(.footnote).foregroundStyle(error == nil || needsKey ? Color.secondary : Color.red)
+                        if let error {
+                            Text(error).font(.footnote).foregroundStyle(needsKey ? Color.secondary : Color.red)
+                        }
                         if let results {
                             if results.isEmpty { Text("No flights found on this date.").foregroundStyle(.secondary).padding(.top, 8) }
                             ForEach(results) { f in
@@ -656,6 +658,124 @@ struct YearReviewView: View {
         .onAppear {
             // Screenshot mode: start on the page with the aircraft.
             if UserDefaults.standard.string(forKey: "screen") == "review" { page = 3 }
+        }
+    }
+}
+
+// MARK: - Last updated
+
+/// How old the flight's data is: the time the provider last answered, not the last attempt.
+struct LastUpdatedRow: View {
+    let f: Flight
+    let now: Date
+
+    static func ago(_ d: Date, now: Date) -> String {
+        let s = max(0, now.timeIntervalSince(d))
+        if s < 60 { return "just now" }
+        if s < 3600 { return "\(Int(s / 60))m ago" }
+        if s < 48 * 3600 { return "\(Int(s / 3600))h ago" }
+        return "\(Int(s / 86400)) days ago"
+    }
+
+    var body: some View {
+        let at = f.dataAt ?? f.updatedAt
+        HStack(spacing: 6) {
+            Image(systemName: "arrow.clockwise")
+            Text("Updated \(Self.ago(at, now: now))")
+            if let next = FlightService.refreshInterval(for: f, now: now) {
+                let due = at.addingTimeInterval(next)
+                Text("•")
+                Text(due <= now ? "Next check when the app opens" : "Next check \(Fmt.time(due, TimeZone.current))")
+            }
+            Spacer(minLength: 0)
+        }
+        .font(.footnote).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.8)
+        .padding(.horizontal, 4)
+    }
+}
+
+// MARK: - Trip checklist
+
+/// Things to do before the flight. Ticks are saved with the flight.
+struct TripChecklist: View {
+    @EnvironmentObject private var store: FlightStore
+    let f: Flight
+    let now: Date
+
+    static func fits(_ f: Flight, now: Date) -> Bool {
+        [.scheduled, .boarding].contains(f.phase(at: now)) && f.depTime.timeIntervalSince(now) < 7 * 24 * 3600
+    }
+
+    private struct Item: Identifiable {
+        var id: String
+        var icon: String
+        var title: String
+        var detail: String
+        var link: URL?
+    }
+
+    private var items: [Item] {
+        let opens = Monitor.checkInOpens(f)
+        let tz = f.dep.timeZone
+        let checkIn = opens > now
+            ? "Usually opens \(Fmt.date(opens, tz, "EEE")) \(Fmt.time(opens, tz)), \(Monitor.checkInHours(f.airline))h before"
+            : "Usually open now. Find \(Airlines.find(f.airline).name) check-in"
+        let intl = Monitor.isInternational(f)
+        return [
+            Item(id: "checkin", icon: "checkmark.seal", title: "Check In", detail: checkIn, link: opens > now ? nil : Monitor.checkInURL(f)),
+            Item(id: "id", icon: intl ? "book.closed" : "person.text.rectangle", title: intl ? "Passport" : "Photo ID",
+                 detail: intl ? "International flight" : "Domestic flight"),
+            Item(id: "pass", icon: "qrcode", title: "Boarding Pass", detail: "In your wallet or printed"),
+            Item(id: "bags", icon: "suitcase", title: "Bags Packed", detail: "Cabin and checked bags"),
+            Item(id: "leave", icon: "car", title: "Leave for the Airport",
+                 detail: f.leaveTime.map { "Leave by \(Fmt.time($0, tz))" } ?? "Plan it in Time to Leave"),
+        ]
+    }
+
+    var body: some View {
+        let done = Set(f.checklist ?? [])
+        let list = items
+        VStack(alignment: .leading, spacing: 0) {
+            HStack {
+                Text("Trip Checklist").font(.title2.weight(.semibold))
+                Spacer()
+                Text("\(list.filter { done.contains($0.id) }.count) of \(list.count)").font(.subheadline).foregroundStyle(.secondary)
+            }
+            .padding(.bottom, 6)
+            ForEach(list) { item in
+                let on = done.contains(item.id)
+                HStack(spacing: 14) {
+                    Button { toggle(item.id) } label: {
+                        Image(systemName: on ? "checkmark.circle.fill" : "circle")
+                            .font(.title2).foregroundStyle(on ? Color.green : Color.secondary)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(on ? "Done: \(item.title)" : item.title)
+                    Image(systemName: item.icon).frame(width: 24).foregroundStyle(.secondary)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(item.title).strikethrough(on).foregroundStyle(on ? .secondary : .primary)
+                        if let link = item.link, !on {
+                            Link(item.detail, destination: link).font(.subheadline)
+                        } else {
+                            Text(item.detail).font(.subheadline).foregroundStyle(.secondary)
+                        }
+                    }
+                    Spacer(minLength: 0)
+                }
+                .padding(.vertical, 8)
+                .contentShape(.rect)
+                .onTapGesture { toggle(item.id) }
+                if item.id != list.last?.id { Divider().padding(.leading, 76) }
+            }
+        }
+        .detailCard()
+    }
+
+    private func toggle(_ id: String) {
+        store.update(f.id) { fl in
+            var s = Set(fl.checklist ?? [])
+            if s.contains(id) { s.remove(id) } else { s.insert(id) }
+            fl.checklist = s.isEmpty ? nil : Array(s).sorted()
         }
     }
 }

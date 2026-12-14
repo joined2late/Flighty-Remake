@@ -86,6 +86,12 @@ struct FlightDetailView: View {
 
         StatusBox(f: f, now: now)
 
+        // Screenshot job only: the checklist and the Updated line at the top, where the picture can see them.
+        if UserDefaults.standard.string(forKey: "screen") == "checklist" {
+            LastUpdatedRow(f: f, now: now)
+            TripChecklist(f: f, now: now)
+        }
+
         VStack(alignment: .leading, spacing: 16) {
             TimeBlock(arriving: false, place: f.dep, time: f.depTime, sched: f.depSched, delay: f.depDelay,
                       cancelled: p == .cancelled, now: now,
@@ -125,7 +131,11 @@ struct FlightDetailView: View {
             .padding(.top, 8)
         }
 
+        if f.isReal && !ScreenshotMode.isOn { LastUpdatedRow(f: f, now: now) }
+
         if isMine, LeaveCard.fits(f, now: now) { LeaveCard(f: f, now: now) }
+
+        if isMine, TripChecklist.fits(f, now: now) { TripChecklist(f: f, now: now) }
 
         Text("Good to Know").font(.title2.weight(.bold)).padding(.top, 10)
         VStack(spacing: 12) {
@@ -175,6 +185,10 @@ struct FlightDetailView: View {
             AircraftArt(model: f.aircraftModel, tail: Color(hex: Airlines.find(f.airline).color), airline: f.airline)
                 .padding(.horizontal, 6).padding(.vertical, 12)
             VStack(alignment: .leading, spacing: 10) {
+                if let late = Monitor.inboundLate(f), let i = f.inbound {
+                    Label("\(i.code) from \(i.from.city) is due at \(Fmt.time(i.arrTime, f.dep.timeZone)). With a normal turnaround this flight would leave about \(Fmt.duration(late)) late.", systemImage: "exclamationmark.triangle.fill")
+                        .font(.subheadline.weight(.medium)).foregroundStyle(.red)
+                }
                 Text(f.aircraftReg.map { "Registration \($0)" } ?? "Registration not known yet")
                     .font(.subheadline).foregroundStyle(.secondary)
                 HStack {
@@ -314,7 +328,7 @@ struct FlightDetailView: View {
             }
             .detailCard()
         }
-        Text(f.isReal ? "Flight data: \(f.source.label) • \(Quota.remaining(f.source)) \(Quota.unitName(f.source)) left this month"
+        Text(f.isReal ? "Flight data: \(f.source.label)"
              : f.source == .manual ? "Added by hand. The times don't update." : "Sample flight, not real data.")
             .font(.caption).foregroundStyle(.secondary).frame(maxWidth: .infinity)
         Color.clear.frame(height: 70)

@@ -29,7 +29,7 @@ struct SettingsView: View {
 
                     caption("ALERTS")
                     expanding("al1", "bell", "My Flights", value: "Per flight") {
-                        Text("Turn alerts on or off for each flight from its ··· menu: gate, delay, take-off, landing and time to leave.")
+                        Text("Turn alerts on or off for each flight from its ··· menu: check-in, day-before check, gate, terminal, delay, schedule and aircraft changes, boarding, take-off, landing, belt, a late inbound plane, tight connections, airport delays and time to leave. Alerts come when the app or a background refresh finds the change.")
                         Link("Open iOS Settings", destination: URL(string: UIApplication.openSettingsURLString)!)
                     }
                     expanding("al2", "person.2", "Friends' Flights", value: "Per friend") {
@@ -191,7 +191,6 @@ struct DeveloperView: View {
     @State private var openskyId = Keychain.get(APIKey.openskyId) ?? ""
     @State private var openskySecret = Keychain.get(APIKey.openskySecret) ?? ""
     @State private var confirmReset = false
-    @State private var quotaTick = 0
 
     var body: some View {
         Form {
@@ -213,22 +212,20 @@ struct DeveloperView: View {
 
             Section {
                 SecureField("Access key", text: $aviationKey).onSubmit(saveKeys)
-                quotaRow(.aviationstack)
                 Link("Get a free key", destination: URL(string: "https://aviationstack.com/signup/free")!)
             } header: {
                 Text("AviationStack")
             } footer: {
-                Text("Free plan: 100 calls a month, current flights only.")
+                Text("Free plan. Current flights only.")
             }
 
             Section {
                 SecureField("RapidAPI key", text: $adbKey).onSubmit(saveKeys)
-                quotaRow(.aerodatabox)
                 Link("Get a free key", destination: URL(string: "https://rapidapi.com/aedbx-aedbx/api/aerodatabox")!)
             } header: {
                 Text("AeroDataBox")
             } footer: {
-                Text("Free Basic plan: 400 units a month, 2 per lookup. Flights on any date, gates, delays, aircraft and the inbound plane.")
+                Text("Free Basic plan. Flights on any date, gates, delays, aircraft and the inbound plane.")
             }
 
             Section {
@@ -261,13 +258,6 @@ struct DeveloperView: View {
         .onChange(of: [aviationKey, adbKey, openskyId, openskySecret]) { _, _ in saveKeys() }
         .confirmationDialog("Replace your flights with demo data?", isPresented: $confirmReset, titleVisibility: .visible) {
             Button("Reset", role: .destructive) { store.resetDemo() }
-        }
-    }
-
-    private func quotaRow(_ s: DataSource) -> some View {
-        Stepper(value: Binding(get: { Quota.used(s) + quotaTick * 0 }, set: { Quota.set(s, used: $0); quotaTick += 1 }),
-                in: 0...Quota.limit(s)) {
-            LabeledContent("Used this month", value: "\(Quota.used(s)) / \(Quota.limit(s)) \(Quota.unitName(s))")
         }
     }
 

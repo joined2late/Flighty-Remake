@@ -97,6 +97,24 @@ struct Flight: Codable, Identifiable, Hashable {
 
     /// Put away by the user: off the home list, still in the flight log.
     var archived: Bool?
+
+    /// Trip checklist items the user ticked (`ChecklistItem` ids).
+    var checklist: [String]?
+    /// When the provider last sent data for this flight (not when the app last tried).
+    var dataAt: Date?
+    /// The flight the same aircraft operates just before this one, from the automatic check.
+    var inbound: InboundLeg?
+}
+
+/// The aircraft's previous flight into this flight's departure airport.
+struct InboundLeg: Codable, Hashable {
+    var code: String
+    var from: Place
+    var arrSched: Date
+    var arrTime: Date
+    var landed: Bool
+    var cancelled: Bool
+    var checkedAt: Date
 }
 
 /// One line in a flight's Updates list.
@@ -122,6 +140,8 @@ extension Flight {
         booking = old.booking; notes = old.notes
         notify = old.notify; liveActivity = old.liveActivity
         updates = old.updates; leave = old.leave; archived = old.archived
+        checklist = old.checklist; inbound = inbound ?? old.inbound
+        dataAt = dataAt ?? old.dataAt
     }
 }
 
@@ -133,6 +153,7 @@ extension Flight {
     mutating func fillDetails(from other: Flight) {
         seat = seat ?? other.seat; seatType = seatType ?? other.seatType; cabin = cabin ?? other.cabin
         reason = reason ?? other.reason; booking = booking ?? other.booking; notes = notes ?? other.notes
+        checklist = checklist ?? other.checklist
     }
 }
 

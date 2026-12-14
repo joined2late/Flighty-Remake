@@ -194,6 +194,7 @@ final class FlightStore: ObservableObject {
                 if next != current {
                     next.updates = Array(((current.updates ?? []) + current.changes(to: next)).suffix(40))
                     Notifications.notifyChanges(old: current, new: next)
+                    Monitor.dayBefore(old: current, new: next)
                     flights[i] = next
                     changed += 1
                 }
@@ -233,11 +234,25 @@ final class FlightStore: ObservableObject {
                 friends[i].flights[j].updatedAt = .now
             }
         }
+        await runMonitors()
         if isManual && id == nil && lastError == nil {
             statusMessage = targets.isEmpty ? "No real flights due for an update" : changed == 0 ? "Everything is up to date" : "\(changed) flight\(changed == 1 ? "" : "s") updated"
         }
         persist(now: true)
         scheduleBackgroundRefresh()
+    }
+
+    /// The inbound plane and the departure airport for flights close to departure, then tight connections.
+    private func runMonitors() async {
+        for f in flights where Monitor.inboundDue(f) && Quota.canSpend(.aerodatabox, manual: false) {
+            UserDefaults.standard.set(Date.now, forKey: "monitor.inb.\(f.id)")
+            let found = await InboundService.lookup(f)
+            guard let i = flights.firstIndex(where: { $0.id == f.id }) else { continue }
+            if let found { flights[i].inbound = Monitor.leg(found) }
+            Monitor.notifyInbound(flights[i])
+        }
+        for f in flights where Monitor.airportDue(f) { await Monitor.checkAirport(f) }
+        Monitor.notifyConnections(flights)
     }
 
     func scheduleBackgroundRefresh() {

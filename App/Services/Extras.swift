@@ -86,7 +86,7 @@ enum InboundService {
         return result
     }
 
-    private static func lookup(_ f: Flight) async -> Flight? {
+    static func lookup(_ f: Flight) async -> Flight? {
         if f.source == .demo { return demo(for: f) }
         guard f.depSched.timeIntervalSinceNow < 24 * 3600, f.phase() != .landed else { return nil }
         guard let reg = f.aircraftReg?.replacingOccurrences(of: " ", with: ""), !reg.isEmpty,
