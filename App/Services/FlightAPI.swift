@@ -353,8 +353,10 @@ enum AeroDataBox {
         }
         let landed = status == .landed || status == .arrived
         let departed = landed || [.departed, .enroute, .approaching].contains(status)
-        let depRev = APIDate.utc(i.departure.revisedTime?.utc) ?? APIDate.utc(i.departure.predictedTime?.utc)
-        let arrRev = APIDate.utc(i.arrival.revisedTime?.utc) ?? APIDate.utc(i.arrival.predictedTime?.utc)
+        // Only a real update from the airline or airport moves the times. AeroDataBox's own forecast (predictedTime)
+        // only shows in the Detailed Timetable, or a flight a week away would look late.
+        let depRev = APIDate.utc(i.departure.revisedTime?.utc)
+        let arrRev = APIDate.utc(i.arrival.revisedTime?.utc)
         var live: LivePosition?
         if let l = i.location, let lat = l.lat, let lon = l.lon {
             live = LivePosition(lat: lat, lon: lon, altitudeFt: l.altitude?.feet, speedKt: l.groundSpeed?.kt,

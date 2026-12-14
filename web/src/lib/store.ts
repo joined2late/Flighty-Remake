@@ -13,6 +13,13 @@ function initial(): AppState {
     const saved = JSON.parse(localStorage.getItem(KEY) ?? "null") as AppState | null;
     if (saved && saved.version === VERSION) {
       // Friends used to hold one flight.
+      // Up to December 2026 a forecast was saved as the expected time. Without a real update it is taken out again.
+      const clean = (f: Flight): Flight => f.depActual !== undefined ? f : {
+        ...f,
+        depEst: f.depEst !== undefined && f.depEst === f.depPredicted ? undefined : f.depEst,
+        arrEst: f.arrActual === undefined && f.arrEst !== undefined && f.arrEst === f.arrPredicted ? undefined : f.arrEst,
+      };
+      saved.flights = saved.flights.map(clean);
       return { ...saved, friends: saved.friends.map((x) => (x.flights ? x : { ...x, flights: (x as unknown as { flight?: Flight }).flight ? [(x as unknown as { flight: Flight }).flight] : [] })) };
     }
   } catch {

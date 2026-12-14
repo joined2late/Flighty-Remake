@@ -45,6 +45,11 @@ final class FlightStore: ObservableObject {
             persist()
         } else if SharedStore.hasSavedFlights {
             flights = SharedStore.loadFlights() ?? []
+            // Up to 1.0.62 a forecast was saved as the expected time. Without a real update it is taken out again.
+            for i in flights.indices where flights[i].depActual == nil {
+                if flights[i].depEst != nil, flights[i].depEst == flights[i].depPredicted { flights[i].depEst = nil }
+                if flights[i].arrActual == nil, flights[i].arrEst != nil, flights[i].arrEst == flights[i].arrPredicted { flights[i].arrEst = nil }
+            }
             friends = SharedStore.loadFriends() ?? []
         }
     }

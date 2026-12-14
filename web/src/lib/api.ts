@@ -148,8 +148,10 @@ export function fromAeroDataBox(raw: any, airline: string, number: string, from?
   const status = ADB_STATUS[String(raw.status ?? "").toLowerCase()] ?? "unknown";
   const landed = status === "landed" || status === "arrived";
   const departed = landed || status === "departed" || status === "enroute" || status === "approaching";
-  const depRev = at(raw.departure?.revisedTime) ?? at(raw.departure?.predictedTime);
-  const arrRev = at(raw.arrival?.revisedTime) ?? at(raw.arrival?.predictedTime);
+  // Only a real update from the airline or airport moves the times. AeroDataBox's own forecast (predictedTime)
+  // only shows in the Detailed Timetable, or a flight a week away would look late.
+  const depRev = at(raw.departure?.revisedTime);
+  const arrRev = at(raw.arrival?.revisedTime);
   const loc = raw.location;
   const live: LivePosition | undefined = loc?.lat != null && loc?.lon != null
     ? { lat: loc.lat, lon: loc.lon, altitudeFt: loc.altitude?.feet, speedKt: loc.groundSpeed?.kt, track: loc.trueTrack?.deg, at: parseUtc(loc.reportedAtUtc) ?? Date.now(), source: "aerodatabox" }
