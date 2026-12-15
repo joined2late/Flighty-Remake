@@ -42,11 +42,11 @@ struct SearchFlightsView: View {
             VStack(alignment: .leading, spacing: 0) {
                 HStack(alignment: .top) {
                     VStack(alignment: .leading, spacing: 3) {
-                        Text("Add Flight").font(.largeTitle.weight(.bold))
+                        Text("Add Flight").font(.largeTitle.weight(.heavy))
                         subtitle.font(.body).foregroundStyle(.secondary)
                     }
                     Spacer()
-                    Button { dismiss() } label: { Image(systemName: "xmark").font(.system(size: 16, weight: .semibold)).frame(width: 30, height: 30) }
+                    Button { dismiss() } label: { Image(systemName: "xmark").font(.system(size: 16, weight: .bold)).frame(width: 30, height: 30) }
                         .buttonStyle(.glass).buttonBorderShape(.circle).accessibilityLabel("Close")
                 }
                 .padding(.top, 22).padding(.bottom, 14)
@@ -120,7 +120,7 @@ struct SearchFlightsView: View {
                 Button("My Flights") { forFriend = false }
                 Button("Friends' Flights") { forFriend = true }
             } label: {
-                (Text("Tap flight to add to ") + Text(forFriend ? "Friends' Flights" : "My Flights").foregroundStyle(.primary).fontWeight(.semibold)
+                (Text("Tap flight to add to ") + Text(forFriend ? "Friends' Flights" : "My Flights").foregroundStyle(.primary).fontWeight(.bold)
                  + Text(" ") + Text(Image(systemName: "chevron.down")).foregroundStyle(.primary))
             }
         }
@@ -142,8 +142,8 @@ struct SearchFlightsView: View {
             .addField()
         case .date(let a, let n), .results(let a, let n, _):
             HStack(spacing: 10) {
-                Button { query = a + " "; step = .query } label: { Text(a).font(.title3.weight(.medium)).padding(.horizontal, 18).addField() }
-                Button { query = a + n; step = .query } label: { Text(n).font(.title3.weight(.medium)).padding(.horizontal, 18).addField() }
+                Button { query = a + " "; step = .query } label: { Text(a).font(.title3.weight(.semibold)).padding(.horizontal, 18).addField() }
+                Button { query = a + n; step = .query } label: { Text(n).font(.title3.weight(.semibold)).padding(.horizontal, 18).addField() }
                     .fixedSize()
                 if case .results(_, _, let d) = step {
                     Button { step = .date(a, n) } label: {
@@ -266,7 +266,7 @@ struct SearchFlightsView: View {
             }
         }
         if !results.isEmpty {
-            Text("Flight data: \(FlightService.preferred.label)").font(.footnote).foregroundStyle(.secondary).padding(.top, 12)
+            Text("Flight data: \((FlightService.current ?? .aerodatabox).label)").font(.footnote).foregroundStyle(.secondary).padding(.top, 12)
         }
         missing("Flight missing?")
     }
@@ -336,7 +336,7 @@ struct SearchFlightsView: View {
         HStack {
             Text(text).font(.subheadline).foregroundStyle(.secondary)
             Spacer()
-            Button { showManual = true } label: { Label("Add Manually", systemImage: "plus.circle.fill").font(.body.weight(.semibold)) }
+            Button { showManual = true } label: { Label("Add Manually", systemImage: "plus.circle.fill").font(.body.weight(.bold)) }
                 .foregroundStyle(.blue)
         }
         .padding(.top, 14)

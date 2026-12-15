@@ -30,8 +30,8 @@ struct GlassPill: View {
 
     var body: some View {
         HStack(spacing: 5) {
-            if let icon { Image(systemName: icon).font(.caption2.weight(.bold)) }
-            Text(text).font(.caption.weight(.semibold))
+            if let icon { Image(systemName: icon).font(.caption2.weight(.heavy)) }
+            Text(text).font(.caption.weight(.bold))
         }
         .foregroundStyle(tone == .neutral ? Color.primary : tone.color)
         .padding(.horizontal, 10)
@@ -49,7 +49,7 @@ struct AirHeader: View {
     var body: some View {
         HStack {
             Text(text.uppercased())
-                .font(.caption.weight(.semibold))
+                .font(.caption.weight(.bold))
                 .kerning(0.8)
                 .foregroundStyle(.secondary)
             Spacer()
@@ -71,7 +71,7 @@ struct AirTitle: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(title)
-                .font(.system(size: 34, weight: .semibold, design: .rounded))
+                .font(.system(size: 34, weight: .bold, design: .rounded))
             if let subtitle {
                 Text(subtitle).font(.subheadline).foregroundStyle(.secondary)
             }

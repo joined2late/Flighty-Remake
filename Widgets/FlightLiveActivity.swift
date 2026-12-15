@@ -8,8 +8,9 @@ struct FlightLiveActivity: Widget {
         ActivityConfiguration(for: FlightActivityAttributes.self) { context in
             LiveLockScreenView(f: context.state.flight)
                 .padding(16)
-                .activityBackgroundTint(Color(.systemBackground).opacity(0.85))
-                .activitySystemActionForegroundColor(.primary)
+                .background { SkyBackground(context.state.flight) }
+                .activityBackgroundTint(Color(hex: "#152A5E"))
+                .activitySystemActionForegroundColor(.white)
         } dynamicIsland: { context in
             let f = context.state.flight
             return DynamicIsland {

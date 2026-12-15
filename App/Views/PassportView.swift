@@ -47,7 +47,7 @@ struct PassportView: View {
                             Text("\(PassportPeriod.year(year).filter(store.flights).count) flights, page by page").font(.subheadline).opacity(0.8)
                         }
                         Spacer()
-                        Image(systemName: "chevron.right").font(.footnote.weight(.semibold))
+                        Image(systemName: "chevron.right").font(.footnote.weight(.bold))
                     }
                     .foregroundStyle(.white).padding(18)
                     .background(LinearGradient(colors: [Color(hex: "#1d1f6b"), Color(hex: "#7a3bd6")], startPoint: .leading, endPoint: .trailing), in: .rect(cornerRadius: 22, style: .continuous))
@@ -147,7 +147,7 @@ struct PastFlightsLog: View {
         }
         return VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Text("Past Flights").font(.title2.weight(.bold))
+                Text("Past Flights").font(.title2.weight(.heavy))
                 Spacer()
                 Button { withAnimation(.snappy) { compact.toggle() } } label: {
                     Image(systemName: compact ? "rectangle.grid.1x2" : "list.bullet").frame(width: 38, height: 38)
@@ -202,7 +202,7 @@ struct PastFlightsLog: View {
                                 }
                                 .font(.subheadline).foregroundStyle(.secondary)
                                 if !compact {
-                                    (Text(f.dep.city).fontWeight(.semibold) + Text(" to ") + Text(f.arr.city).fontWeight(.semibold))
+                                    (Text(f.dep.city).fontWeight(.bold) + Text(" to ") + Text(f.arr.city).fontWeight(.bold))
                                         .lineLimit(1)
                                 }
                             }

@@ -31,6 +31,7 @@ struct RootView: View {
     private struct SharedItem: Identifiable { let flight: Flight; let name: String?; var id: String { flight.id } }
 
     @State private var showAircraft = false
+    @State private var showKeys = false
     @State private var banner: String?
     @State private var addedCount = 0
 
@@ -93,13 +94,14 @@ struct RootView: View {
         }
         .sheet(isPresented: $showPrefs) { SettingsView().environmentObject(store) }
         .fullScreenCover(isPresented: $showAircraft) { AircraftGallery() }
+        .sheet(isPresented: $showKeys) { KeysSheet().environmentObject(store) }
         .fullScreenCover(isPresented: $showPreview) {
             PreviewGalleryView()
         }
         .overlay(alignment: .top) {
             if let banner {
                 Text(banner)
-                    .font(.subheadline.weight(.semibold))
+                    .font(.subheadline.weight(.bold))
                     .padding(.horizontal, 18).padding(.vertical, 10)
                     .glassEffect(.regular, in: .capsule)
                     .padding(.top, 8)
@@ -179,6 +181,7 @@ struct RootView: View {
         case "passportStats", "delayReport", "aircraftStats": tab = .passport
         case "prefs": showPrefs = true
         case "aircraft": showAircraft = true
+        case "keys": showKeys = true
         case "passport": tab = .passport
         case "settings": showPrefs = true
         case "review": showReview = true
@@ -206,7 +209,7 @@ struct NowFlyingAccessory: View {
                     HStack(spacing: 10) {
                         AirlineBadge(code: f.airline, size: 26)
                         VStack(alignment: .leading, spacing: 0) {
-                            Text("\(f.code) · \(f.dep.iata) → \(f.arr.iata)").font(.footnote.weight(.semibold))
+                            Text("\(f.code) · \(f.dep.iata) → \(f.arr.iata)").font(.footnote.weight(.bold))
                             Text(h.title).font(.caption).foregroundStyle(h.tone == .neutral ? Color.secondary : h.tone.color)
                         }
                         Spacer()

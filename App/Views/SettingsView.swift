@@ -132,7 +132,7 @@ struct SettingsView: View {
             Text(title).font(.system(size: 19))
             Spacer(minLength: 8)
             if let value { Text(value).font(.system(size: 16)).foregroundStyle(.secondary).lineLimit(1) }
-            Image(systemName: "chevron.right").font(.system(size: 12, weight: .semibold)).foregroundStyle(.tertiary)
+            Image(systemName: "chevron.right").font(.system(size: 12, weight: .bold)).foregroundStyle(.tertiary)
                 .rotationEffect(.degrees(expanded ? 90 : 0))
         }
         .padding(.vertical, 15)
@@ -185,47 +185,39 @@ struct SettingsView: View {
 /// Data sources, API keys and quotas. Shown when Developer mode is on.
 struct DeveloperView: View {
     @EnvironmentObject private var store: FlightStore
-    @State private var source = FlightService.preferred
-    @State private var aviationKey = Keychain.get(APIKey.aviationstack) ?? ""
-    @State private var adbKey = Keychain.get(APIKey.aerodatabox) ?? ""
+    @State private var keys: [APISpace: String] = Dictionary(uniqueKeysWithValues: APISpace.allCases.map { ($0, $0.key ?? "") })
+    @State private var tick = 0
     @State private var openskyId = Keychain.get(APIKey.openskyId) ?? ""
     @State private var openskySecret = Keychain.get(APIKey.openskySecret) ?? ""
     @State private var confirmReset = false
 
     var body: some View {
         Form {
-            Section {
-                Picker("Flight data", selection: $source) {
-                    ForEach([DataSource.aerodatabox, .aviationstack]) { s in
-                        Text(s.label + (FlightService.hasKey(s) ? "" : " (no key)")).tag(s)
+            ForEach(APISpace.allCases) { space in
+                Section {
+                    VStack(alignment: .leading, spacing: 10) {
+                        HStack(spacing: 12) {
+                            IconTile(symbol: space == .rapid ? "bolt.fill" : "arrow.triangle.2.circlepath", color: statusColor(space))
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text(space.title).font(.body.weight(.bold))
+                                Text(status(space)).font(.subheadline.weight(.semibold)).foregroundStyle(statusColor(space))
+                            }
+                        }
+                        if !(keys[space] ?? "").isEmpty {
+                            ProgressView(value: Double(min(space.used, space.limit)), total: Double(space.limit)).tint(statusColor(space))
+                            Text("About \(space.used) of \(space.limit) used \(space.monthly ? "this month" : "in total")").font(.caption.weight(.medium)).foregroundStyle(.secondary)
+                        }
                     }
+                    .padding(.vertical, 4)
+                    .id("\(space.rawValue)-\(tick)")
+                    SecureField("Paste your free key", text: Binding(get: { keys[space] ?? "" }, set: { keys[space] = $0; saveKeys(); tick += 1 }))
+                    Link("Get a free key", destination: space.signup)
+                    if !space.monthly, space.used > 0 { Button("Start counting again") { space.setUsed(0); tick += 1 } }
+                } header: {
+                    Text(space.place)
+                } footer: {
+                    Text(space.detail + (space == .rapid ? " When it runs out, the app carries on with the next key below." : ""))
                 }
-                .onChange(of: source) { _, v in
-                    saveKeys()
-                    if FlightService.hasKey(v) { FlightService.preferred = v } else { source = FlightService.preferred }
-                }
-            } header: {
-                Text("Data source")
-            } footer: {
-                Text("Used when adding flights. Every source is free; the app stops before a monthly limit so you never pay.")
-            }
-
-            Section {
-                SecureField("Access key", text: $aviationKey).onSubmit(saveKeys)
-                Link("Get a free key", destination: URL(string: "https://aviationstack.com/signup/free")!)
-            } header: {
-                Text("AviationStack")
-            } footer: {
-                Text("Free plan. Current flights only.")
-            }
-
-            Section {
-                SecureField("RapidAPI key", text: $adbKey).onSubmit(saveKeys)
-                Link("Get a free key", destination: URL(string: "https://rapidapi.com/aedbx-aedbx/api/aerodatabox")!)
-            } header: {
-                Text("AeroDataBox")
-            } footer: {
-                Text("Free Basic plan. Flights on any date, gates, delays, aircraft and the inbound plane.")
             }
 
             Section {
@@ -251,19 +243,33 @@ struct DeveloperView: View {
                 Text("Remove the sample flights and friends once you're tracking real flights.")
             }
         }
-        .navigationTitle("Developer")
+        .navigationTitle("API Keys")
         .navigationBarTitleDisplayMode(.inline)
         .onDisappear(perform: saveKeys)
         // Saved while typing, so a search waiting for the key finds it as soon as this page closes.
-        .onChange(of: [aviationKey, adbKey, openskyId, openskySecret]) { _, _ in saveKeys() }
+        .onChange(of: [openskyId, openskySecret]) { _, _ in saveKeys() }
         .confirmationDialog("Replace your flights with demo data?", isPresented: $confirmReset, titleVisibility: .visible) {
             Button("Reset", role: .destructive) { store.resetDemo() }
         }
     }
 
+    private func status(_ s: APISpace) -> String {
+        if (keys[s] ?? "").isEmpty { return s == .rapid ? "No key" : "Empty" }
+        if s.remaining < Quota.cost(s.source) { return s.monthly ? "Used up until next month" : "Used up" }
+        return APISpace.allCases.first { $0.key != nil && $0.remaining >= Quota.cost($0.source) } == s ? "In use" : "Ready as a backup"
+    }
+
+    private func statusColor(_ s: APISpace) -> Color {
+        switch status(s) {
+        case "In use": .green
+        case "Ready as a backup": .blue
+        case "No key", "Empty": .gray
+        default: .orange
+        }
+    }
+
     private func saveKeys() {
-        Keychain.set(aviationKey.trimmingCharacters(in: .whitespacesAndNewlines), for: APIKey.aviationstack)
-        Keychain.set(adbKey.trimmingCharacters(in: .whitespacesAndNewlines), for: APIKey.aerodatabox)
+        for s in APISpace.allCases { Keychain.set((keys[s] ?? "").trimmingCharacters(in: .whitespacesAndNewlines), for: s.account) }
         Keychain.set(openskyId.trimmingCharacters(in: .whitespacesAndNewlines), for: APIKey.openskyId)
         Keychain.set(openskySecret.trimmingCharacters(in: .whitespacesAndNewlines), for: APIKey.openskySecret)
     }

@@ -12,10 +12,10 @@ struct FlightShareSheet: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack {
-                Text("Share").font(.system(size: 28, weight: .bold))
+                Text("Share").font(.system(size: 28, weight: .heavy))
                 Spacer()
                 Button { dismiss() } label: {
-                    Image(systemName: "xmark").font(.system(size: 15, weight: .semibold)).frame(width: 30, height: 30)
+                    Image(systemName: "xmark").font(.system(size: 15, weight: .bold)).frame(width: 30, height: 30)
                 }
                 .buttonStyle(.glass)
                 .buttonBorderShape(.circle)
@@ -27,7 +27,7 @@ struct FlightShareSheet: View {
             TabView(selection: $page) {
                 pageView("Flight Link", "Opens this flight in any browser") {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("\(flight.dep.city) to \(flight.arr.city)").font(.title3.weight(.semibold)).foregroundStyle(.white)
+                        Text("\(flight.dep.city) to \(flight.arr.city)").font(.title3.weight(.bold)).foregroundStyle(.white)
                         Text("\(flight.code) • \(Fmt.date(flight.depSched, flight.dep.timeZone))").foregroundStyle(.white.opacity(0.85))
                         AircraftArt(model: flight.aircraftModel, tail: Color(hex: Airlines.find(flight.airline).color), airline: flight.airline).padding(.top, 14)
                     }
@@ -78,7 +78,7 @@ struct FlightShareSheet: View {
 
     private func pageView<Content: View>(_ title: String, _ sub: String, @ViewBuilder content: () -> Content) -> some View {
         VStack(spacing: 0) {
-            Text(title).font(.system(size: 22, weight: .bold)).padding(.top, 6)
+            Text(title).font(.system(size: 22, weight: .heavy)).padding(.top, 6)
             Text(sub).font(.system(size: 16)).foregroundStyle(.secondary).padding(.top, 4).padding(.bottom, 18)
             content()
             Spacer(minLength: 0)
@@ -119,7 +119,7 @@ struct FlightShareSheet: View {
             Image(systemName: "square.and.arrow.up")
             Text(title)
         }
-        .font(.system(size: 18, weight: .semibold))
+        .font(.system(size: 18, weight: .bold))
         .foregroundStyle(.white)
         .frame(maxWidth: .infinity)
         .frame(height: 54)
@@ -171,7 +171,7 @@ struct BoardingPassCard: View {
         let f = flight
         VStack(spacing: 0) {
             HStack {
-                Text(f.airlineName.uppercased()).fontWeight(.bold).lineLimit(1)
+                Text(f.airlineName.uppercased()).fontWeight(.heavy).lineLimit(1)
                 Spacer()
                 Text("BOARDING PASS")
             }
@@ -192,9 +192,9 @@ struct BoardingPassCard: View {
                 VStack(alignment: .leading, spacing: 1) {
                     Text("DEPARTURE")
                     Text(Fmt.date(f.depSched, f.dep.timeZone, "dd MMM yy").uppercased() + " " + Fmt.time(f.depSched, f.dep.timeZone))
-                        .font(.system(size: 14, weight: .bold)).foregroundStyle(.black)
+                        .font(.system(size: 14, weight: .heavy)).foregroundStyle(.black)
                     Text("SEAT").padding(.top, 6)
-                    Text(f.seat ?? "—").font(.system(size: 14, weight: .bold)).foregroundStyle(.black)
+                    Text(f.seat ?? "—").font(.system(size: 14, weight: .heavy)).foregroundStyle(.black)
                 }
                 .font(.system(size: 11))
                 .foregroundStyle(Color(hex: "#555555"))
@@ -219,7 +219,7 @@ struct DeparturesBoardCard: View {
         let f = flight
         let late = f.depDelay >= 15
         VStack(alignment: .leading, spacing: 8) {
-            Text("✈ \(f.dep.iata) Departures").font(.system(size: 17, weight: .bold)).foregroundStyle(Color(hex: "#ffd60a"))
+            Text("✈ \(f.dep.iata) Departures").font(.system(size: 17, weight: .heavy)).foregroundStyle(Color(hex: "#ffd60a"))
             Grid(alignment: .leading, horizontalSpacing: 6, verticalSpacing: 4) {
                 GridRow {
                     ForEach(["TIME", "TO", "FLIGHT", "REMARKS"], id: \.self) { h in
@@ -231,11 +231,11 @@ struct DeparturesBoardCard: View {
                     Text(f.arr.city).lineLimit(1).minimumScaleFactor(0.7)
                     Text(f.code)
                     Text(late ? "DELAYED" : "ON TIME")
-                        .font(.system(size: 11, weight: .semibold))
+                        .font(.system(size: 11, weight: .bold))
                         .padding(.horizontal, 4).padding(.vertical, 2)
                         .background(Color(hex: "#1037ff"), in: .rect(cornerRadius: 3))
                 }
-                .font(.system(size: 13, weight: .bold))
+                .font(.system(size: 13, weight: .heavy))
             }
         }
         .foregroundStyle(.white)

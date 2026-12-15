@@ -90,15 +90,9 @@ enum InboundService {
         if f.source == .demo { return demo(for: f) }
         guard f.depSched.timeIntervalSinceNow < 24 * 3600, f.phase() != .landed else { return nil }
         guard let reg = f.aircraftReg?.replacingOccurrences(of: " ", with: ""), !reg.isEmpty,
-              let key = Keychain.get(APIKey.aerodatabox), Quota.canSpend(.aerodatabox, manual: true) else { return nil }
+              Quota.canSpend(.aerodatabox, manual: true) else { return nil }
         let date = Fmt.localDay(f.depSched, f.dep.timeZone)
-        var req = URLRequest(url: URL(string: "https://\(AeroDataBox.host)/flights/reg/\(reg)/\(date)?withLocation=true&dateLocalRole=Both")!)
-        req.setValue(key, forHTTPHeaderField: "X-RapidAPI-Key")
-        req.setValue(AeroDataBox.host, forHTTPHeaderField: "X-RapidAPI-Host")
-        await AeroDataBox.pace.wait()
-        guard let (data, resp) = try? await URLSession.shared.data(for: req) else { return nil }
-        Quota.recordAeroDataBox(resp)
-        guard (resp as? HTTPURLResponse)?.statusCode == 200 else { return nil }
+        guard let data = try? await AeroDataBox.fetch("/flights/reg/\(reg)/\(date)?withLocation=true&dateLocalRole=Both", cost: 2) else { return nil }
         let legs = AeroDataBox.decodeLegs(data)
         return legs
             .filter { $0.arr.iata == f.dep.iata && $0.arrSched <= f.depSched }

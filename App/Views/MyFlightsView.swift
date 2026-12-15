@@ -49,7 +49,7 @@ struct TripCard: View {
         if trip.isMultiLeg {
             VStack(alignment: .leading, spacing: 0) {
                 HStack {
-                    Text(trip.title).font(.subheadline.weight(.semibold))
+                    Text(trip.title).font(.subheadline.weight(.bold))
                     Spacer()
                     Text("\(trip.flights.count) flights · \(Fmt.duration(trip.totalTime))")
                         .font(.footnote).foregroundStyle(.secondary)
@@ -77,13 +77,13 @@ struct ConnectionRow: View {
         let tint = connection.tone.color
         HStack(spacing: 8) {
             Text("\(Fmt.duration(connection.time)) at \(connection.airport.iata)")
-                .font(.footnote.weight(.semibold))
+                .font(.footnote.weight(.bold))
                 .foregroundStyle(tint)
             Spacer(minLength: 6)
             Label(connection.label, systemImage: "figure.walk")
-                .font(.footnote.weight(.semibold))
+                .font(.footnote.weight(.bold))
                 .foregroundStyle(tint)
-            Image(systemName: "chevron.right").font(.caption2.weight(.bold)).foregroundStyle(tint.opacity(0.7))
+            Image(systemName: "chevron.right").font(.caption2.weight(.heavy)).foregroundStyle(tint.opacity(0.7))
         }
         .padding(.leading, inset)
         .padding(.vertical, 6)
@@ -122,16 +122,16 @@ struct FlightCard: View {
                 VStack(alignment: .leading, spacing: 5) {
                     HStack(spacing: 6) {
                         AirlineBadge(code: f.airline, size: 18)
-                        Text(f.code).font(.footnote).foregroundStyle(.secondary)
+                        Text(f.code).font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
                         Spacer(minLength: 6)
                         status(f, p)
                             .font(.footnote)
                             .lineLimit(1)
                     }
-                    (Text(f.dep.city).fontWeight(.semibold) + Text(" to ") + Text(f.arr.city).fontWeight(.semibold))
-                        .font(.body)
+                    (Text(f.dep.city).fontWeight(.bold) + Text(" to ") + Text(f.arr.city).fontWeight(.bold))
+                        .font(.system(size: 18))
                         .lineLimit(1)
-                        .minimumScaleFactor(0.8)
+                        .minimumScaleFactor(0.75)
                     HStack(spacing: 14) {
                         point(icon: "arrow.up.right.circle.fill", place: f.dep, time: f.depTime, tone: depTone(f, p))
                         point(icon: "arrow.down.right.circle.fill", place: f.arr, time: f.arrTime, tone: arrTone(f, p))
@@ -148,8 +148,8 @@ struct FlightCard: View {
     private func point(icon: String, place: Place, time: Date, tone: Color) -> some View {
         HStack(spacing: 4) {
             Image(systemName: icon).foregroundStyle(tone)
-            Text(place.iata).foregroundStyle(.secondary)
-            Text(Fmt.time(time, place.timeZone)).monospacedDigit().fontWeight(.medium).foregroundStyle(tone == .secondary ? Color.secondary : tone)
+            Text(place.iata).fontWeight(.bold).foregroundStyle(.secondary)
+            Text(Fmt.time(time, place.timeZone)).monospacedDigit().fontWeight(.semibold).foregroundStyle(tone == .secondary ? Color.secondary : tone)
         }
         .font(.subheadline)
     }
@@ -171,17 +171,17 @@ struct FlightCard: View {
 
     @ViewBuilder private func status(_ f: Flight, _ p: Phase) -> some View {
         switch p {
-        case .cancelled: Text("Cancelled").fontWeight(.semibold).foregroundStyle(.red)
-        case .diverted: Text("Diverted").fontWeight(.semibold).foregroundStyle(.red)
+        case .cancelled: Text("Cancelled").fontWeight(.bold).foregroundStyle(.red)
+        case .diverted: Text("Diverted").fontWeight(.bold).foregroundStyle(.red)
         case .landed:
             let late = f.arrDelay >= 15
-            (Text("Landed ").foregroundStyle(.secondary) + Text(late ? Fmt.delay(f.arrDelay).lowercased() : "on time").fontWeight(.semibold).foregroundStyle(Tone.forDelay(f.arrDelay).color))
+            (Text("Landed ").foregroundStyle(.secondary) + Text(late ? Fmt.delay(f.arrDelay).lowercased() : "on time").fontWeight(.bold).foregroundStyle(Tone.forDelay(f.arrDelay).color))
         case .departed, .enroute:
-            (Text("Landing in ").foregroundStyle(.secondary) + Text(Fmt.duration(f.arrTime.timeIntervalSince(now))).fontWeight(.semibold).foregroundStyle(Tone.forDelay(f.arrDelay).color))
+            (Text("Landing in ").foregroundStyle(.secondary) + Text(Fmt.duration(f.arrTime.timeIntervalSince(now))).fontWeight(.bold).foregroundStyle(Tone.forDelay(f.arrDelay).color))
         case .boarding, .scheduled:
             if isLive(f, p) {
                 let late = f.depDelay >= 15
-                (Text("Departs ").foregroundStyle(.secondary) + Text(late ? "\(Fmt.duration(Double(f.depDelay) * 60)) late" : "On Time").fontWeight(.semibold).foregroundStyle(Tone.forDelay(f.depDelay).color))
+                (Text("Departs ").foregroundStyle(.secondary) + Text(late ? "\(Fmt.duration(Double(f.depDelay) * 60)) late" : "On Time").fontWeight(.bold).foregroundStyle(Tone.forDelay(f.depDelay).color))
             } else {
                 Text(Fmt.relativeDay(f.depTime, f.dep.timeZone, now: now)).foregroundStyle(.secondary)
             }
@@ -209,18 +209,18 @@ private struct LeadColumn: View {
     private func state(_ icon: String, _ label: String) -> some View {
         VStack(spacing: 4) {
             Image(systemName: icon)
-                .font(.system(size: 13, weight: .semibold))
+                .font(.system(size: 13, weight: .bold))
                 .foregroundStyle(.secondary)
                 .frame(width: 34, height: 34)
                 .background(.quaternary, in: .circle)
-            Text(label).font(.system(size: 9, weight: .semibold)).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.7)
+            Text(label).font(.system(size: 9, weight: .bold)).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.7)
         }
     }
 
     private var date: some View {
         VStack(spacing: 0) {
-            Text(Fmt.date(flight.depTime, flight.dep.timeZone, "d")).font(.system(size: 26, weight: .semibold, design: .rounded))
-            Text(Fmt.date(flight.depTime, flight.dep.timeZone, "MMM").uppercased()).font(.system(size: 9, weight: .semibold)).foregroundStyle(.secondary)
+            Text(Fmt.date(flight.depTime, flight.dep.timeZone, "d")).font(.system(size: 26, weight: .bold, design: .rounded))
+            Text(Fmt.date(flight.depTime, flight.dep.timeZone, "MMM").uppercased()).font(.system(size: 9, weight: .bold)).foregroundStyle(.secondary)
         }
     }
 
@@ -232,9 +232,9 @@ private struct LeadColumn: View {
             : mins >= 60 ? ("\(mins / 60)h", "\(mins % 60) MINUTES")
             : ("\(mins)", mins == 1 ? "MINUTE" : "MINUTES")
         return VStack(spacing: 0) {
-            Text(big).font(.system(size: 32, weight: .medium)).monospacedDigit()
+            Text(big).font(.system(size: 32, weight: .semibold)).monospacedDigit()
                 .lineLimit(1).minimumScaleFactor(0.6)
-            Text(small).font(.system(size: 11, weight: .medium)).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.7)
+            Text(small).font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.7)
         }
     }
 }

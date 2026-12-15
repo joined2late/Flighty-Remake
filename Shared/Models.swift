@@ -18,13 +18,14 @@ enum FlightStatus: String, Codable, Hashable {
 }
 
 enum DataSource: String, Codable, Hashable, CaseIterable, Identifiable {
-    case demo, aviationstack, aerodatabox, manual
+    case demo, aviationstack, aerodatabox, manual, airlabs
     var id: String { rawValue }
     var label: String {
         switch self {
         case .demo: "Demo"
         case .manual: "Entered by hand"
         case .aviationstack: "AviationStack"
+        case .airlabs: "AirLabs"
         case .aerodatabox: "AeroDataBox"
         }
     }
@@ -144,6 +145,18 @@ extension Flight {
         updates = old.updates; leave = old.leave; archived = old.archived
         checklist = old.checklist; inbound = inbound ?? old.inbound
         dataAt = dataAt ?? old.dataAt
+    }
+}
+
+extension Flight {
+    /// The backup providers know less. What they don't mention stays as it was last known.
+    mutating func keepKnown(from old: Flight) {
+        depTerminal = depTerminal ?? old.depTerminal; depGate = depGate ?? old.depGate
+        arrTerminal = arrTerminal ?? old.arrTerminal; arrGate = arrGate ?? old.arrGate; baggage = baggage ?? old.baggage
+        if depEst == nil && depActual == nil { depEst = old.depEst; depActual = old.depActual }
+        if arrEst == nil && arrActual == nil { arrEst = old.arrEst; arrActual = old.arrActual }
+        takeOff = takeOff ?? old.takeOff; landing = landing ?? old.landing
+        if apiStatus == .unknown { apiStatus = old.apiStatus }
     }
 }
 

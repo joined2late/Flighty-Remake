@@ -15,24 +15,22 @@ struct Forecast: Codable, Hashable {
     static let labels = ["Early", "On Time", "15m Late", "30m Late", "45m+ Late"]
 }
 
-/// Delays at an airport over the last two hours.
-struct AirportDelay: Codable, Hashable {
-    struct Side: Codable, Hashable {
-        var total: Int, cancelled: Int, median: Int
-        /// 0 (none) to 5 (severe).
-        var index: Double
-        var tone: Tone { index >= 3.5 ? .red : index >= 2 ? .orange : .green }
-        var word: String { index >= 3.5 ? "Major" : index >= 2 ? "Some" : "Normal" }
+/// Delays at an airport over two hours, worked out from its listing.
+struct AirportDelay {
+    var total: Int, cancelled: Int
+    /// Minutes late in the middle of the list: half were later, half were earlier.
+    var median: Int
+    var tone: Tone {
+        let gone = Double(cancelled) / Double(max(1, total))
+        return median >= 45 || gone >= 0.2 ? .red : median >= 15 || gone >= 0.08 ? .orange : .green
     }
-    var dep: Side
-    var arr: Side
+    var word: String { tone == .red ? "Major" : tone == .orange ? "Some" : "Normal" }
 }
 
 enum DelayStats {
     static let cost = 6
 
     static func savedForecast(_ f: Flight) -> Forecast? { saved(forecastKey(f), hours: 72) }
-    static func savedAirport(_ iata: String) -> AirportDelay? { saved("ap-\(iata)", hours: 0.5) }
 
     static func forecast(_ f: Flight) async throws -> Forecast? {
         if let hit = savedForecast(f) { return hit }
@@ -59,21 +57,6 @@ enum DelayStats {
         let result = Forecast(flights: total > 0 ? total : sum, median: Int((minutes(biggest?["medianDelay"]) ?? 0).rounded()),
                               buckets: n.map { Int((Double($0) / Double(sum) * 100).rounded()) })
         save(result, forecastKey(f))
-        return result
-    }
-
-    static func airport(_ iata: String) async throws -> AirportDelay? {
-        if let hit = savedAirport(iata) { return hit }
-        let json = try await AeroDataBox.get("/airports/iata/\(iata)/delays", cost: cost)
-        guard let x = json as? [String: Any] ?? (json as? [[String: Any]])?.first else { return nil }
-        func side(_ key: String) -> AirportDelay.Side {
-            let d = x[key] as? [String: Any] ?? [:]
-            func number(_ k: String) -> Double { (d[k] as? NSNumber)?.doubleValue ?? 0 }
-            return .init(total: Int(number("numTotal")), cancelled: Int(number("numCancelled")),
-                         median: Int((minutes(d["medianDelay"]) ?? 0).rounded()), index: number("delayIndex"))
-        }
-        let result = AirportDelay(dep: side("departuresDelayInformation"), arr: side("arrivalsDelayInformation"))
-        save(result, "ap-\(iata)")
         return result
     }
 

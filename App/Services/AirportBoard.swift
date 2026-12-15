@@ -51,6 +51,14 @@ struct AirportBoard: Codable {
         return s
     }
 
+    /// The two hours before the listing was loaded. Nil with fewer than three flights to judge by.
+    func recent(_ list: [BoardFlight]) -> AirportDelay? {
+        let some = list.filter { $0.reported && $0.sched <= at && $0.sched > at.addingTimeInterval(-2 * 3600) }
+        guard some.count >= 3 else { return nil }
+        let late = some.filter { !$0.cancelled }.map { max(0, $0.late) }.sorted()
+        return AirportDelay(total: some.count, cancelled: some.filter(\.cancelled).count, median: late.isEmpty ? 0 : late[late.count / 2])
+    }
+
     // MARK: Loading
 
     private static func file(_ iata: String) -> URL? {
@@ -61,10 +69,23 @@ struct AirportBoard: Codable {
     }
 
     /// The last board loaded for this airport, if it is from the last 12 hours.
-    static func saved(_ iata: String) -> AirportBoard? {
+    static func saved(_ iata: String, hours: Double = 12) -> AirportBoard? {
         guard let url = file(iata), let data = try? Data(contentsOf: url), let b = try? JSONDecoder().decode(AirportBoard.self, from: data),
-              Date.now.timeIntervalSince(b.at) < 12 * 3600 else { return nil }
+              Date.now.timeIntervalSince(b.at) < hours * 3600 else { return nil }
         return b
+    }
+
+    @MainActor private static var loading: [String: Task<AirportBoard?, Error>] = [:]
+
+    /// The listing without asking the user: what is saved from the last three hours, else a new one while there is
+    /// plenty left for tracking flights, else the older one. Two screens asking at once share one lookup.
+    @MainActor static func automatic(_ p: Place) async -> AirportBoard? {
+        if let hit = saved(p.iata, hours: 3) { return hit }
+        guard Quota.canSpendOnExtras(cost) else { return saved(p.iata) }
+        let task = loading[p.iata] ?? Task { try await load(p) }
+        loading[p.iata] = task
+        defer { loading[p.iata] = nil }
+        return (try? await task.value) ?? saved(p.iata)
     }
 
     static func load(_ p: Place) async throws -> AirportBoard? {

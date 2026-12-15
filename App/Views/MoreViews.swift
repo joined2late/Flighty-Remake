@@ -4,10 +4,9 @@ import UniformTypeIdentifiers
 
 // MARK: - Cards that look something up when tapped
 
-/// A button that runs one lookup (which costs monthly units) and shows why it failed, if it did.
+/// A button that runs one lookup and shows why it failed, if it did.
 struct LookupButton<T>: View {
     let label: String
-    var cost = DelayStats.cost
     let run: () async throws -> T
     let done: (T) -> Void
     @EnvironmentObject private var store: FlightStore
@@ -23,7 +22,7 @@ struct LookupButton<T>: View {
                 Task { await go() }
             } label: {
                 Text(busy ? "Loading…" : needsKey ? "Add a Free Key" : label)
-                    .font(.callout.weight(.semibold)).foregroundStyle(.white)
+                    .font(.callout.weight(.bold)).foregroundStyle(.white)
                     .frame(maxWidth: .infinity).frame(height: 46)
                     .background(Color.blue, in: .capsule)
             }
@@ -67,7 +66,7 @@ struct ForecastCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text("Arrival Forecast").font(.title2.weight(.semibold))
+            Text("Arrival Forecast").font(.title2.weight(.bold))
             Text("\(f.code) over the last 90 days").font(.subheadline).foregroundStyle(.secondary)
             if let v = forecast {
                 HStack {
@@ -100,37 +99,35 @@ struct ForecastCard: View {
             }
         }
         .detailCard()
-        .onAppear { if forecast == nil { forecast = DelayStats.savedForecast(f) } }
+        .task {
+            if forecast == nil { forecast = DelayStats.savedForecast(f) }
+            guard forecast == nil, !ScreenshotMode.isOn, f.isReal, Quota.canSpendOnExtras(DelayStats.cost) else { return }
+            if let found = try? await DelayStats.forecast(f) { forecast = found }
+        }
     }
 }
 
-/// Real delays at an airport over the last two hours.
+/// Real delays at an airport over two hours, from its listing.
 struct AirportDelayCard: View {
     let iata: String
-    @State private var delay: AirportDelay?
-    @State private var asked = false
+    let board: AirportBoard
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text("\(iata) delays, last 2 hours").font(.body.weight(.medium))
-            if let d = delay {
-                side("Departures", d.dep)
-                side("Arrivals", d.arr)
-            } else if asked {
-                Text("No delay data for this airport right now.").font(.subheadline).foregroundStyle(.secondary).padding(.top, 6)
-            } else {
-                LookupButton(label: "Check Delays", run: { try await DelayStats.airport(iata) }) { delay = $0; asked = true }
-            }
+            Text("\(iata) delays, 2 hours to \(Fmt.time(board.at, .current))").font(.body.weight(.bold))
+            let d = board.recent(board.departures), a = board.recent(board.arrivals)
+            if let d { side("Departures", d) }
+            if let a { side("Arrivals", a) }
+            if d == nil && a == nil { Text("Too few flights reported a time.").font(.subheadline).foregroundStyle(.secondary).padding(.top, 6) }
         }
         .detailCard()
-        .onAppear { if delay == nil { delay = DelayStats.savedAirport(iata) } }
     }
 
     private func side(_ title: String, _ s: AirportDelay.Side) -> some View {
         HStack(alignment: .bottom) {
             VStack(alignment: .leading, spacing: 3) {
-                Text(title).font(.caption).foregroundStyle(.secondary)
-                Text(s.word).font(.body.weight(.medium)).foregroundStyle(s.tone.color)
+                Text(title).font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
+                Text(s.word).font(.body.weight(.heavy)).foregroundStyle(s.tone.color)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             KV("Typical delay", "\(max(0, s.median))m")
@@ -148,7 +145,7 @@ struct UpdatesCard: View {
     var body: some View {
         let list = Array((f.updates ?? []).reversed())
         VStack(alignment: .leading, spacing: 4) {
-            Text("Updates").font(.title2.weight(.semibold))
+            Text("Updates").font(.title2.weight(.bold))
             Text(list.isEmpty ? "Gate, time and status changes appear here" : "\(list.count) update\(list.count == 1 ? "" : "s") for this flight")
                 .font(.subheadline).foregroundStyle(.secondary)
             ForEach(Array(list.prefix(all ? 40 : 4).enumerated()), id: \.offset) { _, u in
@@ -189,9 +186,9 @@ struct LeaveCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 16) {
-                Image(systemName: "car").font(.title2).frame(width: 32)
+                IconTile(symbol: "car.fill", color: .blue)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(f.leaveTime.map { "Leave by \(Fmt.time($0, f.dep.timeZone))" } ?? "Time to Leave").font(.body.weight(.medium))
+                    Text(f.leaveTime.map { "Leave by \(Fmt.time($0, f.dep.timeZone))" } ?? "Time to Leave").font(.body.weight(.semibold))
                     Text(detail).font(.subheadline).foregroundStyle(.secondary)
                 }
                 Spacer(minLength: 0)
@@ -248,7 +245,7 @@ struct FriendAvatar: View {
     var size: CGFloat = 46
     var body: some View {
         Text(FriendIntroSheet.initials(name.isEmpty ? "?" : name))
-            .font(.system(size: size * 0.35, weight: .bold, design: .rounded)).foregroundStyle(.white)
+            .font(.system(size: size * 0.35, weight: .heavy, design: .rounded)).foregroundStyle(.white)
             .frame(width: size, height: size).background(Color(hex: colorHex), in: .circle)
     }
 }
@@ -363,7 +360,7 @@ struct SharedFlightSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(name.map { "\($0)'s flight" } ?? "Shared flight").font(.title.weight(.bold))
+                Text(name.map { "\($0)'s flight" } ?? "Shared flight").font(.title.weight(.heavy))
                 Text("\(flight.airlineName) \(flight.number) • \(Fmt.date(flight.depSched, flight.dep.timeZone))").foregroundStyle(.secondary)
             }
             AircraftArt(model: flight.aircraftModel, tail: Color(hex: Airlines.find(flight.airline).color), airline: flight.airline).padding(.vertical, 6)
@@ -479,7 +476,7 @@ struct RouteSearchSheet: View {
         Button { clear(); results = nil; query = ""; focused = true } label: {
             VStack(alignment: .leading, spacing: 1) {
                 Text(label).font(.caption).foregroundStyle(.secondary)
-                Text(p?.iata ?? "—").font(.title2.weight(.semibold))
+                Text(p?.iata ?? "—").font(.title2.weight(.bold))
                 Text(p?.city ?? " ").font(.caption).foregroundStyle(.secondary).lineLimit(1)
             }
             .padding(12).frame(maxWidth: .infinity, alignment: .leading)
@@ -523,7 +520,7 @@ struct ImportExportRows: View {
                 ShareLink(item: url) { Label("Export CSV", systemImage: "square.and.arrow.up") }.foregroundStyle(.blue)
             }
             if busy { ProgressView() }
-            if let message { Text(message).fontWeight(.semibold).foregroundStyle(.primary) }
+            if let message { Text(message).fontWeight(.bold).foregroundStyle(.primary) }
         }
         .fileImporter(isPresented: $picking, allowedContentTypes: [.commaSeparatedText, .calendarEvent, .plainText, .text, .data]) { result in
             guard case .success(let url) = result else { return }
@@ -581,8 +578,8 @@ struct YearReviewView: View {
 
     private func big(_ value: String, _ label: String, _ sub: String? = nil) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(value).font(.system(size: 64, weight: .bold, design: .rounded)).lineLimit(2).minimumScaleFactor(0.4)
-            Text(label).font(.title2.weight(.semibold))
+            Text(value).font(.system(size: 64, weight: .heavy, design: .rounded)).lineLimit(2).minimumScaleFactor(0.4)
+            Text(label).font(.title2.weight(.bold))
             if let sub { Text(sub).font(.body).opacity(0.75) }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -640,7 +637,7 @@ struct YearReviewView: View {
                 HStack {
                     Text("\(String(year)) Year in Review").font(.headline)
                     Spacer()
-                    Button { dismiss() } label: { Image(systemName: "xmark").font(.system(size: 16, weight: .semibold)).frame(width: 40, height: 40) }
+                    Button { dismiss() } label: { Image(systemName: "xmark").font(.system(size: 16, weight: .bold)).frame(width: 40, height: 40) }
                         .accessibilityLabel("Close")
                 }
                 Spacer()
@@ -704,6 +701,7 @@ struct TripChecklist: View {
     private struct Item: Identifiable {
         var id: String
         var icon: String
+        var color: Color
         var title: String
         var detail: String
         var link: URL?
@@ -717,12 +715,12 @@ struct TripChecklist: View {
             : "Usually open now. Find \(Airlines.find(f.airline).name) check-in"
         let intl = Monitor.isInternational(f)
         return [
-            Item(id: "checkin", icon: "checkmark.seal", title: "Check In", detail: checkIn, link: opens > now ? nil : Monitor.checkInURL(f)),
-            Item(id: "id", icon: intl ? "book.closed" : "person.text.rectangle", title: intl ? "Passport" : "Photo ID",
+            Item(id: "checkin", icon: "checkmark.seal.fill", color: .blue, title: "Check In", detail: checkIn, link: opens > now ? nil : Monitor.checkInURL(f)),
+            Item(id: "id", icon: intl ? "book.closed.fill" : "person.text.rectangle.fill", color: .indigo, title: intl ? "Passport" : "Photo ID",
                  detail: intl ? "International flight" : "Domestic flight"),
-            Item(id: "pass", icon: "qrcode", title: "Boarding Pass", detail: "In your wallet or printed"),
-            Item(id: "bags", icon: "suitcase", title: "Bags Packed", detail: "Cabin and checked bags"),
-            Item(id: "leave", icon: "car", title: "Leave for the Airport",
+            Item(id: "pass", icon: "qrcode", color: .purple, title: "Boarding Pass", detail: "In your wallet or printed"),
+            Item(id: "bags", icon: "suitcase.fill", color: .orange, title: "Bags Packed", detail: "Cabin and checked bags"),
+            Item(id: "leave", icon: "car.fill", color: .teal, title: "Leave for the Airport",
                  detail: f.leaveTime.map { "Leave by \(Fmt.time($0, tz))" } ?? "Plan it in Time to Leave"),
         ]
     }
@@ -732,7 +730,7 @@ struct TripChecklist: View {
         let list = items
         VStack(alignment: .leading, spacing: 0) {
             HStack {
-                Text("Trip Checklist").font(.title2.weight(.semibold))
+                Text("Trip Checklist").font(.title2.weight(.bold))
                 Spacer()
                 Text("\(list.filter { done.contains($0.id) }.count) of \(list.count)").font(.subheadline).foregroundStyle(.secondary)
             }
@@ -746,9 +744,9 @@ struct TripChecklist: View {
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel(on ? "Done: \(item.title)" : item.title)
-                    Image(systemName: item.icon).frame(width: 24).foregroundStyle(.secondary)
+                    IconTile(symbol: item.icon, color: item.color, size: 32)
                     VStack(alignment: .leading, spacing: 1) {
-                        Text(item.title).strikethrough(on).foregroundStyle(on ? .secondary : .primary)
+                        Text(item.title).fontWeight(.semibold).strikethrough(on).foregroundStyle(on ? .secondary : .primary)
                         if let link = item.link, !on {
                             Link(item.detail, destination: link).font(.subheadline)
                         } else {
@@ -760,7 +758,7 @@ struct TripChecklist: View {
                 .padding(.vertical, 8)
                 .contentShape(.rect)
                 .onTapGesture { toggle(item.id) }
-                if item.id != list.last?.id { Divider().padding(.leading, 76) }
+                if item.id != list.last?.id { Divider().padding(.leading, 84) }
             }
         }
         .detailCard()

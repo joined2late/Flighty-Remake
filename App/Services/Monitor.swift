@@ -49,7 +49,7 @@ enum Monitor {
 
     /// Due for an automatic inbound lookup (2 units): from 8 hours before departure, every 90 minutes, every 45 in the last 3 hours.
     static func inboundDue(_ f: Flight, now: Date = .now) -> Bool {
-        guard f.source == .aerodatabox, f.archived != true, f.aircraftReg != nil,
+        guard f.isReal, f.archived != true, f.aircraftReg != nil,
               [.scheduled, .boarding].contains(f.phase(at: now)) else { return false }
         let untilDep = f.depTime.timeIntervalSince(now)
         guard untilDep > 15 * 60, untilDep < 8 * 3600 else { return false }
@@ -120,27 +120,29 @@ enum Monitor {
 
     // MARK: Departure airport
 
-    /// Delays at the departure airport, looked up once 2 to 4 hours before departure (6 units).
+    /// Delays at the departure airport, told once 2 to 4 hours before departure (2 units, shared with the airport page).
     static func airportDue(_ f: Flight, now: Date = .now) -> Bool {
         let untilDep = f.depTime.timeIntervalSince(now)
-        return f.source == .aerodatabox && f.notify && f.archived != true && f.phase(at: now) == .scheduled
+        return f.isReal && f.notify && f.archived != true && f.phase(at: now) == .scheduled
             && untilDep > 2 * 3600 && untilDep < 4 * 3600
             && !UserDefaults.standard.bool(forKey: "monitor.ap.\(f.id)")
-            && Quota.canSpend(.aerodatabox, manual: false, cost: DelayStats.cost)
+            && (AirportBoard.saved(f.dep.iata, hours: 1) != nil || Quota.canSpend(.aerodatabox, manual: false, cost: AirportBoard.cost))
     }
 
     static func checkAirport(_ f: Flight) async {
-        let found: AirportDelay?
-        do { found = try await DelayStats.airport(f.dep.iata) } catch {
-            // No connection: nothing was charged, so try again at the next refresh.
-            if !(error is URLError) { UserDefaults.standard.set(true, forKey: "monitor.ap.\(f.id)") }
-            return
+        let board: AirportBoard?
+        if let hit = AirportBoard.saved(f.dep.iata, hours: 1) { board = hit } else {
+            do { board = try await AirportBoard.load(f.dep) } catch {
+                // No connection: nothing was charged, so try again at the next refresh.
+                if !(error is URLError) { UserDefaults.standard.set(true, forKey: "monitor.ap.\(f.id)") }
+                return
+            }
         }
         UserDefaults.standard.set(true, forKey: "monitor.ap.\(f.id)")
-        guard let side = found?.dep, side.index >= 2 || side.cancelled >= 3 else { return }
-        var body = "\(side.index >= 2 ? "\(side.word) delays" : "Cancellations") at \(f.dep.iata) over the last two hours"
-        if side.median >= 5 { body += ", departures about \(Fmt.duration(Double(side.median) * 60)) late" }
-        if side.cancelled > 0 { body += ", \(side.cancelled) cancelled" }
+        guard let side = board.flatMap({ $0.recent($0.departures) }), side.tone != .green else { return }
+        var body = "\(side.word) delays at \(f.dep.iata) over the last two hours"
+        if side.median >= 5 { body += ", departures typically \(Fmt.duration(Double(side.median) * 60)) late" }
+        if side.cancelled > 0 { body += ", \(side.cancelled) of \(side.total) cancelled" }
         Notifications.post(f, "Delays at \(f.dep.city)", body + ".")
     }
 }

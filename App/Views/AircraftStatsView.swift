@@ -76,7 +76,7 @@ struct AircraftStatsView: View {
             HStack {
                 Button { dismiss() } label: { circle("xmark") }.accessibilityLabel("Close")
                 Spacer()
-                Text("Aircraft Stats").font(.system(size: 20, weight: .semibold))
+                Text("Aircraft Stats").font(.system(size: 20, weight: .bold))
                 Spacer()
                 ShareLink(item: summary(known, types)) { circle("square.and.arrow.up") }
             }
@@ -85,7 +85,7 @@ struct AircraftStatsView: View {
                 HStack(spacing: 4) {
                     ForEach(PassportPeriod.options(all)) { p in
                         Button { period = p } label: {
-                            Text(p.label).font(.system(size: 16, weight: .medium)).padding(.horizontal, 14).frame(height: 38)
+                            Text(p.label).font(.system(size: 16, weight: .semibold)).padding(.horizontal, 14).frame(height: 38)
                                 .background(period == p ? Color.white.opacity(0.4) : Color.clear, in: .capsule)
                         }
                         .buttonStyle(.plain)
@@ -109,13 +109,13 @@ struct AircraftStatsView: View {
     }
 
     private func circle(_ symbol: String) -> some View {
-        Image(systemName: symbol).font(.system(size: 16, weight: .semibold)).frame(width: 44, height: 44).background(Color.white.opacity(0.35), in: .circle)
+        Image(systemName: symbol).font(.system(size: 16, weight: .bold)).frame(width: 44, height: 44).background(Color.white.opacity(0.35), in: .circle)
     }
 
     private func mostFlown(_ first: TypeRow, _ types: [TypeRow]) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             Text("Most flown aircraft").font(.system(size: 17)).opacity(0.75).padding(.top, 26)
-            Text(first.model).font(.system(size: 44, weight: .light)).lineLimit(1).minimumScaleFactor(0.5)
+            Text(first.model).font(.system(size: 44, weight: .regular)).lineLimit(1).minimumScaleFactor(0.5)
             Text("\(Self.flights(first.flights.count)) • \(Fmt.duration(first.seconds))").font(.system(size: 17)).opacity(0.75)
             AircraftArt(model: first.flights[0].aircraftModel, tail: .white).padding(.top, 10)
             // The next two run off the right edge.
@@ -124,7 +124,7 @@ struct AircraftStatsView: View {
                     ForEach(Array(types.dropFirst().prefix(2))) { t in
                         VStack(alignment: .leading, spacing: 2) {
                             AircraftArt(model: t.flights[0].aircraftModel, tail: .white).frame(width: 220)
-                            Text(t.model).font(.system(size: 19, weight: .medium)).lineLimit(1)
+                            Text(t.model).font(.system(size: 19, weight: .semibold)).lineLimit(1)
                             Text(Self.flights(t.flights.count)).font(.subheadline).opacity(0.75)
                         }
                     }
@@ -138,7 +138,7 @@ struct AircraftStatsView: View {
     private func figure(_ label: String, _ value: String, _ detail: String?) -> some View {
         VStack(alignment: .leading, spacing: 1) {
             Text(label).font(.system(size: 13)).opacity(0.75).lineLimit(1).minimumScaleFactor(0.7)
-            Text(value).font(.system(size: 34, weight: .medium))
+            Text(value).font(.system(size: 34, weight: .semibold))
             if let detail { Text(detail).font(.system(size: 13)).opacity(0.75).lineLimit(1).minimumScaleFactor(0.7) }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -207,7 +207,7 @@ struct AircraftStatsView: View {
                 HStack(spacing: 12) {
                     AirlineBadge(code: t.flights[0].airline, size: 30)
                     VStack(alignment: .leading, spacing: 1) {
-                        Text(t.id).font(.system(size: 18, weight: .medium))
+                        Text(t.id).font(.system(size: 18, weight: .semibold))
                         Text(t.flights[0].aircraftModel ?? "").font(.system(size: 15)).foregroundStyle(.secondary)
                     }
                     Spacer()
@@ -261,7 +261,7 @@ struct AircraftStatsView: View {
     private func cell(_ label: String, _ value: String) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(label).font(.system(size: 12)).opacity(0.8).lineLimit(1).minimumScaleFactor(0.6)
-            Text(value).font(.system(size: 26, weight: .medium)).lineLimit(1).minimumScaleFactor(0.5)
+            Text(value).font(.system(size: 26, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.5)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -302,14 +302,14 @@ private struct DonutRow: View {
                 }
             }
             .frame(width: 112, height: 112)
-            .overlay { Text(title).font(.subheadline.weight(.medium)) }
+            .overlay { Text(title).font(.subheadline.weight(.semibold)) }
             VStack(alignment: .leading, spacing: 7) {
                 ForEach(rows.indices, id: \.self) { i in
                     HStack(spacing: 8) {
                         Circle().fill(Self.colors[i % Self.colors.count]).frame(width: 9, height: 9)
                         Text(rows[i].0).lineLimit(1).minimumScaleFactor(0.7)
                         Spacer()
-                        Text("\(Int((Double(rows[i].1) / Double(total) * 100).rounded()))%").fontWeight(.medium)
+                        Text("\(Int((Double(rows[i].1) / Double(total) * 100).rounded()))%").fontWeight(.semibold)
                         Text("\(rows[i].1)").foregroundStyle(.secondary).frame(minWidth: 20, alignment: .trailing)
                     }
                     .font(.subheadline)

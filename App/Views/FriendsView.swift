@@ -24,7 +24,7 @@ struct FriendsView: View {
             }) {
                 SheetHeader(title: "Friends", shareText: "Friends' flights") {
                     Menu { jumpMenu } label: {
-                        Image(systemName: "ellipsis").font(.system(size: 17, weight: .semibold)).frame(width: 30, height: 30)
+                        Image(systemName: "ellipsis").font(.system(size: 17, weight: .bold)).frame(width: 30, height: 30)
                     }
                     .buttonStyle(.glass)
                     .buttonBorderShape(.circle)
@@ -40,9 +40,9 @@ struct FriendsView: View {
                     }
                     Button { adding = true } label: {
                         HStack(spacing: 8) {
-                            Image(systemName: "plus").font(.system(size: 13, weight: .bold)).foregroundStyle(.white)
+                            Image(systemName: "plus").font(.system(size: 13, weight: .heavy)).foregroundStyle(.white)
                                 .frame(width: 26, height: 26).background(Color.blue, in: .circle)
-                            Text("Add Friend").font(.body.weight(.medium))
+                            Text("Add Friend").font(.body.weight(.semibold))
                         }
                     }
                     .buttonStyle(.plain).foregroundStyle(.blue)
@@ -65,7 +65,7 @@ struct FriendsView: View {
                                 HStack(spacing: 14) {
                                     FriendAvatar(name: fr.name, colorHex: fr.colorHex)
                                     VStack(alignment: .leading, spacing: 1) {
-                                        Text(fr.name).font(.body.weight(.semibold))
+                                        Text(fr.name).font(.body.weight(.bold))
                                         Text(fr.flight.map { "Last flight \($0.code) to \($0.arr.city)" } ?? "No flights yet").font(.subheadline).foregroundStyle(.secondary)
                                     }
                                     Spacer()
@@ -166,13 +166,13 @@ private struct FriendLead: View {
     var body: some View {
         VStack(spacing: 4) {
             Text(FriendIntroSheet.initials(friend.name))
-                .font(.system(size: 16, weight: .bold, design: .rounded))
+                .font(.system(size: 16, weight: .heavy, design: .rounded))
                 .foregroundStyle(.white)
                 .frame(width: 46, height: 46)
                 .background(Color(hex: friend.colorHex), in: .circle)
                 .overlay(alignment: .bottomTrailing) {
                     if airborne {
-                        Image(systemName: "airplane").font(.system(size: 10, weight: .bold))
+                        Image(systemName: "airplane").font(.system(size: 10, weight: .heavy))
                             .foregroundStyle(.primary)
                             .frame(width: 20, height: 20)
                             .background(Color(.systemBackground), in: .circle)
@@ -181,7 +181,7 @@ private struct FriendLead: View {
                     }
                 }
             Text((friend.name.split(separator: " ").first.map(String.init) ?? friend.name).uppercased())
-                .font(.system(size: 11, weight: .medium)).foregroundStyle(.secondary)
+                .font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary)
                 .lineLimit(1).minimumScaleFactor(0.7)
         }
     }
@@ -211,7 +211,7 @@ struct FriendIntroSheet: View {
                 HStack {
                     Spacer()
                     Button { dismiss() } label: {
-                        Image(systemName: "xmark").font(.system(size: 15, weight: .semibold)).frame(width: 30, height: 30)
+                        Image(systemName: "xmark").font(.system(size: 15, weight: .bold)).frame(width: 30, height: 30)
                     }
                     .buttonStyle(.glass)
                     .buttonBorderShape(.circle)
@@ -220,7 +220,7 @@ struct FriendIntroSheet: View {
                 globe
                     .frame(maxWidth: .infinity)
                     .frame(height: 320)
-                Text("Window Seat Friends").font(.system(size: 30, weight: .bold)).padding(.top, 4)
+                Text("Window Seat Friends").font(.system(size: 30, weight: .heavy)).padding(.top, 4)
                 Text("Follow the flights of friends and family. Their flights appear on your map and in Friends, and never count in your Passport.")
                     .font(.system(size: 18))
                     .padding(.top, 8).padding(.bottom, 18)
@@ -239,7 +239,7 @@ struct FriendIntroSheet: View {
                 if let error { Text(error).font(.subheadline).foregroundStyle(.red).padding(.top, 10) }
                 Button { Task { await save() } } label: {
                     Text(saving ? "Adding…" : "Continue")
-                        .font(.system(size: 18, weight: .semibold))
+                        .font(.system(size: 18, weight: .bold))
                         .foregroundStyle(.white)
                         .frame(maxWidth: .infinity).frame(height: 54)
                         .background(Color.blue, in: .capsule)
@@ -288,14 +288,14 @@ struct FriendIntroSheet: View {
     private func pin(_ name: String, _ hex: String) -> some View {
         VStack(spacing: 4) {
             Text(String(name.prefix(1)))
-                .font(.system(size: 22, weight: .bold, design: .rounded))
+                .font(.system(size: 22, weight: .heavy, design: .rounded))
                 .foregroundStyle(.white)
                 .frame(width: 64, height: 64)
                 .background(Color(hex: hex), in: .circle)
                 .overlay(Circle().stroke(.white, lineWidth: 4))
                 .shadow(color: .black.opacity(0.25), radius: 7, y: 6)
             Text(name.uppercased())
-                .font(.system(size: 10, weight: .bold))
+                .font(.system(size: 10, weight: .heavy))
                 .foregroundStyle(.black)
                 .padding(.horizontal, 4).padding(.vertical, 1)
                 .background(.white, in: .rect(cornerRadius: 4))
@@ -304,7 +304,7 @@ struct FriendIntroSheet: View {
 
     private func tag(_ text: String, bg: Color, fg: Color) -> some View {
         Text(text)
-            .font(.system(size: 12, weight: .bold))
+            .font(.system(size: 12, weight: .heavy))
             .foregroundStyle(fg)
             .padding(.horizontal, 7).padding(.vertical, 4)
             .background(bg, in: .rect(cornerRadius: 6))

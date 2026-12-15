@@ -83,7 +83,7 @@ struct LiveGatePill: View {
     var body: some View {
         HStack(spacing: 3) {
             Image(systemName: icon).font(.system(size: 10, weight: .heavy))
-            Text(text).font(.system(size: 13, weight: .bold, design: .rounded))
+            Text(text).font(.system(size: 13, weight: .heavy, design: .rounded))
         }
         .foregroundStyle(.black)
         .padding(.horizontal, 6).padding(.vertical, 2)
@@ -102,60 +102,38 @@ func liveDelayWord(_ minutes: Int) -> String {
 struct LiveLockScreenView: View {
     let f: Flight
     var body: some View {
-        let p = f.phase()
-        VStack(spacing: 8) {
+        let p = f.phase(), there = p.isAirborne || p == .landed
+        VStack(spacing: 10) {
             HStack(spacing: 8) {
-                AirlineBadge(code: f.airline, size: 24)
-                Text(f.compactCode).font(.subheadline.weight(.semibold))
+                AirlineBadge(code: f.airline, size: 26)
+                Text(f.code).font(.system(size: 16, weight: .heavy, design: .rounded))
+                StatusChip(minutes: there ? f.arrDelay : f.depDelay)
                 Spacer()
-                if let b = f.booking, !b.isEmpty {
-                    Text("#\(b)").font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
+                VStack(alignment: .trailing, spacing: 0) {
+                    liveCountdownText(f).font(.system(size: 22, weight: .heavy, design: .rounded)).monospacedDigit().multilineTextAlignment(.trailing).lineLimit(1).minimumScaleFactor(0.6)
+                    if p != .landed && p != .cancelled && p != .diverted {
+                        Text(p.isAirborne ? "until gate arrival" : p == .boarding ? "boarding, until departure" : "until departure").font(.system(size: 11, weight: .bold)).opacity(0.8)
+                    }
                 }
+                .frame(maxWidth: 150, alignment: .trailing)
             }
-            HStack(alignment: .firstTextBaseline, spacing: 6) {
-                Text(f.dep.iata).font(.system(size: 24, weight: .bold, design: .rounded))
-                Text(Fmt.time(f.depTime, f.dep.timeZone)).font(.subheadline.weight(.semibold))
-                    .foregroundStyle(Tone.forDelay(f.depDelay).color)
-                Spacer(minLength: 4)
-                Image(systemName: "airplane").font(.caption).foregroundStyle(.secondary)
-                Spacer(minLength: 4)
-                Text(Fmt.time(f.arrTime, f.arr.timeZone)).font(.subheadline.weight(.semibold))
-                    .foregroundStyle(Tone.forDelay(f.arrDelay).color)
-                Text(f.arr.iata).font(.system(size: 24, weight: .bold, design: .rounded))
-            }
-            .monospacedDigit()
-            HStack {
-                Text([f.depTerminal.map(Fmt.terminalShort), liveDelayWord(f.depDelay)].compactMap { $0 }.joined(separator: " • "))
-                Spacer()
-                Text([liveDelayWord(f.arrDelay), f.arrTerminal.map(Fmt.terminalShort)].compactMap { $0 }.joined(separator: " • "))
-            }
-            .font(.caption.weight(.medium)).foregroundStyle(.secondary).lineLimit(1)
-
-            if p.isAirborne {
+            HStack(spacing: 10) {
+                end(f.dep, f.depTime, .leading)
                 LiveProgress(f: f)
-                HStack(alignment: .firstTextBaseline) {
-                    liveCountdownText(f).font(.title3.weight(.bold)).monospacedDigit().foregroundStyle(liveTint(f))
-                    Text("UNTIL GATE ARRIVAL").font(.caption2.weight(.semibold)).kerning(0.5).foregroundStyle(.secondary)
-                    Spacer()
-                    if let g = f.arrGate { LiveGatePill(icon: "arrow.down.right", text: g) }
-                    if let b = f.baggage { LiveGatePill(icon: "suitcase.fill", text: b) }
-                }
-            } else if p == .scheduled || p == .boarding {
-                HStack {
-                    (Text(p == .boarding ? "Boarding • Departs in " : "Departs Gate in ") + liveCountdownText(f))
-                        .font(.subheadline.weight(.semibold)).monospacedDigit()
-                        .foregroundStyle(liveTint(f)).lineLimit(1).minimumScaleFactor(0.75)
-                    Spacer()
-                    if let g = f.depGate { LiveGatePill(icon: "figure.walk", text: g) }
-                }
-            } else {
-                HStack {
-                    LiveStatusText(f: f).font(.subheadline.weight(.semibold))
-                    Spacer()
-                    if let b = f.baggage { LiveGatePill(icon: "suitcase.fill", text: b) }
-                }
+                end(f.arr, f.arrTime, .trailing)
             }
+            DetailTiles(f: f)
         }
+        .foregroundStyle(.white)
+        .environment(\.colorScheme, .dark)
+    }
+
+    private func end(_ p: Place, _ t: Date, _ side: HorizontalAlignment) -> some View {
+        VStack(alignment: side, spacing: 0) {
+            Text(p.iata).font(.system(size: 24, weight: .heavy, design: .rounded))
+            Text(Fmt.time(t, p.timeZone)).font(.system(size: 13, weight: .heavy, design: .rounded)).monospacedDigit()
+        }
+        .fixedSize()
     }
 }
 
@@ -165,8 +143,8 @@ struct IslandLeading: View {
     let f: Flight
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(f.dep.iata).font(.system(size: 24, weight: .bold, design: .rounded))
-            Text(Fmt.time(f.depTime, f.dep.timeZone)).font(.caption.weight(.semibold))
+            Text(f.dep.iata).font(.system(size: 24, weight: .heavy, design: .rounded))
+            Text(Fmt.time(f.depTime, f.dep.timeZone)).font(.caption.weight(.bold))
                 .foregroundStyle(Tone.forDelay(f.depDelay).color)
         }
         .padding(.leading, 4)
@@ -177,8 +155,8 @@ struct IslandTrailing: View {
     let f: Flight
     var body: some View {
         VStack(alignment: .trailing, spacing: 2) {
-            Text(f.arr.iata).font(.system(size: 24, weight: .bold, design: .rounded))
-            Text(Fmt.time(f.arrTime, f.arr.timeZone)).font(.caption.weight(.semibold))
+            Text(f.arr.iata).font(.system(size: 24, weight: .heavy, design: .rounded))
+            Text(Fmt.time(f.arrTime, f.arr.timeZone)).font(.caption.weight(.bold))
                 .foregroundStyle(Tone.forDelay(f.arrDelay).color)
         }
         .padding(.trailing, 4)
@@ -190,7 +168,7 @@ struct IslandCenter: View {
     var body: some View {
         HStack(spacing: 6) {
             AirlineBadge(code: f.airline, size: 20)
-            Text(f.code).font(.caption.weight(.semibold))
+            Text(f.code).font(.caption.weight(.bold))
         }
     }
 }
@@ -201,7 +179,7 @@ struct IslandBottom: View {
         VStack(spacing: 6) {
             LiveProgress(f: f)
             HStack {
-                LiveStatusText(f: f).font(.footnote.weight(.semibold))
+                LiveStatusText(f: f).font(.footnote.weight(.bold))
                 Spacer()
                 Text(liveDetailLine(f)).font(.footnote).foregroundStyle(.secondary).lineLimit(1)
             }
@@ -217,7 +195,7 @@ struct IslandCompactLeading: View {
             Image(systemName: f.phase().isAirborne ? "arrow.down.right.circle.fill" : "arrow.up.right.circle.fill")
                 .foregroundStyle(liveTint(f))
             LiveCountdown(f: f)
-                .font(.caption.weight(.semibold))
+                .font(.caption.weight(.bold))
                 .foregroundStyle(liveTint(f))
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
@@ -233,7 +211,7 @@ struct IslandCompactTrailing: View {
         if let g = airborne ? f.arrGate : f.depGate {
             LiveGatePill(icon: airborne ? "arrow.down.right" : "figure.walk", text: g)
         } else {
-            Text(airborne ? f.arr.iata : f.dep.iata).font(.caption.weight(.bold))
+            Text(airborne ? f.arr.iata : f.dep.iata).font(.caption.weight(.heavy))
         }
     }
 }

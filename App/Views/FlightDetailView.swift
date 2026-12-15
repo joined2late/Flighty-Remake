@@ -74,11 +74,11 @@ struct FlightDetailView: View {
                 Text("\(f.code) • \(Fmt.date(f.depSched, f.dep.timeZone, "EEE, d MMM"))".uppercased())
                     .font(.subheadline).foregroundStyle(.secondary)
                 Text("\(f.dep.city) to \(f.arr.city)")
-                    .font(.title3.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.75)
+                    .font(.title3.weight(.bold)).lineLimit(1).minimumScaleFactor(0.75)
             }
             Spacer(minLength: 0)
             Button { dismiss() } label: {
-                Image(systemName: "xmark").font(.system(size: 16, weight: .semibold)).frame(width: 30, height: 30)
+                Image(systemName: "xmark").font(.system(size: 16, weight: .bold)).frame(width: 30, height: 30)
             }
             .buttonStyle(.glass).buttonBorderShape(.circle)
             .accessibilityLabel("Close")
@@ -137,19 +137,19 @@ struct FlightDetailView: View {
 
         if isMine, TripChecklist.fits(f, now: now) { TripChecklist(f: f, now: now) }
 
-        Text("Good to Know").font(.title2.weight(.bold)).padding(.top, 10)
+        Text("Good to Know").font(.title2.weight(.heavy)).padding(.top, 10)
         VStack(spacing: 12) {
-            AirportStatusCard(place: f.dep, delay: f.depDelay) { airport = f.dep }
+            AirportStatusCard(place: f.dep, delay: f.depDelay, live: f.isReal && f.isActive(at: now)) { airport = f.dep }
             WeatherCard(title: "Departure Weather", place: f.dep)
-            AirportStatusCard(place: f.arr, delay: f.arrDelay, arriving: true) { airport = f.arr }
+            AirportStatusCard(place: f.arr, delay: f.arrDelay, arriving: true, live: f.isReal && f.isActive(at: now)) { airport = f.arr }
             WeatherCard(title: "Arrival Weather", place: f.arr)
             if isMine, let c = connection(for: f) {
                 VStack(alignment: .leading, spacing: 8) {
                     HStack {
-                        Text("Connection Assistant").font(.body)
+                        Text("Connection Assistant").font(.body.weight(.bold))
                         Spacer()
                         Text(c.tone == .red ? "At Risk" : c.tone == .orange ? "Tight" : "Relaxed")
-                            .font(.body.weight(.semibold)).foregroundStyle(c.tone.color)
+                            .font(.body.weight(.bold)).foregroundStyle(c.tone.color)
                     }
                     Text("\(Fmt.duration(c.time)) at \(c.airport.iata) before \(c.outbound.code) to \(c.outbound.arr.city).")
                         .font(.subheadline).foregroundStyle(.secondary)
@@ -161,9 +161,9 @@ struct FlightDetailView: View {
             let shift = f.arr.timeZone.secondsFromGMT(for: f.arrTime) - f.dep.timeZone.secondsFromGMT(for: f.depTime)
             if shift != 0 {
                 HStack(spacing: 16) {
-                    Image(systemName: "clock.arrow.circlepath").font(.title2).frame(width: 32)
+                    IconTile(symbol: "clock.arrow.circlepath", color: .indigo)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("\(shift > 0 ? "+" : "-")\(Fmt.hours(abs(shift))) Hours Timezone Change").font(.body)
+                        Text("\(shift > 0 ? "+" : "-")\(Fmt.hours(abs(shift))) Hours Timezone Change").font(.body.weight(.semibold))
                         Text("\(Fmt.time(f.arrTime, f.arr.timeZone)) arrival is \(Fmt.time(f.arrTime, f.dep.timeZone)) \(f.dep.city) time")
                             .font(.subheadline).foregroundStyle(.secondary)
                     }
@@ -178,7 +178,7 @@ struct FlightDetailView: View {
         // Where's My Plane?
         VStack(alignment: .leading, spacing: 0) {
             VStack(alignment: .leading, spacing: 2) {
-                Text("Where's My Plane?").font(.title2.weight(.semibold)).foregroundStyle(.white)
+                Text("Where's My Plane?").font(.title2.weight(.bold)).foregroundStyle(.white)
                 Text(f.aircraftModel ?? "Aircraft not assigned yet").font(.title3).foregroundStyle(Color(red: 0.84, green: 0.91, blue: 1))
             }
             .padding([.horizontal, .top], 18)
@@ -187,7 +187,7 @@ struct FlightDetailView: View {
             VStack(alignment: .leading, spacing: 10) {
                 if let late = Monitor.inboundLate(f), let i = f.inbound {
                     Label("\(i.code) from \(i.from.city) is due at \(Fmt.time(i.arrTime, f.dep.timeZone)). With a normal turnaround this flight would leave about \(Fmt.duration(late)) late.", systemImage: "exclamationmark.triangle.fill")
-                        .font(.subheadline.weight(.medium)).foregroundStyle(.red)
+                        .font(.subheadline.weight(.semibold)).foregroundStyle(.red)
                 }
                 Text(f.aircraftReg.map { "Registration \($0)" } ?? "Registration not known yet")
                     .font(.subheadline).foregroundStyle(.secondary)
@@ -196,7 +196,7 @@ struct FlightDetailView: View {
                     Text("This Flight")
                     Spacer()
                     Text(f.depDelay >= 2 ? "\(Fmt.duration(Double(f.depDelay) * 60)) late" : "On Time")
-                        .fontWeight(.medium).foregroundStyle(f.depDelay >= 2 ? Color.red : Color.green)
+                        .fontWeight(.semibold).foregroundStyle(f.depDelay >= 2 ? Color.red : Color.green)
                 }
                 .padding(12)
                 .background(Color(.tertiarySystemFill), in: .rect(cornerRadius: 14, style: .continuous))
@@ -226,7 +226,7 @@ struct FlightDetailView: View {
                     Button {
                         Task { inbound = await InboundService.find(for: f); inboundLoaded = true }
                     } label: {
-                        Label("Find the plane flying in for this flight", systemImage: "binoculars").font(.subheadline.weight(.medium))
+                        Label("Find the plane flying in for this flight", systemImage: "binoculars").font(.subheadline.weight(.semibold))
                     }
                     .buttonStyle(.plain).foregroundStyle(.blue)
                 }
@@ -247,11 +247,11 @@ struct FlightDetailView: View {
             Button { withAnimation(.snappy) { timetableOpen.toggle() } } label: {
                 HStack {
                     VStack(alignment: .leading, spacing: 4) {
-                        Text("Detailed Timetable").font(.title2.weight(.semibold))
+                        Text("Detailed Timetable").font(.title2.weight(.bold))
                         Text("Scheduled, Estimated, Predicted and Actual").font(.subheadline).foregroundStyle(.secondary)
                     }
                     Spacer()
-                    Image(systemName: "chevron.down").font(.body.weight(.semibold)).foregroundStyle(.tertiary)
+                    Image(systemName: "chevron.down").font(.body.weight(.bold)).foregroundStyle(.tertiary)
                         .rotationEffect(.degrees(timetableOpen ? 180 : 0))
                 }
                 .contentShape(.rect)
@@ -269,7 +269,7 @@ struct FlightDetailView: View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 12) {
                 AirlineBadge(code: f.airline, size: 40)
-                Text(Airlines.find(f.airline).name).font(.title3.weight(.semibold))
+                Text(Airlines.find(f.airline).name).font(.title3.weight(.bold))
             }
             Grid(horizontalSpacing: 10, verticalSpacing: 10) {
                 GridRow {
@@ -295,7 +295,7 @@ struct FlightDetailView: View {
         let route = store.flights.filter { $0.id != f.id && $0.phase(at: now) != .cancelled && $0.dep.iata == f.dep.iata && $0.arr.iata == f.arr.iata && $0.arrTime < now }
             .sorted { $0.depTime > $1.depTime }
         VStack(alignment: .leading, spacing: 4) {
-            Text("My History on This Route").font(.title2.weight(.semibold))
+            Text("My History on This Route").font(.title2.weight(.bold))
             Text("\(f.dep.iata) → \(f.arr.iata)").font(.subheadline).foregroundStyle(.secondary)
             HStack {
                 KV("Flights", "\(route.count)")
@@ -330,7 +330,7 @@ struct FlightDetailView: View {
 
         if isMine {
             VStack(alignment: .leading, spacing: 10) {
-                Text("Notes").font(.title2.weight(.semibold))
+                Text("Notes").font(.title2.weight(.bold))
                 Divider()
                 TextField("Tap to Edit", text: Binding(get: { f.notes ?? "" }, set: { v in store.update(f.id) { $0.notes = v.isEmpty ? nil : v } }), axis: .vertical)
                     .lineLimit(4...10)
@@ -392,7 +392,7 @@ struct FlightDetailView: View {
                 }
                 Button(role: .destructive) { confirmDelete = true } label: { Label("Delete Flight", systemImage: "trash") }
             } label: {
-                Image(systemName: "ellipsis").font(.system(size: 20, weight: .semibold)).frame(width: 50, height: 50)
+                Image(systemName: "ellipsis").font(.system(size: 20, weight: .bold)).frame(width: 50, height: 50)
             }
             .buttonStyle(.glass).buttonBorderShape(.circle)
             Spacer()
@@ -472,7 +472,7 @@ struct TimelineRow: View {
         HStack(alignment: .top, spacing: 12) {
             VStack(spacing: 0) {
                 Image(systemName: event.symbol)
-                    .font(.system(size: 13, weight: .semibold))
+                    .font(.system(size: 13, weight: .bold))
                     .foregroundStyle(isPast ? Color.white : Color.secondary)
                     .frame(width: 30, height: 30)
                     .background(isPast ? AnyShapeStyle(Color.green) : AnyShapeStyle(.quaternary), in: Circle())
@@ -482,7 +482,7 @@ struct TimelineRow: View {
                 }
             }
             VStack(alignment: .leading, spacing: 1) {
-                Text(event.title).font(.subheadline.weight(.semibold)).foregroundStyle(isPast ? .primary : .secondary)
+                Text(event.title).font(.subheadline.weight(.bold)).foregroundStyle(isPast ? .primary : .secondary)
                 if !event.detail.isEmpty {
                     Text(event.detail).font(.caption).foregroundStyle(.secondary)
                 }
@@ -490,7 +490,7 @@ struct TimelineRow: View {
             .padding(.top, 5)
             Spacer()
             Text((event.isEstimate ? "~" : "") + Fmt.time(event.time, event.tz))
-                .font(.footnote.weight(.medium)).monospacedDigit()
+                .font(.footnote.weight(.semibold)).monospacedDigit()
                 .foregroundStyle(isPast ? .primary : .secondary)
                 .padding(.top, 6)
         }
@@ -509,16 +509,16 @@ struct BoardSide: View {
     var body: some View {
         let tone = Tone.forDelay(delay).color
         VStack(alignment: .leading, spacing: 2) {
-            Text(kind.uppercased()).font(.caption2.weight(.semibold)).kerning(0.6).foregroundStyle(.secondary)
-            Text(place.iata).font(.system(size: 32, weight: .semibold, design: .rounded))
+            Text(kind.uppercased()).font(.caption2.weight(.bold)).kerning(0.6).foregroundStyle(.secondary)
+            Text(place.iata).font(.system(size: 32, weight: .bold, design: .rounded))
             Text(place.city).font(.footnote).foregroundStyle(.secondary).lineLimit(1)
             Text(Fmt.time(time, place.timeZone))
-                .font(.system(size: 22, weight: .semibold, design: .rounded)).foregroundStyle(tone)
+                .font(.system(size: 22, weight: .bold, design: .rounded)).foregroundStyle(tone)
                 .monospacedDigit().padding(.top, 10)
             Text(Fmt.delay(delay) + (abs(delay) >= 2 ? " · was \(Fmt.time(sched, place.timeZone))" : ""))
-                .font(.caption.weight(.medium)).foregroundStyle(tone).lineLimit(1).minimumScaleFactor(0.75)
+                .font(.caption.weight(.semibold)).foregroundStyle(tone).lineLimit(1).minimumScaleFactor(0.75)
             Divider().opacity(0.5).padding(.vertical, 8)
-            Text(line1).font(.subheadline.weight(.semibold))
+            Text(line1).font(.subheadline.weight(.bold))
             Text(line2).font(.footnote).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.8)
         }
         .glassCard(radius: 26, padding: 16)
@@ -533,10 +533,10 @@ struct Tile: View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 4) {
                 if let symbol { Image(systemName: symbol).font(.caption2) }
-                Text(label).font(.caption.weight(.medium))
+                Text(label).font(.caption.weight(.semibold))
             }
             .foregroundStyle(.secondary)
-            Text(value).font(.system(size: 19, weight: .semibold, design: .rounded)).lineLimit(1).minimumScaleFactor(0.7)
+            Text(value).font(.system(size: 19, weight: .bold, design: .rounded)).lineLimit(1).minimumScaleFactor(0.7)
         }
         .glassCard(radius: 22, padding: 14)
     }
@@ -633,9 +633,9 @@ struct TimeBlock: View {
                 Image(systemName: arriving ? "arrow.down.right.circle.fill" : "arrow.up.right.circle.fill")
                     .foregroundStyle(time > now ? AnyShapeStyle(.secondary) : AnyShapeStyle(color))
                 Text("\(place.iata) • \(place.name)").lineLimit(1)
-                if onAirport != nil { Image(systemName: "chevron.right").font(.caption2.weight(.bold)).foregroundStyle(.tertiary) }
+                if onAirport != nil { Image(systemName: "chevron.right").font(.caption2.weight(.heavy)).foregroundStyle(.tertiary) }
             }
-            .font(.subheadline.weight(.semibold))
+            .font(.subheadline.weight(.bold))
             .foregroundStyle(.primary)
             }
             .buttonStyle(.plain)
@@ -645,7 +645,7 @@ struct TimeBlock: View {
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
                         Text(Fmt.time(time, place.timeZone))
-                            .font(.system(size: 42, weight: .semibold))
+                            .font(.system(size: 44, weight: .heavy, design: .rounded))
                             .monospacedDigit()
                             .foregroundStyle(color)
                             .lineLimit(1).minimumScaleFactor(0.6)
@@ -654,7 +654,7 @@ struct TimeBlock: View {
                                 .font(.footnote).strikethrough().foregroundStyle(.secondary)
                         }
                     }
-                    (Text(cancelled ? "Cancelled" : statusWord).foregroundStyle(color).fontWeight(.medium)
+                    (Text(cancelled ? "Cancelled" : statusWord).foregroundStyle(color).fontWeight(.semibold)
                      + Text(" • \(countdown)").foregroundStyle(.secondary))
                         .font(.footnote)
                         .lineLimit(1).minimumScaleFactor(0.7)
@@ -695,7 +695,7 @@ struct TimeBlock: View {
         var body: some View {
             Label(text, systemImage: icon)
                 .labelStyle(.titleAndIcon)
-                .font(.system(size: 17, weight: .bold, design: .rounded))
+                .font(.system(size: 17, weight: .heavy, design: .rounded))
                 .foregroundStyle(.black)
                 .padding(.horizontal, 9).padding(.vertical, 4)
                 .background(Color(hex: "#FFC81E"), in: .rect(cornerRadius: 9, style: .continuous))
@@ -716,7 +716,7 @@ struct BookingCodeCard: View {
                     Image(systemName: "ticket.fill").font(.title2)
                     Spacer()
                     if let code {
-                        Button { UIPasteboard.general.string = code } label: { Text("COPY").font(.caption.weight(.semibold)) }
+                        Button { UIPasteboard.general.string = code } label: { Text("COPY").font(.caption.weight(.bold)) }
                             .buttonStyle(.bordered).buttonBorderShape(.roundedRectangle(radius: 8)).controlSize(.mini).tint(.blue)
                     } else {
                         PasteButton(payloadType: String.self) { items in
@@ -776,14 +776,14 @@ struct ConnectionSteps: View {
                     Image(systemName: s.icon).frame(width: 22).foregroundStyle(.secondary)
                     Text(s.title).font(.subheadline)
                     Spacer()
-                    Text("~\(s.minutes)m").font(.subheadline.weight(.medium)).monospacedDigit().foregroundStyle(.secondary)
+                    Text("~\(s.minutes)m").font(.subheadline.weight(.semibold)).monospacedDigit().foregroundStyle(.secondary)
                 }
             }
             HStack {
-                Text("Estimated need").font(.subheadline.weight(.semibold))
+                Text("Estimated need").font(.subheadline.weight(.bold))
                 Spacer()
                 Text("~\(Fmt.duration(Double(need) * 60)) of \(Fmt.duration(Double(max(0, have)) * 60))")
-                    .font(.subheadline.weight(.semibold)).monospacedDigit()
+                    .font(.subheadline.weight(.bold)).monospacedDigit()
                     .foregroundStyle(have >= need + 20 ? Color.green : have >= need ? Color.orange : Color.red)
             }
             Text("Typical times, not live airport data.").font(.caption).foregroundStyle(.secondary)
@@ -800,7 +800,21 @@ extension View {
         self.padding(padding)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: 20, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).stroke(Color.primary.opacity(0.09), lineWidth: 1))
+            .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).stroke(Color.primary.opacity(0.1), lineWidth: 1.5))
+            .shadow(color: .black.opacity(0.07), radius: 8, y: 3)
+    }
+}
+
+/// A white symbol on a coloured tile, in front of a card's title.
+struct IconTile: View {
+    let symbol: String
+    var color: Color = .blue
+    var size: CGFloat = 38
+    var body: some View {
+        Image(systemName: symbol)
+            .font(.system(size: size * 0.46, weight: .bold)).foregroundStyle(.white)
+            .frame(width: size, height: size)
+            .background(color.gradient, in: .rect(cornerRadius: size * 0.28, style: .continuous))
     }
 }
 
@@ -814,14 +828,31 @@ struct StatusBox: View {
         let delay = (p == .landed || p.isAirborne) ? f.arrDelay : f.depDelay
         let tone: Tone = (p == .cancelled || p == .diverted) ? .red : Tone.forDelay(delay)
         let c = tone.color
-        VStack(alignment: .leading, spacing: 2) {
-            title(p, c).font(.title3.weight(.medium)).monospacedDigit()
-            Text(line(p)).font(.callout).foregroundStyle(.primary.opacity(0.85))
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 12) {
+                IconTile(symbol: symbol(p), color: c, size: 42)
+                VStack(alignment: .leading, spacing: 1) {
+                    title(p, c).font(.title3.weight(.bold)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.75)
+                    Text(line(p)).font(.callout.weight(.medium)).foregroundStyle(.secondary)
+                }
+            }
+            if p.isAirborne { FlightProgressBar(progress: f.progress(at: now), tint: c) }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 16).padding(.vertical, 13)
-        .background(c.opacity(0.1), in: .rect(cornerRadius: 18, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(c.opacity(0.35), lineWidth: 1))
+        .background(LinearGradient(colors: [c.opacity(0.2), c.opacity(0.08)], startPoint: .topLeading, endPoint: .bottomTrailing), in: .rect(cornerRadius: 20, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).stroke(c.opacity(0.45), lineWidth: 1.5))
+    }
+
+    private func symbol(_ p: Phase) -> String {
+        switch p {
+        case .cancelled: "xmark"
+        case .diverted: "arrow.triangle.branch"
+        case .landed: "checkmark"
+        case .boarding: "figure.walk"
+        case _ where p.isAirborne: "airplane"
+        default: "airplane.departure"
+        }
     }
 
     private func word(_ m: Int) -> String {
@@ -853,31 +884,54 @@ struct StatusBox: View {
     }
 }
 
-/// "● SYD ›   Normal Operations" for an airport on this flight.
+/// An airport on this flight and how it is running: on time, usual delay and cancellations, loaded by itself.
 struct AirportStatusCard: View {
     let place: Place
     let delay: Int
     var arriving = false
+    /// Past flights only show what is already saved.
+    var live = true
     let open: () -> Void
+    @State private var board: AirportBoard?
 
     var body: some View {
-        // What the airport itself reported in the last half hour, if it was looked up. Otherwise only this flight is known.
-        let side = DelayStats.savedAirport(place.iata).map { arriving ? $0.arr : $0.dep }
+        let list = board.map { arriving ? $0.arrivals : $0.departures } ?? []
+        let side = board?.recent(list)
         let tone = side?.tone ?? Tone.forDelay(delay)
         let text = side.map { $0.tone == .green ? "Normal Operations" : "\($0.word) Delays" } ?? (tone == .green ? "This flight is on time" : "Delays on this flight")
         Button(action: open) {
-            HStack(spacing: 10) {
-                Circle().fill(tone.color).frame(width: 12, height: 12)
-                    .background(Circle().fill(tone.color.opacity(0.22)).frame(width: 22, height: 22))
-                    .padding(.horizontal, 4)
-                Text(place.iata).font(.body.weight(.medium))
-                Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-                Spacer()
-                Text(text).font(.callout).foregroundStyle(.secondary)
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(spacing: 12) {
+                    IconTile(symbol: arriving ? "airplane.arrival" : "airplane.departure", color: tone.color)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text("\(place.iata) \(arriving ? "Arrivals" : "Departures")").font(.body.weight(.bold))
+                        Text(text).font(.subheadline.weight(.semibold)).foregroundStyle(tone.color)
+                    }
+                    Spacer()
+                    Image(systemName: "chevron.right").font(.footnote.weight(.bold)).foregroundStyle(.tertiary)
+                }
+                if let board {
+                    let s = board.score(list)
+                    if s.total > 0 {
+                        HStack {
+                            KV("On time", "\(s.percent(s.onTime))%")
+                            KV("Late 15m+", "\(s.percent(s.late))%")
+                            KV("Cancelled", "\(s.percent(s.cancelled))%")
+                        }
+                        ScoreBar(score: s)
+                        Text("\(s.total) flights in the \(AirportBoard.hoursBack) hours to \(Fmt.time(board.at, place.timeZone)) local time").font(.caption.weight(.medium)).foregroundStyle(.secondary)
+                    }
+                }
             }
             .detailCard()
         }
         .buttonStyle(.plain)
+        .task(id: place.iata) {
+            #if DEBUG
+            if ScreenshotMode.isOn { board = .sample(place); return }
+            #endif
+            board = live ? await AirportBoard.automatic(place) : AirportBoard.saved(place.iata)
+        }
     }
 }
 
@@ -890,9 +944,10 @@ struct WeatherCard: View {
 
     var body: some View {
         HStack(spacing: 16) {
-            Image(systemName: weather?.symbol ?? "cloud").symbolRenderingMode(.multicolor).font(.title2).frame(width: 32)
+            Image(systemName: weather?.symbol ?? "cloud.fill").symbolRenderingMode(.multicolor).font(.title3.weight(.bold)).frame(width: 38, height: 38)
+                .background(LinearGradient(colors: [Color(hex: "#1F5FB8"), Color(hex: "#5CA0E6")], startPoint: .top, endPoint: .bottom), in: .rect(cornerRadius: 11, style: .continuous))
             VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.body)
+                Text(title).font(.body.weight(.semibold))
                 Text(weather.map { "\($0.temperature(SharedStore.unit)) and \($0.summary.lowercased())\($0.age)" } ?? (loaded ? "Not available offline" : "Loading…"))
                     .font(.subheadline).foregroundStyle(.secondary)
             }
@@ -909,8 +964,8 @@ struct KV: View {
     init(_ k: String, _ v: String) { self.k = k; self.v = v }
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(k).font(.subheadline).foregroundStyle(.secondary)
-            Text(v).font(.body).lineLimit(1).minimumScaleFactor(0.7)
+            Text(k).font(.subheadline.weight(.medium)).foregroundStyle(.secondary)
+            Text(v).font(.body.weight(.bold)).lineLimit(1).minimumScaleFactor(0.7)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -1027,7 +1082,7 @@ struct BookingDetailsSheet: View {
         dismiss()
     }
 
-    private func label(_ t: String) -> some View { Text(t).font(.title3.weight(.semibold)).padding(.top, 12) }
+    private func label(_ t: String) -> some View { Text(t).font(.title3.weight(.bold)).padding(.top, 12) }
 
     private func chips(_ options: [String], _ value: Binding<String?>) -> some View {
         FlowChips(options: options, value: value)

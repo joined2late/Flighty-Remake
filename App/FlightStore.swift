@@ -264,7 +264,7 @@ final class FlightStore: ObservableObject {
         let soonest = (flights + friends.flatMap(\.flights)).compactMap { f -> Date? in
             guard let wait = FlightService.refreshInterval(for: f) else { return nil }
             // Checks get closer together 36, 24, 8 and 3 hours before departure, so don't sleep past the next of these.
-            let steps: [Date] = f.source == .aerodatabox ? [36.0, 24, 8, 3].map { f.depTime.addingTimeInterval(-$0 * 3600) }.filter { $0 > .now } : []
+            let steps: [Date] = f.isReal ? [36.0, 24, 8, 3].map { f.depTime.addingTimeInterval(-$0 * 3600) }.filter { $0 > .now } : []
             return ([f.updatedAt.addingTimeInterval(wait)] + steps).min()
         }.min()
         req.earliestBeginDate = max(Date.now.addingTimeInterval(15 * 60), soonest ?? .now.addingTimeInterval(3600))

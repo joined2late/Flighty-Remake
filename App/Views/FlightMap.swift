@@ -296,20 +296,20 @@ struct FlightMap: UIViewRepresentable {
 
         /// White plane as a bitmap: map annotations ignore a symbol's own colour.
         private static let planeImage: UIImage = {
-            let symbol = UIImage(systemName: "airplane", withConfiguration: UIImage.SymbolConfiguration(pointSize: 24, weight: .bold))!
+            let symbol = UIImage(systemName: "airplane", withConfiguration: UIImage.SymbolConfiguration(pointSize: 24, weight: .heavy))!
                 .withTintColor(.white, renderingMode: .alwaysOriginal)
             return UIGraphicsImageRenderer(size: symbol.size).image { _ in symbol.draw(at: .zero) }.withRenderingMode(.alwaysOriginal)
         }()
 
         /// Small plane with a dark label under it: airline logo and route.
         private static func otherPlane(_ p: NearbyPlane, turn: Double) -> UIImage {
-            let style: [NSAttributedString.Key: Any] = [.font: UIFont.systemFont(ofSize: 10, weight: .semibold), .foregroundColor: UIColor.white]
+            let style: [NSAttributedString.Key: Any] = [.font: UIFont.systemFont(ofSize: 10, weight: .bold), .foregroundColor: UIColor.white]
             let text = p.label as NSString, logo = AirlineLogos.shared.image(for: p.airline)
             let tw = ceil(text.size(withAttributes: style).width), lw: CGFloat = logo == nil ? 0 : 15
             let w = max(24, tw + lw + 10)
             return UIGraphicsImageRenderer(size: CGSize(width: w, height: 40)).image { ctx in
                 let g = ctx.cgContext
-                let symbol = UIImage(systemName: "airplane", withConfiguration: UIImage.SymbolConfiguration(pointSize: 13, weight: .bold))!.withTintColor(.white, renderingMode: .alwaysOriginal)
+                let symbol = UIImage(systemName: "airplane", withConfiguration: UIImage.SymbolConfiguration(pointSize: 13, weight: .heavy))!.withTintColor(.white, renderingMode: .alwaysOriginal)
                 g.saveGState()
                 g.setShadow(offset: CGSize(width: 0, height: 1), blur: 2, color: UIColor.black.withAlphaComponent(0.6).cgColor)
                 g.translateBy(x: w / 2, y: 9); g.rotate(by: (turn - 90) * .pi / 180)
@@ -324,7 +324,7 @@ struct FlightMap: UIViewRepresentable {
 
         /// Yellow gate number; your own gate is larger and blue.
         private static func gate(_ name: String, mine: Bool) -> UIImage {
-            let style: [NSAttributedString.Key: Any] = [.font: UIFont.systemFont(ofSize: mine ? 14 : 10, weight: .bold), .foregroundColor: mine ? UIColor.white : UIColor.black]
+            let style: [NSAttributedString.Key: Any] = [.font: UIFont.systemFont(ofSize: mine ? 14 : 10, weight: .heavy), .foregroundColor: mine ? UIColor.white : UIColor.black]
             let s = name as NSString, size = s.size(withAttributes: style)
             let box = CGSize(width: max(size.width + 8, size.height + 2), height: size.height + 3)
             return UIGraphicsImageRenderer(size: box).image { _ in
@@ -342,7 +342,7 @@ struct FlightMap: UIViewRepresentable {
                 UIColor.white.setFill(); g.fillEllipse(in: CGRect(x: 15, y: 1, width: 14, height: 14))
                 g.setShadow(offset: .zero, blur: 0)
                 UIColor(FlightMap.routeBlue).setFill(); g.fillEllipse(in: CGRect(x: 17.5, y: 3.5, width: 9, height: 9))
-                let style: [NSAttributedString.Key: Any] = [.font: UIFont.systemFont(ofSize: 11, weight: .bold), .foregroundColor: UIColor.white, .strokeColor: UIColor.black.withAlphaComponent(0.65), .strokeWidth: -3]
+                let style: [NSAttributedString.Key: Any] = [.font: UIFont.systemFont(ofSize: 11, weight: .heavy), .foregroundColor: UIColor.white, .strokeColor: UIColor.black.withAlphaComponent(0.65), .strokeWidth: -3]
                 let s = code as NSString, w = s.size(withAttributes: style).width
                 s.draw(at: CGPoint(x: 22 - w / 2, y: 17), withAttributes: style)
             }
@@ -350,8 +350,8 @@ struct FlightMap: UIViewRepresentable {
 
         /// White airport dot with a blue ring, then a blue "Sydney | SYD" label.
         private static func capsule(_ city: String, _ code: String, left: Bool) -> UIImage {
-            let big: [NSAttributedString.Key: Any] = [.font: UIFont.systemFont(ofSize: 13, weight: .medium), .foregroundColor: UIColor.white]
-            let small: [NSAttributedString.Key: Any] = [.font: UIFont.systemFont(ofSize: 11, weight: .semibold), .foregroundColor: UIColor.white]
+            let big: [NSAttributedString.Key: Any] = [.font: UIFont.systemFont(ofSize: 13, weight: .semibold), .foregroundColor: UIColor.white]
+            let small: [NSAttributedString.Key: Any] = [.font: UIFont.systemFont(ofSize: 11, weight: .bold), .foregroundColor: UIColor.white]
             let c = city as NSString, k = code as NSString
             let cw = ceil(c.size(withAttributes: big).width) + 14, kw = ceil(k.size(withAttributes: small).width) + 12
             let x0: CGFloat = left ? 0 : 22, dot: CGFloat = left ? cw + kw + 5 : 1
@@ -427,7 +427,7 @@ struct MapScaffold<Content: View>: View {
                     .opacity(stop == .full ? 0 : 1)
                 if connection.isOffline, stop != .full {
                     Label("Offline. Showing saved flights.", systemImage: "wifi.slash")
-                        .font(.footnote.weight(.semibold))
+                        .font(.footnote.weight(.bold))
                         .padding(.horizontal, 13).padding(.vertical, 8)
                         .glassEffect(.regular, in: .capsule)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -437,7 +437,7 @@ struct MapScaffold<Content: View>: View {
                     speedCapsule(position).padding(.top, geo.safeAreaInsets.top + 12)
                 }
                 if gates, stop != .full {
-                    Text("Gates © OpenStreetMap").font(.caption2.weight(.medium))
+                    Text("Gates © OpenStreetMap").font(.caption2.weight(.semibold))
                         .padding(.horizontal, 10).padding(.vertical, 5)
                         .glassEffect(.regular, in: .capsule)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -497,7 +497,7 @@ struct MapScaffold<Content: View>: View {
                 if let ft = p.altitudeFt { Label("\(Int((miles ? ft : ft * 0.3048).rounded()).formatted()) \(miles ? "FT" : "M")", systemImage: "arrow.up.and.down") }
             }
             .labelIconToTitleSpacing(4)
-            .font(.system(size: 13, weight: .semibold)).monospacedDigit()
+            .font(.system(size: 13, weight: .bold)).monospacedDigit()
             .padding(.horizontal, 13).padding(.vertical, 9)
             .glassEffect(.regular, in: .capsule)
         }
@@ -520,7 +520,7 @@ struct MapScaffold<Content: View>: View {
                     .glassEffect(.regular.tint(.blue.opacity(0.45)).interactive(), in: .circle)
             }
         }
-        .font(.system(size: 18, weight: .medium))
+        .font(.system(size: 18, weight: .semibold))
         .foregroundStyle(.primary)
         .buttonStyle(.plain)
         .padding(.trailing, 14)
@@ -537,7 +537,7 @@ struct MapScaffold<Content: View>: View {
             ForEach(["#7ed957", "#f5d000", "#ff9500", "#ff3b30"], id: \.self) { Circle().fill(Color(hex: $0)).frame(width: 9, height: 9) }
             Text("RainViewer").foregroundStyle(.secondary)
         }
-        .font(.caption2.weight(.semibold))
+        .font(.caption2.weight(.bold))
         .padding(.horizontal, 12).padding(.vertical, 7)
         .glassEffect(.regular, in: .capsule)
     }
@@ -603,11 +603,11 @@ struct SheetHeader<Extra: View>: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            Text(title).font(.largeTitle.weight(.bold)).lineLimit(1).minimumScaleFactor(0.7)
+            Text(title).font(.largeTitle.weight(.heavy)).lineLimit(1).minimumScaleFactor(0.7)
             Spacer(minLength: 8)
             extra()
             ShareLink(item: shareText) {
-                Image(systemName: "square.and.arrow.up").font(.system(size: 17, weight: .medium)).frame(width: 30, height: 30)
+                Image(systemName: "square.and.arrow.up").font(.system(size: 17, weight: .semibold)).frame(width: 30, height: 30)
             }
             .buttonStyle(.glass).buttonBorderShape(.circle)
             Menu {
@@ -618,7 +618,7 @@ struct SheetHeader<Extra: View>: View {
                     Button { openProfile(.settings) } label: { Label("Settings", systemImage: "gearshape") }
                 }
             } label: {
-                Image(systemName: "person.fill").font(.system(size: 18, weight: .semibold)).foregroundStyle(.white)
+                Image(systemName: "person.fill").font(.system(size: 18, weight: .bold)).foregroundStyle(.white)
                     .frame(width: 44, height: 44)
                     .background(LinearGradient(colors: [Color(red: 1, green: 0.42, blue: 0.42), Color(red: 0.76, green: 0.09, blue: 0.36)],
                                                startPoint: .topLeading, endPoint: .bottomTrailing), in: .circle)

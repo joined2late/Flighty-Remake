@@ -22,9 +22,9 @@ struct PassportCards: View {
             HStack {
                 Text(title)
                 Spacer()
-                Image(systemName: "chevron.right").font(.system(size: 13, weight: .semibold))
+                Image(systemName: "chevron.right").font(.system(size: 13, weight: .bold))
             }
-            .font(.system(size: 17, weight: .medium))
+            .font(.system(size: 17, weight: .semibold))
             .padding(.horizontal, 14)
             .frame(height: 48)
             .background(fill, in: .rect(cornerRadius: 12, style: .continuous))
@@ -41,12 +41,12 @@ struct PassportCards: View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .top) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("\(periodLabel.uppercased()) PASSPORT").font(.system(size: 21, weight: .medium)).kerning(0.6)
+                    Text("\(periodLabel.uppercased()) PASSPORT").font(.system(size: 21, weight: .semibold)).kerning(0.6)
                     Text("▭ PASSPORT • PASS • PASAPORTE").font(.system(size: 12)).kerning(0.8).opacity(0.75)
                 }
                 Spacer()
                 Button { openStats?(.flights) } label: {
-                    Image(systemName: "square.and.arrow.up").font(.system(size: 18, weight: .medium)).opacity(0.85)
+                    Image(systemName: "square.and.arrow.up").font(.system(size: 18, weight: .semibold)).opacity(0.85)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Share")
@@ -78,7 +78,7 @@ struct PassportCards: View {
     private func field(_ label: String, _ value: String, _ detail: String?) -> some View {
         VStack(alignment: .leading, spacing: 1) {
             Text(label).font(.system(size: 13)).opacity(0.75)
-            Text(value).font(.system(size: 34, weight: .medium)).lineLimit(1).minimumScaleFactor(0.5)
+            Text(value).font(.system(size: 34, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.5)
             if let detail { Text(detail).font(.system(size: 14)).opacity(0.75).lineLimit(1).minimumScaleFactor(0.7) }
         }
     }
@@ -88,8 +88,8 @@ struct PassportCards: View {
     private func delayCard(_ s: PassportNumbers) -> some View {
         let hours = s.lostMin >= 120
         return VStack(alignment: .leading, spacing: 0) {
-            Text(hours ? "\(Int((Double(s.lostMin) / 60).rounded()))" : "\(s.lostMin)").font(.system(size: 64, weight: .semibold))
-            Text(hours ? "hours lost from delays" : "minutes lost from delays").font(.system(size: 20, weight: .medium)).padding(.top, 6)
+            Text(hours ? "\(Int((Double(s.lostMin) / 60).rounded()))" : "\(s.lostMin)").font(.system(size: 64, weight: .bold))
+            Text(hours ? "hours lost from delays" : "minutes lost from delays").font(.system(size: 20, weight: .semibold)).padding(.top, 6)
             Text(s.late.isEmpty ? "No flight arrived 15m or more late" : "Delayed flights averaged \(Fmt.duration(Double(s.avgLate) * 60)) late")
                 .font(.system(size: 17)).opacity(0.75)
             statsButton("All Delay Stats", .delays)
@@ -108,8 +108,8 @@ struct PassportCards: View {
         let ink = dark ? Color(hex: "#e6e8ff") : Color(hex: "#26305a")
         let top = s.types.first
         return VStack(alignment: .leading, spacing: 0) {
-            Text("Most flown aircraft").font(.system(size: 20, weight: .medium))
-            Text(top.map { PassportNumbers.shortType($0.0) } ?? "None yet").font(.system(size: 38, weight: .light))
+            Text("Most flown aircraft").font(.system(size: 20, weight: .semibold))
+            Text(top.map { PassportNumbers.shortType($0.0) } ?? "None yet").font(.system(size: 38, weight: .regular))
                 .lineLimit(1).minimumScaleFactor(0.6).padding(.top, 2)
             Text(top.map { "\($0.1) flight\($0.1 == 1 ? "" : "s")" } ?? "No flights with a known aircraft yet.").font(.system(size: 17)).opacity(0.7)
             if let top {

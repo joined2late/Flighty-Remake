@@ -35,8 +35,6 @@ enum Keychain {
 }
 
 enum APIKey {
-    static let aviationstack = "aviationstack"
-    static let aerodatabox = "aerodatabox"
     static let openskyId = "opensky.id"
     static let openskySecret = "opensky.secret"
 }

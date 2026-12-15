@@ -17,12 +17,12 @@ struct ImportSheet: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     VStack(alignment: .leading, spacing: 12) {
-                        Text("Boarding Pass").font(.title3.weight(.semibold))
+                        Text("Boarding Pass").font(.title3.weight(.bold))
                         BoardingPassImport { id in dismiss(); open?(id) }
                     }
                     .detailCard()
                     VStack(alignment: .leading, spacing: 12) {
-                        Text("Flight History").font(.title3.weight(.semibold)).foregroundStyle(Color.primary)
+                        Text("Flight History").font(.title3.weight(.bold)).foregroundStyle(Color.primary)
                         ImportExportRows(export: false)
                     }
                     .font(.subheadline).foregroundStyle(Color.secondary)
@@ -57,7 +57,7 @@ struct BoardingPassImport: View {
             PhotosPicker(selection: $photo, matching: .images) { Label("Choose Photo or Screenshot", systemImage: "photo") }
             Button { picking = true } label: { Label("Choose PDF or Image File", systemImage: "doc") }
             if busy { ProgressView() }
-            if let message { Text(message).font(.subheadline.weight(.semibold)).foregroundStyle(Color.primary) }
+            if let message { Text(message).font(.subheadline.weight(.bold)).foregroundStyle(Color.primary) }
             ForEach(legs) { leg in
                 Divider()
                 row(leg)
@@ -130,12 +130,12 @@ struct BoardingPassImport: View {
             HStack(spacing: 12) {
                 AirlineBadge(code: leg.airline, size: 34)
                 VStack(alignment: .leading, spacing: 1) {
-                    Text("\(leg.airline) \(leg.number)  \(leg.from) → \(leg.to)").font(.body.weight(.semibold)).foregroundStyle(Color.primary)
+                    Text("\(leg.airline) \(leg.number)  \(leg.from) → \(leg.to)").font(.body.weight(.bold)).foregroundStyle(Color.primary)
                     Text(details(leg)).font(.subheadline).foregroundStyle(Color.secondary)
                 }
             }
             Button { Task { await add(leg) } } label: {
-                Text(busy ? "Adding…" : here == nil ? "Add Flight" : "Save Seat and Booking Code").font(.callout.weight(.semibold)).foregroundStyle(.white)
+                Text(busy ? "Adding…" : here == nil ? "Add Flight" : "Save Seat and Booking Code").font(.callout.weight(.bold)).foregroundStyle(.white)
                     .frame(maxWidth: .infinity).frame(height: 46).background(Color.blue, in: .capsule)
             }
             .disabled(busy)
@@ -195,12 +195,12 @@ private struct ScannerView: View {
         Scanner(found: found)
             .ignoresSafeArea()
             .overlay(alignment: .topLeading) {
-                Button { dismiss() } label: { Image(systemName: "xmark").font(.system(size: 16, weight: .semibold)).frame(width: 34, height: 34) }
+                Button { dismiss() } label: { Image(systemName: "xmark").font(.system(size: 16, weight: .bold)).frame(width: 34, height: 34) }
                     .buttonStyle(.glass).buttonBorderShape(.circle).accessibilityLabel("Close")
                     .padding(18)
             }
             .overlay(alignment: .bottom) {
-                Text("Point the camera at the barcode on your boarding pass").font(.subheadline.weight(.semibold))
+                Text("Point the camera at the barcode on your boarding pass").font(.subheadline.weight(.bold))
                     .padding(.horizontal, 16).padding(.vertical, 10).glassEffect(.regular, in: .capsule).padding(.bottom, 30)
             }
     }

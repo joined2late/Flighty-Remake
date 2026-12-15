@@ -65,10 +65,10 @@ struct PreviewGalleryView: View {
     private func widgets(_ entry: FlightEntry) -> some View {
         caption("Home Screen")
         HStack(spacing: 22) {
-            widgetBox(width: 170, height: 170) { NextFlightView(entry: entry, familyOverride: .systemSmall) }
+            widgetBox(entry.flight, width: 170, height: 170) { NextFlightView(entry: entry, familyOverride: .systemSmall) }
             widgetBox(width: 170, height: 170) { NextFlightView(entry: FlightEntry(date: .now, flight: nil, upcoming: []), familyOverride: .systemSmall) }
         }
-        widgetBox(width: 362, height: 170) { NextFlightView(entry: entry, familyOverride: .systemMedium) }
+        widgetBox(entry.flight, width: 362, height: 170) { NextFlightView(entry: entry, familyOverride: .systemMedium) }
         caption("Lock Screen")
         HStack(spacing: 14) {
             NextFlightView(entry: entry, familyOverride: .accessoryCircular)
@@ -82,7 +82,7 @@ struct PreviewGalleryView: View {
         .padding(12)
         .background(.black.opacity(0.25), in: .rect(cornerRadius: 20))
         NextFlightView(entry: entry, familyOverride: .accessoryInline)
-            .font(.subheadline.weight(.semibold))
+            .font(.subheadline.weight(.bold))
             .foregroundStyle(.white)
             .lineLimit(1)
         Text("The right-hand small widget shows what you see with no upcoming flights.")
@@ -92,7 +92,7 @@ struct PreviewGalleryView: View {
     @ViewBuilder
     private func large(_ entry: FlightEntry) -> some View {
         caption("Home Screen · large")
-        widgetBox(width: 362, height: 382) { UpcomingView(entry: entry) }
+        widgetBox(entry.upcoming.first, width: 362, height: 382) { UpcomingView(entry: entry) }
         caption("Empty")
         widgetBox(width: 362, height: 160) { UpcomingView(entry: FlightEntry(date: .now, flight: nil, upcoming: [])) }
     }
@@ -139,7 +139,8 @@ struct PreviewGalleryView: View {
         LiveLockScreenView(f: f)
             .padding(16)
             .frame(width: 362)
-            .background(.regularMaterial, in: .rect(cornerRadius: 24, style: .continuous))
+            .background { SkyBackground(f) }
+            .clipShape(.rect(cornerRadius: 24, style: .continuous))
     }
 
     // MARK: Helpers
@@ -151,17 +152,18 @@ struct PreviewGalleryView: View {
 
     private func caption(_ text: String) -> some View {
         Text(text.uppercased())
-            .font(.caption.weight(.semibold)).kerning(0.8)
+            .font(.caption.weight(.bold)).kerning(0.8)
             .foregroundStyle(.white.opacity(0.85))
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.top, 6)
     }
 
-    private func widgetBox<V: View>(width: CGFloat, height: CGFloat, @ViewBuilder _ content: () -> V) -> some View {
+    private func widgetBox<V: View>(_ f: Flight? = nil, width: CGFloat, height: CGFloat, @ViewBuilder _ content: () -> V) -> some View {
         content()
             .padding(16)
             .frame(width: width, height: height, alignment: .topLeading)
-            .background(.regularMaterial, in: .rect(cornerRadius: 24, style: .continuous))
+            .background { SkyBackground(f) }
+            .clipShape(.rect(cornerRadius: 24, style: .continuous))
     }
 
     /// A QF 11 at the chosen stage, with gate and baggage details filled in.

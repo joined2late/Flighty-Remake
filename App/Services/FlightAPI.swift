@@ -9,10 +9,18 @@ enum FlightAPIError: LocalizedError {
     case provider(String)
     case needsHTTP
 
+    /// True when another provider may still answer.
+    var canSwitch: Bool {
+        switch self {
+        case .noKey, .quota, .badKey, .rateLimited, .http: true
+        case .provider, .needsHTTP: false
+        }
+    }
+
     var errorDescription: String? {
         switch self {
         case .noKey: "Add a free flight data key to look up real flights."
-        case .quota(let s): "\(s.label) free limit reached for this month."
+        case .quota(let s): "\(s.label) free limit reached. Add a backup key to carry on now."
         case .badKey(let s): "\(s.label) rejected the API key. Check the key, and that its free plan is active."
         case .rateLimited(let s): "\(s.label) is rate limiting requests. Try again in a minute."
         case .http(let code): "Flight lookup failed (HTTP \(code))."
@@ -133,14 +141,14 @@ enum AviationStack {
         if let err = decoded?.error {
             switch err.code {
             case "invalid_access_key", "missing_access_key", "inactive_user": throw FlightAPIError.badKey(.aviationstack)
-            case "usage_limit_reached": Quota.set(.aviationstack, used: Quota.limit(.aviationstack)); throw FlightAPIError.quota(.aviationstack)
+            case "usage_limit_reached": APISpace.aviationstack.markFull(); throw FlightAPIError.quota(.aviationstack)
             case "https_access_restricted" where scheme == "https": throw FlightAPIError.needsHTTP
             case "rate_limit_reached": throw FlightAPIError.rateLimited(.aviationstack)
             default: throw FlightAPIError.provider(err.message ?? "AviationStack error")
             }
         }
         guard code == 200, let items = decoded?.data?.items else { throw FlightAPIError.http(code) }
-        Quota.record(.aviationstack)
+        APISpace.aviationstack.add(1)
         return items.compactMap { map($0, airline: airline, number: number) }
     }
 
@@ -226,16 +234,40 @@ enum AeroDataBox {
     struct Deg: Decodable { let deg: Double? }
     struct Dist: Decodable { let km: Double? }
 
+    private static let marketBase = "https://prod.api.market/api/v1/aedbx/aerodatabox"
+
+    /// Sends one request with the first key that still has enough left. A key that turns out to be used up or
+    /// rejected hands over to the next one. Nil when there is no data.
+    static func fetch(_ path: String, cost: Int) async throws -> Data? {
+        let spaces = Quota.spaces(.aerodatabox)
+        guard !spaces.isEmpty else {
+            if FlightService.hasKey(.airlabs) || FlightService.hasKey(.aviationstack) { throw FlightAPIError.provider("This needs a free AeroDataBox key.") }
+            throw FlightAPIError.noKey(.aerodatabox)
+        }
+        var last = FlightAPIError.quota(.aerodatabox)
+        for space in spaces where space.remaining >= cost {
+            guard let key = space.key else { continue }
+            var req = URLRequest(url: URL(string: (space == .market ? marketBase : "https://\(host)") + path)!)
+            if space == .market {
+                req.setValue(key, forHTTPHeaderField: "x-api-market-key")
+            } else {
+                req.setValue(key, forHTTPHeaderField: "X-RapidAPI-Key")
+                req.setValue(host, forHTTPHeaderField: "X-RapidAPI-Host")
+            }
+            await pace.wait()
+            let (data, resp) = try await URLSession.shared.data(for: req)
+            do { return try accept(resp, data, cost: cost, space: space) && !data.isEmpty ? data : nil } catch FlightAPIError.quota(let s) {
+                last = .quota(s)
+            } catch FlightAPIError.badKey(let s) {
+                last = .badKey(s)
+            }
+        }
+        throw last
+    }
+
     /// All legs of a flight number on a local departure date ("yyyy-MM-dd").
     static func search(airline: String, number: String, date: String) async throws -> [Flight] {
-        guard let key = Keychain.get(APIKey.aerodatabox) else { throw FlightAPIError.noKey(.aerodatabox) }
-        let url = URL(string: "https://\(host)/flights/number/\(airline)\(number)/\(date)?withAircraftImage=false&withLocation=true&dateLocalRole=Departure")!
-        var req = URLRequest(url: url)
-        req.setValue(key, forHTTPHeaderField: "X-RapidAPI-Key")
-        req.setValue(host, forHTTPHeaderField: "X-RapidAPI-Host")
-        await pace.wait()
-        let (data, resp) = try await URLSession.shared.data(for: req)
-        guard try accept(resp, data, cost: 2), !data.isEmpty else { return [] }
+        guard let data = try await fetch("/flights/number/\(airline)\(number)/\(date)?withAircraftImage=false&withLocation=true&dateLocalRole=Departure", cost: 2) else { return [] }
         guard let items = try? JSONDecoder().decode(Lossy<Item>.self, from: data).items else {
             throw FlightAPIError.provider("AeroDataBox sent an answer the app can't read. Try again later.")
         }
@@ -243,21 +275,26 @@ enum AeroDataBox {
     }
 
     /// Counts the units and turns errors into words. False when there is no data for this request.
-    private static func accept(_ resp: URLResponse, _ data: Data, cost: Int) throws -> Bool {
-        let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
+    private static func accept(_ resp: URLResponse, _ data: Data, cost: Int, space: APISpace) throws -> Bool {
+        let http = resp as? HTTPURLResponse
+        let code = http?.statusCode ?? 0
         let message = ((try? JSONSerialization.jsonObject(with: data)) as? [String: Any])?["message"] as? String
+        func count() {
+            space.add(cost)
+            // The provider's own number wins, because the same key may also be used in the browser.
+            if space == .rapid, let left = http?.value(forHTTPHeaderField: "x-ratelimit-api-units-remaining").flatMap({ Int($0) }) { space.setUsed(space.limit - left) }
+        }
         switch code {
-        case 200: Quota.recordAeroDataBox(resp, cost: cost); return true
-        case 204, 404: Quota.recordAeroDataBox(resp, cost: cost); return false
+        case 200: count(); return true
+        case 204, 404: count(); return false
         case 400: throw FlightAPIError.provider(message.map { "AeroDataBox: \($0)" } ?? "AeroDataBox has no flights for this date.")
-        case 401, 403:
-            // RapidAPI gives the same answer for a wrong key and for a key without the free plan.
-            if message?.localizedCaseInsensitiveContains("subscribed") == true { throw FlightAPIError.provider("RapidAPI says: not subscribed. Either this key isn't the X-RapidAPI-Key of the RapidAPI account that subscribed to the free Basic plan of AeroDataBox, or it was copied with a letter missing. A key from aerodatabox.com itself doesn't work here.") }
-            throw FlightAPIError.badKey(.aerodatabox)
+        case 402: space.markFull(); throw FlightAPIError.quota(.aerodatabox)
+        case 401, 403: throw FlightAPIError.badKey(.aerodatabox)
         case 429:
-            // The same code means "too fast" and "monthly units used up"; only the text tells them apart.
-            if message?.localizedCaseInsensitiveContains("month") == true {
-                Quota.set(.aerodatabox, used: Quota.limit(.aerodatabox))
+            // The same code means "too fast" and "used up"; only the text tells them apart.
+            let m = (message ?? "").lowercased()
+            if !m.contains("per second"), ["month", "quota", "units"].contains(where: { m.contains($0) }) {
+                space.markFull()
                 throw FlightAPIError.quota(.aerodatabox)
             }
             throw FlightAPIError.rateLimited(.aerodatabox)
@@ -277,17 +314,7 @@ enum AeroDataBox {
 
     /// Any other AeroDataBox request, as plain JSON. Returns nil when it has no data. Counts `cost` units.
     static func get(_ path: String, cost: Int) async throws -> Any? {
-        guard let key = Keychain.get(APIKey.aerodatabox) else {
-            if FlightService.hasKey(.aviationstack) { throw FlightAPIError.provider("This needs a free AeroDataBox key.") }
-            throw FlightAPIError.noKey(.aerodatabox)
-        }
-        guard Quota.canSpend(.aerodatabox, manual: true, cost: cost) else { throw FlightAPIError.quota(.aerodatabox) }
-        var req = URLRequest(url: URL(string: "https://\(host)\(path)")!)
-        req.setValue(key, forHTTPHeaderField: "X-RapidAPI-Key")
-        req.setValue(host, forHTTPHeaderField: "X-RapidAPI-Host")
-        await pace.wait()
-        let (data, resp) = try await URLSession.shared.data(for: req)
-        guard try accept(resp, data, cost: cost), !data.isEmpty else { return nil }
+        guard let data = try await fetch(path, cost: cost) else { return nil }
         return try JSONSerialization.jsonObject(with: data)
     }
 
@@ -507,5 +534,64 @@ enum KnownRoute {
             guard let code = a.iata, code.count == 3 else { return nil }
             return Airports.find(code) ?? makePlace(iata: code, name: a.name, city: a.location, lat: a.lat, lon: a.lon, tz: nil)
         }
+    }
+}
+
+// MARK: - AirLabs (free plan; the current flight of a flight number)
+
+enum AirLabs {
+    static func search(airline: String, number: String) async throws -> [Flight] {
+        guard let key = APISpace.airlabs.key else { throw FlightAPIError.noKey(.airlabs) }
+        var c = URLComponents(string: "https://airlabs.co/api/v9/flight")!
+        c.queryItems = [URLQueryItem(name: "flight_iata", value: "\(airline)\(number)"), URLQueryItem(name: "api_key", value: key)]
+        let (data, resp) = try await URLSession.shared.data(from: c.url!)
+        let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+        if let error = json?["error"] as? [String: Any] {
+            let code = ((error["code"] as? String) ?? "").lowercased()
+            if code.contains("api_key") { throw FlightAPIError.badKey(.airlabs) }
+            if code.contains("minute") || code.contains("hour") { throw FlightAPIError.rateLimited(.airlabs) }
+            if code.contains("limit") { APISpace.airlabs.markFull(); throw FlightAPIError.quota(.airlabs) }
+            APISpace.airlabs.add(1)
+            if code.contains("no_data") || code.contains("not_found") { return [] }
+            throw FlightAPIError.provider("AirLabs: \((error["message"] as? String) ?? "lookup failed").")
+        }
+        guard let x = json?["response"] as? [String: Any] else { throw FlightAPIError.http((resp as? HTTPURLResponse)?.statusCode ?? 0) }
+        APISpace.airlabs.add(1)
+        return await map(x, airline: airline, number: number).map { [$0] } ?? []
+    }
+
+    static func map(_ x: [String: Any], airline: String, number flightNumber: String) async -> Flight? {
+        func text(_ k: String) -> String? { (x[k] as? String)?.nilIfEmpty ?? (x[k] as? NSNumber)?.stringValue }
+        func number(_ k: String) -> Double? { (x[k] as? NSNumber)?.doubleValue ?? (x[k] as? String).flatMap { Double($0) } }
+        guard let d = text("dep_iata"), let a = text("arr_iata"),
+              let dep = await AirportDirectory.place(d), let arr = await AirportDirectory.place(a) else { return nil }
+        /// Times come as a Unix time, or as local airport time without seconds.
+        func time(_ k: String, _ tz: TimeZone) -> Date? {
+            if let t = number(k + "_ts"), t > 0 { return Date(timeIntervalSince1970: t) }
+            return text(k).flatMap { APIDate.wallClock($0.replacingOccurrences(of: " ", with: "T") + ($0.count == 16 ? ":00" : ""), tz: tz) }
+        }
+        guard let depSched = time("dep_time", dep.timeZone),
+              let arrSched = time("arr_time", arr.timeZone) ?? number("duration").map({ depSched.addingTimeInterval($0 * 60) }) else { return nil }
+        let status: FlightStatus = switch text("status") ?? "" {
+        case "scheduled": .scheduled
+        case "en-route", "active": .enroute
+        case "landed": .landed
+        case "cancelled": .cancelled
+        default: .unknown
+        }
+        var live: LivePosition?
+        if status == .enroute, let lat = number("lat"), let lon = number("lng") {
+            live = LivePosition(lat: lat, lon: lon, altitudeFt: number("alt").map { $0 * 3.28084 }, speedKt: number("speed").map { $0 * 0.539957 },
+                                heading: number("dir"), updated: number("updated").map { Date(timeIntervalSince1970: $0) } ?? .now, source: "airlabs")
+        }
+        return Flight(
+            id: flightId(airline, flightNumber, dep, depSched), airline: airline, number: flightNumber, dep: dep, arr: arr,
+            depSched: depSched, depEst: time("dep_estimated", dep.timeZone) ?? number("dep_delayed").map { depSched.addingTimeInterval($0 * 60) },
+            depActual: time("dep_actual", dep.timeZone),
+            arrSched: arrSched, arrEst: time("arr_estimated", arr.timeZone) ?? number("arr_delayed").map { arrSched.addingTimeInterval($0 * 60) },
+            arrActual: time("arr_actual", arr.timeZone),
+            depTerminal: text("dep_terminal"), depGate: text("dep_gate"), arrTerminal: text("arr_terminal"), arrGate: text("arr_gate"), baggage: text("arr_baggage"),
+            aircraftModel: text("model") ?? text("aircraft_icao"), aircraftReg: text("reg_number"), icao24: text("hex")?.lowercased(),
+            apiStatus: status, live: live, distanceKm: nil, source: .airlabs, updatedAt: .now)
     }
 }

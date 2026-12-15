@@ -108,7 +108,7 @@ struct CountryDot: View {
     var size: CGFloat = 32
     var body: some View {
         Text(code)
-            .font(.system(size: size * 0.34, weight: .bold, design: .rounded))
+            .font(.system(size: size * 0.34, weight: .heavy, design: .rounded))
             .foregroundStyle(.white)
             .frame(width: size, height: size)
             .background(Countries.color(code), in: .circle)
@@ -187,15 +187,15 @@ private struct FullStatsTop: View {
         VStack(alignment: .leading, spacing: 14) {
             HStack {
                 Button(action: close) {
-                    Image(systemName: "xmark").font(.system(size: 15, weight: .bold))
+                    Image(systemName: "xmark").font(.system(size: 15, weight: .heavy))
                         .frame(width: 44, height: 44).background(buttonFill, in: .circle)
                 }
                 .accessibilityLabel("Close")
                 Spacer()
-                Text(title).font(.system(size: 20, weight: .semibold)).lineLimit(1)
+                Text(title).font(.system(size: 20, weight: .bold)).lineLimit(1)
                 Spacer()
                 ShareLink(item: shareText) {
-                    Image(systemName: "square.and.arrow.up").font(.system(size: 17, weight: .semibold))
+                    Image(systemName: "square.and.arrow.up").font(.system(size: 17, weight: .bold))
                         .frame(width: 44, height: 44).background(buttonFill, in: .circle)
                 }
             }
@@ -244,7 +244,7 @@ struct StatsSection<Content: View>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack {
-                Text(title).font(.system(size: 22, weight: .semibold))
+                Text(title).font(.system(size: 22, weight: .bold))
                 Spacer()
                 ShareChip(text: share)
             }
@@ -260,7 +260,7 @@ struct StatsSection<Content: View>: View {
 /// Big number with an optional grey unit after it.
 func bigNumber(_ value: String, _ unit: String? = nil) -> some View {
     (Text(value) + Text(unit.map { " " + $0 } ?? "").font(.system(size: 42)).foregroundStyle(.secondary))
-        .font(.system(size: 56, weight: .semibold))
+        .font(.system(size: 56, weight: .bold))
         .kerning(-1)
         .lineLimit(1).minimumScaleFactor(0.5)
         .padding(.top, 10)
@@ -306,7 +306,7 @@ private struct RecordRow: View {
                 HStack(spacing: 12) {
                     AirlineBadge(code: f.airline, size: 30)
                     VStack(alignment: .leading, spacing: 1) {
-                        Text("\(f.dep.city) → \(f.arr.city)").font(.system(size: 18, weight: .medium)).lineLimit(1).minimumScaleFactor(0.8)
+                        Text("\(f.dep.city) → \(f.arr.city)").font(.system(size: 18, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.8)
                         Text("\(f.code) • \(Fmt.date(f.depSched, f.dep.timeZone, "d MMM yyyy"))").font(.system(size: 15)).foregroundStyle(.secondary)
                     }
                     Spacer(minLength: 8)
@@ -326,7 +326,7 @@ private func caption(_ t: String) -> some View {
 
 private func moreButton(_ expanded: Binding<Bool>) -> some View {
     Button(expanded.wrappedValue ? "Show Less" : "Show More") { withAnimation { expanded.wrappedValue.toggle() } }
-        .font(.system(size: 17, weight: .medium))
+        .font(.system(size: 17, weight: .semibold))
         .foregroundStyle(.blue)
         .padding(.top, 10)
 }
@@ -431,7 +431,7 @@ struct PassportStatsView: View {
             }
             .frame(maxWidth: .infinity)
             .padding(.vertical, 16)
-            Text("MY WINDOW SEAT PASSPORT").font(.system(size: 21, weight: .medium)).kerning(0.6)
+            Text("MY WINDOW SEAT PASSPORT").font(.system(size: 21, weight: .semibold)).kerning(0.6)
             Text("▭ PASSPORT • PASS • PASAPORTE").font(.system(size: 12)).kerning(0.8).opacity(0.7)
             Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 14) {
                 GridRow {
@@ -447,7 +447,7 @@ struct PassportStatsView: View {
                 }
             }
             .padding(.top, 16)
-            Text(mrz(s)).font(.system(size: 12, weight: .medium, design: .monospaced)).opacity(0.6)
+            Text(mrz(s)).font(.system(size: 12, weight: .semibold, design: .monospaced)).opacity(0.6)
                 .lineLimit(2).minimumScaleFactor(0.6)
                 .padding(.top, 14)
         }
@@ -461,7 +461,7 @@ struct PassportStatsView: View {
     private func heroField(_ label: String, _ value: String, _ size: CGFloat) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             Text(label).font(.system(size: 13)).opacity(0.7)
-            Text(value).font(.system(size: size, weight: .medium)).lineLimit(1).minimumScaleFactor(0.6)
+            Text(value).font(.system(size: size, weight: .semibold)).lineLimit(1).minimumScaleFactor(0.6)
         }
     }
 
@@ -485,7 +485,7 @@ struct PassportStatsView: View {
             }
             .font(.system(size: 18))
             HStack(spacing: 6) {
-                Text("FLIGHTS PER").font(.system(size: 15, weight: .bold)).kerning(0.4).padding(.trailing, 10)
+                Text("FLIGHTS PER").font(.system(size: 15, weight: .heavy)).kerning(0.4).padding(.trailing, 10)
                 ForEach(FlightsPerChartMode.allCases, id: \.self) { m in
                     Button(m.rawValue) { per = m }
                         .font(.system(size: 15))
@@ -522,7 +522,7 @@ struct PassportStatsView: View {
     }
 
     private func countLine(_ n: Int, _ label: String) -> some View {
-        (Text("\(n)").fontWeight(.medium) + Text(" " + label).foregroundStyle(.secondary))
+        (Text("\(n)").fontWeight(.semibold) + Text(" " + label).foregroundStyle(.secondary))
     }
 
     private func flightsPer(_ past: [Flight]) -> [(String, Int)] {
@@ -576,7 +576,7 @@ struct PassportStatsView: View {
                     .shadow(color: .black.opacity(0.25), radius: 3, y: 2)
                     .padding(.leading, 5)
                 Spacer()
-                Text("\(text)x \(label)").font(.system(size: 18, weight: .medium)).foregroundStyle(.white).padding(.trailing, 22)
+                Text("\(text)x \(label)").font(.system(size: 18, weight: .semibold)).foregroundStyle(.white).padding(.trailing, 22)
             }
         }
         .frame(height: 54)
@@ -590,9 +590,9 @@ struct PassportStatsView: View {
         let h = Int(s.seconds / 3600), m = Int(s.seconds.truncatingRemainder(dividingBy: 3600) / 60)
         let avg = s.flights.isEmpty ? 0 : s.seconds / Double(s.flights.count)
         return StatsSection(title: "Flight Time", share: "\(period.label): \(h)h \(m)m in the air") {
-            (Text("\(h)") + Text("h").font(.system(size: 34, weight: .regular)).foregroundStyle(.secondary)
-             + Text(" \(m)") + Text("m").font(.system(size: 34, weight: .regular)).foregroundStyle(.secondary))
-                .font(.system(size: 56, weight: .semibold))
+            (Text("\(h)") + Text("h").font(.system(size: 34, weight: .medium)).foregroundStyle(.secondary)
+             + Text(" \(m)") + Text("m").font(.system(size: 34, weight: .medium)).foregroundStyle(.secondary))
+                .font(.system(size: 56, weight: .bold))
                 .padding(.top, 10)
             Grid(alignment: .leading, horizontalSpacing: 20, verticalSpacing: 10) {
                 GridRow { kv("Days", String(format: "%.1f", s.seconds / 86_400)); kv("Weeks", String(format: "%.1f", s.seconds / 604_800)) }
@@ -610,7 +610,7 @@ struct PassportStatsView: View {
     private func kv(_ k: String, _ v: String) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             Text(k).font(.system(size: 15)).foregroundStyle(.secondary)
-            Text(v).font(.system(size: 26, weight: .medium))
+            Text(v).font(.system(size: 26, weight: .semibold))
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -635,7 +635,7 @@ struct PassportStatsView: View {
                 ForEach(Countries.regions, id: \.self) { r in
                     VStack(alignment: .leading, spacing: 0) {
                         Text(r).font(.system(size: 14)).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.8)
-                        Text("\(s.countries.filter { Countries.region($0.0) == r }.count)").font(.system(size: 22, weight: .medium))
+                        Text("\(s.countries.filter { Countries.region($0.0) == r }.count)").font(.system(size: 22, weight: .semibold))
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, 10).padding(.vertical, 8)
@@ -696,13 +696,13 @@ struct DelayReportView: View {
                 Spacer()
                 Text("\(period.label) Delay Report")
             }
-            .font(.system(size: 18, weight: .bold))
+            .font(.system(size: 18, weight: .heavy))
             .foregroundStyle(Color(hex: "#f5b942"))
             .padding(.bottom, 8)
             .overlay(alignment: .bottom) { Rectangle().fill(Self.amber).frame(height: 2) }
 
-            Text("\(pct)%").font(.system(size: 44, weight: .bold)).padding(.top, 22)
-            Text("My flights delayed").font(.system(size: 24, weight: .medium))
+            Text("\(pct)%").font(.system(size: 44, weight: .heavy)).padding(.top, 22)
+            Text("My flights delayed").font(.system(size: 24, weight: .semibold))
             Text("\(s.late.count) of my \(s.flights.count) flights arrived 15m or more late").font(.system(size: 16)).foregroundStyle(Self.soft)
 
             HStack(spacing: 8) {
@@ -711,12 +711,12 @@ struct DelayReportView: View {
                 }
             }
             .padding(.top, 14).padding(.bottom, 8)
-            Text("Lost to Delays").font(.system(size: 24, weight: .medium))
+            Text("Lost to Delays").font(.system(size: 24, weight: .semibold))
             Text(s.late.isEmpty ? "No delayed flights" : "Delayed flights averaged \(Fmt.duration(Double(s.avgLate) * 60)) late")
                 .font(.system(size: 16)).foregroundStyle(Self.soft)
 
             if let w = worst, w.arrDelay > 0 {
-                Text("Worst Delay").font(.system(size: 24, weight: .medium)).padding(.top, 24)
+                Text("Worst Delay").font(.system(size: 24, weight: .semibold)).padding(.top, 24)
                 HStack {
                     Text("\(w.arrDelay) MIN").foregroundStyle(Color(hex: "#c8c8c8"))
                     Spacer()
@@ -724,7 +724,7 @@ struct DelayReportView: View {
                     Spacer()
                     Text("\(w.dep.iata)-\(w.arr.iata)")
                 }
-                .font(.system(size: 22, weight: .semibold, design: .monospaced))
+                .font(.system(size: 22, weight: .bold, design: .monospaced))
                 .kerning(1)
                 .foregroundStyle(Self.amber)
                 .lineLimit(1).minimumScaleFactor(0.6)
@@ -735,12 +735,12 @@ struct DelayReportView: View {
 
             if let wa = worstAirline, wa.lost > 0 {
                 let a = Airlines.find(wa.code)
-                Text("Worst Airline").font(.system(size: 24, weight: .medium)).padding(.top, 24)
+                Text("Worst Airline").font(.system(size: 24, weight: .semibold)).padding(.top, 24)
                 Text("\(a.name) • \(Fmt.duration(Double(wa.lost) * 60)) late in total").font(.system(size: 16)).foregroundStyle(Self.soft)
                 HStack(spacing: 0) {
-                    Text(wa.code).font(.system(size: 20, weight: .bold)).padding(.leading, 12)
+                    Text(wa.code).font(.system(size: 20, weight: .heavy)).padding(.leading, 12)
                     Spacer()
-                    Text(Fmt.duration(Double(wa.lost) * 60)).font(.system(size: 20, weight: .bold))
+                    Text(Fmt.duration(Double(wa.lost) * 60)).font(.system(size: 20, weight: .heavy))
                         .padding(.horizontal, 12).frame(maxHeight: .infinity)
                         .background(Color(hex: "#c62828"))
                 }

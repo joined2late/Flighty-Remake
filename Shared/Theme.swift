@@ -43,7 +43,7 @@ struct AirlineBadge: View {
                 Circle().fill(Color(hex: a.color))
                 Circle().strokeBorder(.white.opacity(0.18), lineWidth: 1)
                 Text(a.iata)
-                    .font(.system(size: size * 0.36, weight: .bold, design: .rounded))
+                    .font(.system(size: size * 0.36, weight: .heavy, design: .rounded))
                     .foregroundStyle(Color(hex: a.text))
                     .minimumScaleFactor(0.6)
             }
@@ -64,11 +64,11 @@ struct FlightProgressBar: View {
     var body: some View {
         GeometryReader { geo in
             ZStack(alignment: .leading) {
-                Capsule().fill(.quaternary).frame(height: 4)
-                Capsule().fill(tint).frame(width: max(0, geo.size.width * progress), height: 4)
+                Capsule().fill(.quaternary).frame(height: 6)
+                Capsule().fill(tint).frame(width: max(0, geo.size.width * progress), height: 6)
                 if showPlane {
                     Image(systemName: "airplane")
-                        .font(.system(size: 13, weight: .semibold))
+                        .font(.system(size: 17, weight: .black))
                         .foregroundStyle(tint)
                         .offset(x: max(0, min(geo.size.width - 14, geo.size.width * progress - 7)))
                 }
