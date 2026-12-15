@@ -52,7 +52,7 @@ export function Friends({ friends, now, theme, onOpen }: {
         <button className={"fchip" + (sel === null ? " on2" : "")} style={{ height: 40, padding: "0 16px", fontSize: 17, background: "var(--field)" }} onClick={() => setJump(true)}>
           {sel ? friends.find((f) => f.id === sel)?.name.split(" ")[0] : "Everyone"}
         </button>
-        <button style={{ display: "inline-flex", alignItems: "center", gap: 8, color: "var(--blue)", fontSize: 17, fontWeight: 500, marginLeft: 6 }} onClick={() => setIntro(true)}>
+        <button style={{ display: "inline-flex", alignItems: "center", gap: 8, color: "var(--blue)", fontSize: 17, fontWeight: 600, marginLeft: 6 }} onClick={() => setIntro(true)}>
           <span style={{ width: 26, height: 26, borderRadius: 13, background: "var(--blue)", color: "#fff", display: "grid", placeItems: "center" }}><Plus size={14} /></span> Add Friend
         </button>
       </div>
@@ -272,14 +272,14 @@ export function Passport({ flights, now, settings, theme, onOpen }: {
           </div>
           <div className="pcard delays">
             <button className="pshare" onClick={() => setFull("delays")} aria-label="Share"><Share size={18} color="#fff" /></button>
-            <b style={{ font: "600 64px/1 -apple-system, system-ui, sans-serif" }}>{s.lostMin >= 120 ? Math.round(s.lostMin / 60) : s.lostMin}</b>
-            <div style={{ fontSize: 20, fontWeight: 500, marginTop: 6 }}>{s.lostMin >= 120 ? "hours lost from delays" : "minutes lost from delays"}</div>
+            <b style={{ font: "700 64px/1 -apple-system, 'Inter Variable', system-ui, sans-serif" }}>{s.lostMin >= 120 ? Math.round(s.lostMin / 60) : s.lostMin}</b>
+            <div style={{ fontSize: 20, fontWeight: 600, marginTop: 6 }}>{s.lostMin >= 120 ? "hours lost from delays" : "minutes lost from delays"}</div>
             <div style={{ opacity: 0.75, fontSize: 17 }}>{s.late.length ? `Delayed flights averaged ${fmtDuration(s.avgLate * 60000)} late` : "No flight arrived 15m or more late"}</div>
             <button className="pbtn" onClick={() => setFull("delays")}>All Delay Stats <Chevron size={13} /></button>
           </div>
           <div className="pcard aircraft">
-            <div style={{ fontSize: 20, fontWeight: 500 }}>Most flown aircraft</div>
-            <div style={{ font: "300 38px/1.1 -apple-system, system-ui, sans-serif", marginTop: 2 }}>{s.types[0] ? shortType(s.types[0][0]) : "None yet"}</div>
+            <div style={{ fontSize: 20, fontWeight: 600 }}>Most flown aircraft</div>
+            <div style={{ font: "300 38px/1.1 -apple-system, 'Inter Variable', system-ui, sans-serif", marginTop: 2 }}>{s.types[0] ? shortType(s.types[0][0]) : "None yet"}</div>
             <div style={{ fontSize: 17, opacity: 0.7 }}>{s.types[0] ? `${s.types[0][1]} flight${s.types[0][1] > 1 ? "s" : ""}` : "No flights with a known aircraft yet."}</div>
             {s.types[0] && <div style={{ margin: "8px -6px 0" }}><AircraftArt model={s.types[0][0]} tail="#ffffff" width={360} /></div>}
             <button className="pbtn" onClick={() => setFull("aircraft")}>All Aircraft Stats <Chevron size={13} /></button>
@@ -306,7 +306,7 @@ export function Passport({ flights, now, settings, theme, onOpen }: {
           <div className="pflist">
             {[...groups.entries()].map(([g, fs]) => (
               <div key={g}>
-                <div className="yr"><b style={{ fontWeight: 500 }}>{g}</b><span>{fs.length} FLIGHT{fs.length > 1 ? "S" : ""}</span></div>
+                <div className="yr"><b style={{ fontWeight: 600 }}>{g}</b><span>{fs.length} FLIGHT{fs.length > 1 ? "S" : ""}</span></div>
                 {fs.map((f) => (
                   <button key={f.id} className="pfr" onClick={() => onOpen(f.id)} style={compact ? { paddingTop: 6 } : undefined}>
                     <AirlineBadge code={f.airline} size={compact ? 22 : 30} />
@@ -420,22 +420,22 @@ function PassportStats({ flights, initial, years, units, onClose, onOpen }: { fl
           <MapView flights={past} now={Date.now()} bottomInset={20} style="history" theme="light" look="passport" />
         </div>
         <div className="flags">{s.countries.slice(0, 8).map(([cc]) => <span key={cc} style={{ background: "#5b2ce0" }}>{cc}</span>)}</div>
-        <div style={{ font: "500 21px/1.2 -apple-system, system-ui", letterSpacing: 0.6, marginTop: 10 }}>MY WINDOW SEAT PASSPORT</div>
+        <div style={{ font: "600 21px/1.2 -apple-system, 'Inter Variable', system-ui", letterSpacing: 0.6, marginTop: 10 }}>MY WINDOW SEAT PASSPORT</div>
         <div style={{ fontSize: 12, opacity: 0.7, letterSpacing: 0.8 }}>▭ PASSPORT • PASS • PASAPORTE</div>
         <div className="pcard" style={{ padding: 0, marginTop: 16 }}>
           <div className="pgrid" style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 14 }}>
-            <div><span style={{ fontSize: 13, opacity: 0.7 }}>FLIGHTS</span><b style={{ display: "block", font: "500 34px -apple-system" }}>{past.length}</b></div>
-            <div><span style={{ fontSize: 13, opacity: 0.7 }}>FLIGHT DISTANCE</span><b style={{ display: "block", font: "500 34px -apple-system" }}>{fmtDistance(s.km, units)}</b></div>
-            <div><span style={{ fontSize: 13, opacity: 0.7 }}>FLIGHT TIME</span><b style={{ display: "block", font: "500 28px -apple-system" }}>{hm(s.ms)}</b></div>
-            <div style={{ display: "flex", gap: 24 }}><div><span style={{ fontSize: 13, opacity: 0.7 }}>AIRPORTS</span><b style={{ display: "block", font: "500 28px -apple-system" }}>{s.airports.length}</b></div><div><span style={{ fontSize: 13, opacity: 0.7 }}>AIRLINES</span><b style={{ display: "block", font: "500 28px -apple-system" }}>{s.airlines.length}</b></div></div>
+            <div><span style={{ fontSize: 13, opacity: 0.7 }}>FLIGHTS</span><b style={{ display: "block", font: "600 34px -apple-system, 'Inter Variable', sans-serif" }}>{past.length}</b></div>
+            <div><span style={{ fontSize: 13, opacity: 0.7 }}>FLIGHT DISTANCE</span><b style={{ display: "block", font: "600 34px -apple-system, 'Inter Variable', sans-serif" }}>{fmtDistance(s.km, units)}</b></div>
+            <div><span style={{ fontSize: 13, opacity: 0.7 }}>FLIGHT TIME</span><b style={{ display: "block", font: "600 28px -apple-system, 'Inter Variable', sans-serif" }}>{hm(s.ms)}</b></div>
+            <div style={{ display: "flex", gap: 24 }}><div><span style={{ fontSize: 13, opacity: 0.7 }}>AIRPORTS</span><b style={{ display: "block", font: "600 28px -apple-system, 'Inter Variable', sans-serif" }}>{s.airports.length}</b></div><div><span style={{ fontSize: 13, opacity: 0.7 }}>AIRLINES</span><b style={{ display: "block", font: "600 28px -apple-system, 'Inter Variable', sans-serif" }}>{s.airlines.length}</b></div></div>
           </div>
         </div>
-        <div style={{ font: "500 12px ui-monospace, Menlo, monospace", opacity: 0.6, marginTop: 14, whiteSpace: "nowrap", overflow: "hidden" }}>{mrz}<br />ISSUED{localDate(Date.now(), "UTC").replace(/-/g, "")}{"<".repeat(30)}</div>
+        <div style={{ font: "600 12px ui-monospace, Menlo, monospace", opacity: 0.6, marginTop: 14, whiteSpace: "nowrap", overflow: "hidden" }}>{mrz}<br />ISSUED{localDate(Date.now(), "UTC").replace(/-/g, "")}{"<".repeat(30)}</div>
       </div>
 
       <Section title="Flights" onShare={() => share(`${past.length} flights`)}>
         <div className="bignum">{past.length}</div>
-        <div style={{ fontSize: 18, lineHeight: 1.5 }}><b style={{ fontWeight: 500 }}>{s.domestic}</b> <span className="sec">domestic</span><br /><b style={{ fontWeight: 500 }}>{past.length - s.domestic}</b> <span className="sec">international</span><br /><b style={{ fontWeight: 500 }}>{s.long}</b> <span className="sec">long haul</span></div>
+        <div style={{ fontSize: 18, lineHeight: 1.5 }}><b style={{ fontWeight: 600 }}>{s.domestic}</b> <span className="sec">domestic</span><br /><b style={{ fontWeight: 600 }}>{past.length - s.domestic}</b> <span className="sec">international</span><br /><b style={{ fontWeight: 600 }}>{s.long}</b> <span className="sec">long haul</span></div>
         <div style={{ display: "flex", alignItems: "center", gap: 6, marginTop: 16 }}>
           <b style={{ fontSize: 15, letterSpacing: 0.4, marginRight: 10 }}>FLIGHTS PER</b>
           {(["year", "month", "weekday"] as const).map((k) => <button key={k} className="sharechip" style={per === k ? {} : { background: "none", boxShadow: "none", color: "var(--sec)" }} onClick={() => setPer(k)}>{k[0].toUpperCase() + k.slice(1)}</button>)}
@@ -539,22 +539,22 @@ function DelayReport({ flights, initial, years, onClose }: { flights: Flight[]; 
     <div className="fs delay">
       <FsTop title="Delay Report" period={period} years={years} setPeriod={setPeriod} onClose={onClose} onShare={() => c.share(`${label} delay report: ${pct}% of my flights delayed`)} />
       <div className="hero">
-        <div style={{ display: "flex", justifyContent: "space-between", borderBottom: "2px solid #e0a03a", paddingBottom: 8, color: "#f5b942", fontSize: 18, fontWeight: 700, gap: 12 }}><span>Window Seat</span><span>{label} Delay Report</span></div>
-        <div style={{ font: "700 44px -apple-system", marginTop: 22 }}>{pct}%</div>
-        <div style={{ fontSize: 24, fontWeight: 500 }}>My flights delayed</div>
+        <div style={{ display: "flex", justifyContent: "space-between", borderBottom: "2px solid #e0a03a", paddingBottom: 8, color: "#f5b942", fontSize: 18, fontWeight: 800, gap: 12 }}><span>Window Seat</span><span>{label} Delay Report</span></div>
+        <div style={{ font: "800 44px -apple-system, 'Inter Variable', sans-serif", marginTop: 22 }}>{pct}%</div>
+        <div style={{ fontSize: 24, fontWeight: 600 }}>My flights delayed</div>
         <div style={{ color: "#ff8a80", fontSize: 16 }}>{s.late.length} of my {past.length} flights arrived 15m or more late</div>
         <div className="flap">{flapText.map((ch, i) => <span key={i} className={i < (lostH ? String(Math.round(s.lostMin / 60)).length : String(s.lostMin).length) ? "on" : ""}>{ch}</span>)}</div>
-        <div style={{ fontSize: 24, fontWeight: 500 }}>Lost to Delays</div>
+        <div style={{ fontSize: 24, fontWeight: 600 }}>Lost to Delays</div>
         <div style={{ color: "#ff8a80", fontSize: 16 }}>{s.late.length ? `Delayed flights averaged ${fmtDuration(s.avgLate * 60000)} late` : "No delayed flights"}</div>
         {worst && s.lateBy(worst) > 0 && (
           <>
-            <div style={{ fontSize: 24, fontWeight: 500, marginTop: 24 }}>Worst Delay</div>
+            <div style={{ fontSize: 24, fontWeight: 600, marginTop: 24 }}>Worst Delay</div>
             <div className="led"><span className="w">{s.lateBy(worst)} MIN</span><span>{worst.airline}{worst.number}</span><span>{worst.dep.iata}-{worst.arr.iata}</span></div>
           </>
         )}
         {worstAirline && worstAirline[1][2] > 0 && (
           <>
-            <div style={{ fontSize: 24, fontWeight: 500, marginTop: 24 }}>Worst Airline</div>
+            <div style={{ fontSize: 24, fontWeight: 600, marginTop: 24 }}>Worst Airline</div>
             <div style={{ color: "#ff8a80", fontSize: 16 }}>{airlineFor(worstAirline[0]).name} • {fmtDuration(worstAirline[1][2] * 60000)} late in total</div>
             <div className="wairline"><div className="bar" style={{ background: airlineFor(worstAirline[0]).color }}><em>{worstAirline[0]}</em><span>{fmtDuration(worstAirline[1][2] * 60000)}</span></div></div>
           </>

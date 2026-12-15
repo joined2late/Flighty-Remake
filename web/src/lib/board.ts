@@ -1,6 +1,6 @@
 import { airlineFor, parseFlightNumber } from "../data/airlines";
 import { airportFor } from "../data/airports";
-import { fetchBoard } from "./api";
+import { canSpendOnExtras, fetchBoard } from "./api";
 import { distanceKm } from "./geo";
 import type { Place } from "./types";
 
@@ -50,9 +50,32 @@ const KEY = "window-seat:boards";
 const all = (): Record<string, Board> => { try { return JSON.parse(localStorage.getItem(KEY) ?? "{}"); } catch { return {}; } };
 
 /** The last board loaded for this airport, if it is from the last 12 hours. */
-export function savedBoard(iata: string): Board | null {
+export function savedBoard(iata: string, hours = 12): Board | null {
   const b = all()[iata];
-  return b && Date.now() - b.at < 12 * 3_600_000 ? b : null;
+  return b && Date.now() - b.at < hours * 3_600_000 ? b : null;
+}
+
+const loading = new Map<string, Promise<Board | null>>();
+/** The listing without asking the user: what is saved from the last three hours, else a new one while there is plenty
+ *  left for tracking flights, else the older one. Two cards asking at once share one lookup. */
+export async function automaticBoard(p: Place): Promise<Board | null> {
+  const hit = savedBoard(p.iata, 3);
+  if (hit) return hit;
+  if (!canSpendOnExtras(BOARD_COST)) return savedBoard(p.iata);
+  const job = loading.get(p.iata) ?? loadBoard(p);
+  loading.set(p.iata, job);
+  try { return (await job) ?? savedBoard(p.iata); } catch { return savedBoard(p.iata); } finally { loading.delete(p.iata); }
+}
+
+export interface Delay { total: number; cancelled: number; median: number; tone: "green" | "orange" | "red"; word: string }
+/** The two hours before the listing was loaded. Null with fewer than three flights to judge by. */
+export function recentDelay(b: Board, list: BoardFlight[]): Delay | null {
+  const some = list.filter((f) => (f.cancelled || f.revised !== undefined) && f.sched <= b.at && f.sched > b.at - 2 * 3_600_000);
+  if (some.length < 3) return null;
+  const late = some.filter((f) => !f.cancelled).map((f) => Math.max(0, boardLate(f))).sort((x, y) => x - y);
+  const cancelled = some.filter((f) => f.cancelled).length, median = late[Math.floor(late.length / 2)] ?? 0, gone = cancelled / some.length;
+  const tone = median >= 45 || gone >= 0.2 ? "red" : median >= 15 || gone >= 0.08 ? "orange" : "green";
+  return { total: some.length, cancelled, median, tone, word: tone === "red" ? "Major" : tone === "orange" ? "Some" : "Normal" };
 }
 
 export async function loadBoard(p: Place): Promise<Board | null> {

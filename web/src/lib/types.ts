@@ -28,14 +28,14 @@ export interface LivePosition {
   speedKt?: number;
   track?: number;
   at: number;
-  source: "aerodatabox" | "aviationstack" | "estimate";
+  source: "aerodatabox" | "airlabs" | "aviationstack" | "estimate";
 }
 
 /** One line in a flight's Updates list. */
 export interface FlightUpdate { at: number; text: string; tone: "green" | "orange" | "red" | "blue" }
 
 /** Where a flight came from. "demo" is sample data; "manual" was typed in and never updates. */
-export type FlightSource = "demo" | "manual" | "aerodatabox" | "aviationstack";
+export type FlightSource = "demo" | "manual" | "aerodatabox" | "airlabs" | "aviationstack";
 
 export interface Flight {
   id: string;

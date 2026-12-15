@@ -123,7 +123,7 @@ struct AirportDelayCard: View {
         .detailCard()
     }
 
-    private func side(_ title: String, _ s: AirportDelay.Side) -> some View {
+    private func side(_ title: String, _ s: AirportDelay) -> some View {
         HStack(alignment: .bottom) {
             VStack(alignment: .leading, spacing: 3) {
                 Text(title).font(.subheadline.weight(.medium)).foregroundStyle(.secondary)

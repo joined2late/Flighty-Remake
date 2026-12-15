@@ -1,12 +1,13 @@
 import { useState, type ReactNode } from "react";
 import type { Flight, Settings } from "../lib/types";
 import { actions, isActive, useAppState } from "../lib/store";
-import { getKey, hasAnyKey, setKey, SOURCES, type LiveSource } from "../lib/api";
+import { hasAnyKey, keyIn, setKey, setUsed, SPACES, spaceState, used, type Space } from "../lib/api";
+import { AirportStatus, IconTile } from "./Parts";
 import { arrDelay, depDelay, delayTone, fmtTime, toneColor } from "../lib/flight";
 import { airportFor, findAirports, regionOf, REGIONS, type Airport } from "../data/airports";
 import { AirportCard } from "./Airport";
 import { Sheet, Switch } from "../components/UI";
-import { AirportDelayCard, ImportFlights } from "./More";
+import { ImportFlights } from "./More";
 import { Chevron, Icon } from "../components/Icons";
 
 /** Settings: grouped list with icons and chevrons (Alerts, Extensions, Customize, Manage, Help, Developer). */
@@ -64,27 +65,37 @@ export function Prefs({ settings, onClose, onPreview, toast }: { settings: Setti
   );
 }
 
-/** Free API keys and this month's usage. Keys stay in this browser and go only to their own provider. */
+/** The main key and three backup spaces, with the estimate of what is used. Keys stay in this browser and go only to their own provider. */
 function ApiKeys() {
-  const [keys, setKeys] = useState({ aerodatabox: getKey("aerodatabox"), aviationstack: getKey("aviationstack") });
-  const change = (s: LiveSource, v: string) => { setKey(s, v); setKeys({ ...keys, [s]: v }); };
+  const [, redraw] = useState(0);
+  const color = { "in use": "var(--green)", ready: "var(--blue)", "used up": "var(--orange)", empty: "var(--sec)" };
   return (
     <div style={{ padding: "16px 0 4px" }}>
-      {(Object.keys(SOURCES) as LiveSource[]).map((s) => (
-        <div key={s} style={{ marginBottom: 22 }}>
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", marginBottom: 8 }}>
-            <b style={{ fontSize: 17, fontWeight: 600 }}>{SOURCES[s].name}</b>
+      {(Object.keys(SPACES) as Space[]).map((s) => {
+        const x = SPACES[s], state = spaceState(s), n = used(s);
+        const word = { "in use": "In use", ready: "Ready as a backup", "used up": x.monthly ? "Used up until next month" : "Used up", empty: s === "aerodatabox" ? "No key" : "Empty" }[state];
+        return (
+          <div key={s} className="space">
+            <div className="gk">
+              <IconTile name={s === "aerodatabox" ? "bolt" : "swap"} color={color[state]} />
+              <div style={{ flex: 1 }}><b>{x.name}</b><span>{x.place} • <i style={{ color: color[state], fontStyle: "normal", fontWeight: 700 }}>{word}</i></span></div>
+            </div>
+            <div className="bfield" style={{ marginTop: 12 }}>
+              <Icon name="key" size={20} color="var(--sec)" />
+              <input type="password" autoComplete="off" spellCheck={false} style={{ textTransform: "none", fontSize: 17 }} aria-label={`${x.name} key`}
+                value={keyIn(s)} onChange={(e) => { setKey(s, e.target.value); redraw((v) => v + 1); }} placeholder="Paste your free key" />
+            </div>
+            {state !== "empty" && <>
+              <div className="meter"><i style={{ width: `${Math.min(100, (n / x.limit) * 100)}%`, background: color[state] }} /></div>
+              <div className="sec" style={{ fontSize: 13, marginTop: 6 }}>About {n} of {x.limit} used {x.monthly ? "this month" : "in total"}
+                {!x.monthly && n > 0 && <> • <button style={{ color: "var(--blue)" }} onClick={() => { setUsed(s, 0); redraw((v) => v + 1); }}>Start counting again</button></>}</div>
+            </>}
+            <div className="sec" style={{ fontSize: 14, marginTop: 8 }}>{x.detail} <a href={x.signup} target="_blank" rel="noreferrer" style={{ color: "var(--blue)" }}>Get a free key</a></div>
           </div>
-          <div className="bfield">
-            <Icon name="key" size={20} color="var(--sec)" />
-            <input type="password" autoComplete="off" spellCheck={false} style={{ textTransform: "none", fontSize: 17 }} aria-label={`${SOURCES[s].name} key`}
-              value={keys[s]} onChange={(e) => change(s, e.target.value)} placeholder="Paste your free key" />
-          </div>
-          <div className="sec" style={{ fontSize: 14, marginTop: 8 }}>{SOURCES[s].detail} <a href={SOURCES[s].signup} target="_blank" rel="noreferrer" style={{ color: "var(--blue)" }}>Get a free key</a></div>
-        </div>
-      ))}
+        );
+      })}
       <div className="sec" style={{ fontSize: 14 }}>
-        {hasAnyKey() ? `Searches use ${keys.aerodatabox ? "AeroDataBox" : "AviationStack"}. ` : "Without a key, search shows a flight's real route but not its times. "}
+        {hasAnyKey() ? "" : "Without a key, search shows a flight's real route but not its times. "}
         Keys are saved in this browser only and sent only to their provider.
       </div>
     </div>
@@ -160,7 +171,7 @@ export function Airports({ flights, now, onClose, onOpen }: { flights: Flight[];
       {rows.length === 0 && <div className="empty" style={{ paddingTop: 60 }}><b>No Airports Yet</b><span>Airports from your upcoming flights appear here.</span></div>}
       {issues.length > 0 && <><div className="apsec">Delays</div><div className="apsub">Airports where one of your flights is late</div>{issues.map(row)}</>}
       {ok.length > 0 && <><div className="apsec">For You</div><div className="apsub">Airports from your active flights</div>{ok.map(row)}</>}
-      {rows.length > 0 && <><div className="apsec">Airport Delays</div><div className="apsub">Every flight at your airports, from AeroDataBox</div><div className="stack">{rows.map(([k]) => <AirportDelayCard key={k} iata={k} />)}</div></>}
+      {rows.length > 0 && <><div className="apsec">Airport Delays</div><div className="apsub">Every flight at your airports, from AeroDataBox</div><div className="stack">{rows.map(([k]) => { const a = airportFor(k); return a && <AirportStatus key={k} pl={a} arriving={false} delay={0} live onOpen={() => setCard(a)} />; })}</div></>}
       </>}
       {card && <AirportCard ap={card} now={now} onClose={() => setCard(null)} />}
     </Sheet>

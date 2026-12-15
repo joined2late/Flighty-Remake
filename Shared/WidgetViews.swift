@@ -80,7 +80,7 @@ struct StatusChip: View {
             .font(.system(size: 11, weight: .heavy, design: .rounded))
             .foregroundStyle(.white).lineLimit(1)
             .padding(.horizontal, 7).padding(.vertical, 3)
-            .background(Color(hex: minutes >= 45 ? "#D92D20" : minutes >= 15 ? "#D9730D" : "#168A40"), in: .capsule)
+            .background(Color(hex: minutes >= 45 ? "#D92D20" : minutes >= 2 ? "#C2620A" : "#168A40"), in: .capsule)
     }
 }
 

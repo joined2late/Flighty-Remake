@@ -2,6 +2,8 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import App from "./App";
 import { AircraftArt } from "./components/AircraftArt";
+// Windows and Android have no San Francisco, so they get Inter (SIL Open Font License).
+import "@fontsource-variable/inter/index.css";
 import "./styles.css";
 import "./layout.css";
 

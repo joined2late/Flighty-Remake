@@ -5,7 +5,7 @@ import {
   fmtAgo,
 } from "../lib/flight";
 import { connections, demoInbound, groupTrips } from "../lib/extras";
-import { findInbound, isReal, keptDelay, type AirportDelay, SOURCES, type LiveSource, searchFlights } from "../lib/api";
+import { findInbound, isReal, SOURCES, type LiveSource, searchFlights } from "../lib/api";
 import { appleMapsAirport, appleMapsDirections } from "../lib/appleMaps";
 import { canPlanLeave, ForecastCard, LeaveCard, UpdatesCard } from "./More";
 import { shareLink } from "../lib/more";
@@ -18,6 +18,7 @@ import { airlineFor } from "../data/airlines";
 import { Chevron, Close, Icon, Share } from "../components/Icons";
 import { weatherAge, weatherAt, weatherColor, weatherIcon, weatherText, type Weather } from "../lib/weather";
 import { AirportCard } from "./Airport";
+import { AirportStatus, IconTile } from "./Parts";
 import { canChecklist, LastUpdated, TripChecklist } from "./Checklist";
 import { inboundLate } from "../lib/monitor";
 
@@ -199,31 +200,24 @@ export function Detail({ f, now, settings, theme, readOnly, onBack, onDelete, to
     </div>
   );
 
-  const apCard = (pl: Flight["dep"], w: Weather | null, arriving: boolean) => {
-    // What the airport itself reported in the last half hour, if it was looked up. Otherwise only this flight is known.
-    const known = keptDelay<AirportDelay>(`ap-${pl.iata}`, 0.5), side = known && (arriving ? known.arr : known.dep);
-    const tone = side ? (side.index >= 3.5 ? "red" : side.index >= 2 ? "orange" : "green") : delayTone(arriving ? arrDelay(f) : depDelay(f));
-    const text = side ? (tone === "green" ? "Normal Operations" : tone === "red" ? "Major Delays" : "Some Delays") : tone === "green" ? "This flight is on time" : "Delays on this flight";
-    return (<>
-      <Card onClick={() => setAp(pl)}>
-        <div className="aprow"><span className="dot" style={{ background: toneColor[tone] }} /><b style={{ fontWeight: 500 }}>{pl.iata}</b> <span className="sec">›</span>
-          <span className="r">{text}</span></div>
-      </Card>
+  const apCard = (pl: Flight["dep"], w: Weather | null, arriving: boolean) => (
+    <>
+      <AirportStatus key={pl.iata} pl={pl} arriving={arriving} delay={arriving ? arrDelay(f) : depDelay(f)} live={isReal(f) && arrTime(f) > now - 6 * HOUR} onOpen={() => setAp(pl)} />
       <Card>
         <div className="gk">
-          <span className="ic">{w ? <Icon name={weatherIcon(w)} size={28} color={weatherColor(w)} strokeWidth={2} /> : <Icon name="cloud" size={28} color="var(--ter)" />}</span>
+          <IconTile name={w ? weatherIcon(w) : "cloud"} color="linear-gradient(#1f5fb8, #5ca0e6)" />
           <div><b>{arriving ? "Arrival" : "Departure"} Weather</b><span>{w ? `${temp(w)} and ${weatherText(w.code)}${weatherAge(w)}` : wLoaded ? "Not available offline" : "Loading…"}</span></div>
         </div>
       </Card>
     </>
-  ); };
+  );
 
   return (
     <>
       <Scaffold flights={[f]} now={now} theme={theme} selectedId={f.id} onFit pinned={header} footer={footer}>
         <div className={`sbox ${status.tone === "red" ? "red" : status.tone === "orange" ? "orange" : ""}`}>
-          <b>{status.title}</b>
-          <div className="l2">{status.l2}</div>
+          <IconTile name={({ landed: "check", cancelled: "close", boarding: "walk", enroute: "takeoff", departed: "takeoff" } as Record<string, string>)[phase(f, now)] ?? "takeoff"} color={toneColor[status.tone]} size={42} />
+          <div style={{ minWidth: 0, flex: 1 }}><b>{status.title}</b><div className="l2">{status.l2}</div></div>
         </div>
         {block(false)}
         <div className="dmid"><Icon name="clock" size={15} /> {fmtDuration(total)} • {fmtDistance(km, units)}{overnight && <> • <Icon name="moon" size={14} /> Overnight</>}<span className="rule" /></div>
@@ -261,14 +255,14 @@ export function Detail({ f, now, settings, theme, readOnly, onBack, onDelete, to
           {apCard(f.arr, wArr, true)}
           {conn && (
             <Card>
-              <div style={{ display: "flex", justifyContent: "space-between", fontSize: 18 }}><span>Connection Assistant</span><b style={{ color: toneColor[conn.tone], fontWeight: 600 }}>{conn.tone === "red" ? "At Risk" : conn.tone === "orange" ? "Tight" : "Relaxed"}</b></div>
+              <div style={{ display: "flex", justifyContent: "space-between", fontSize: 18 }}><span>Connection Assistant</span><b style={{ color: toneColor[conn.tone], fontWeight: 700 }}>{conn.tone === "red" ? "At Risk" : conn.tone === "orange" ? "Tight" : "Relaxed"}</b></div>
               <div className="sec" style={{ fontSize: 16, marginTop: 6 }}>{fmtDuration(conn.time)} at {conn.airport.iata} before {conn.outbound.airline} {conn.outbound.number} to {conn.outbound.arr.city}. Typical transit needs {conn.inbound.dep.tz.split("/")[0] === conn.outbound.arr.tz.split("/")[0] ? "40m" : "1h 15m"}.</div>
             </Card>
           )}
           {diff !== 0 && (
             <Card>
               <div className="gk">
-                <span className="ic"><Icon name="history" size={26} /></span>
+                <IconTile name="history" color="#5856d6" />
                 <div><b>{diff > 0 ? "+" : "-"}{Math.abs(diff)} Hours Timezone Change</b>
                   <span>{fmtTime(arrTime(f), f.arr.tz)} arrival is {fmtTime(arrTime(f), f.dep.tz)} {f.dep.city} time</span></div>
               </div>
@@ -284,7 +278,7 @@ export function Detail({ f, now, settings, theme, readOnly, onBack, onDelete, to
           <div className="body">
             {(() => {
               const late = inboundLate(f, now), i = f.inbound;
-              return late && i ? <div style={{ color: "var(--red)", fontWeight: 600, fontSize: 15, marginBottom: 8 }}>{i.code} from {i.from.city} is due at {fmtTime(i.arrTime, f.dep.tz)}. With a normal turnaround this flight would leave about {fmtDuration(late)} late.</div> : null;
+              return late && i ? <div style={{ color: "var(--red)", fontWeight: 700, fontSize: 15, marginBottom: 8 }}>{i.code} from {i.from.city} is due at {fmtTime(i.arrTime, f.dep.tz)}. With a normal turnaround this flight would leave about {fmtDuration(late)} late.</div> : null;
             })()}
             <div className="reg">{f.aircraftReg ? `Registration ${f.aircraftReg}` : "Registration not known yet"}</div>
             <div className="inleg">
@@ -313,7 +307,7 @@ export function Detail({ f, now, settings, theme, readOnly, onBack, onDelete, to
                 <>
                   <div className="k">{k}</div>
                   <div className="v"><span>Scheduled</span>{typeof s === "number" ? fmtTime(s, tz) : s}</div>
-                  <div className="v"><span>{actual ? "Actual" : "Estimated"}</span><b style={{ fontWeight: 400, color: good ? "var(--gtext)" : "var(--orange)" }}>{typeof e === "number" ? fmtTime(e, tz) : e}</b></div>
+                  <div className="v"><span>{actual ? "Actual" : "Estimated"}</span><b style={{ fontWeight: 500, color: good ? "var(--gtext)" : "var(--orange)" }}>{typeof e === "number" ? fmtTime(e, tz) : e}</b></div>
                 </>
               );
               const predicted = (t: number | undefined, tz: string, known: boolean) => t !== undefined && !known && <><div className="k" /><div className="v" /><div className="v"><span>Predicted</span>{fmtTime(t, tz)}</div></>;

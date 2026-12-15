@@ -4,6 +4,7 @@ import { actions } from "../lib/store";
 import { checkInHours, checkInOpens, checkInUrl, isInternational } from "../lib/monitor";
 import { airlineFor } from "../data/airlines";
 import { Card } from "../components/UI";
+import { IconTile } from "./Parts";
 import { Icon } from "../components/Icons";
 
 /** How old the flight's data is. */
@@ -23,14 +24,14 @@ export const canChecklist = (f: Flight, now: number) => ["scheduled", "boarding"
 export function TripChecklist({ f, now }: { f: Flight; now: number }) {
   const opens = checkInOpens(f), tz = f.dep.tz, intl = isInternational(f);
   const leave = f.leave ? depTime(f) - (f.leave.buffer + f.leave.drive) * 60_000 : null;
-  const items: { id: string; icon: string; title: string; detail: string; link?: string }[] = [
-    { id: "checkin", icon: "check", title: "Check In",
+  const items: { id: string; icon: string; color: string; title: string; detail: string; link?: string }[] = [
+    { id: "checkin", icon: "check", color: "#0a84ff", title: "Check In",
       detail: opens > now ? `Usually opens ${fmtDate(opens, tz, { weekday: "short" })} ${fmtTime(opens, tz)}, ${checkInHours(f.airline)}h before` : `Usually open now. Find ${airlineFor(f.airline).name} check-in`,
       link: opens > now ? undefined : checkInUrl(f) },
-    { id: "id", icon: intl ? "passport" : "wallet", title: intl ? "Passport" : "Photo ID", detail: intl ? "International flight" : "Domestic flight" },
-    { id: "pass", icon: "ticket", title: "Boarding Pass", detail: "In your wallet or printed" },
-    { id: "bags", icon: "bag", title: "Bags Packed", detail: "Cabin and checked bags" },
-    { id: "leave", icon: "car", title: "Leave for the Airport", detail: leave ? `Leave by ${fmtTime(leave, tz)}` : "Plan it in Time to Leave" },
+    { id: "id", icon: intl ? "passport" : "wallet", color: "#5856d6", title: intl ? "Passport" : "Photo ID", detail: intl ? "International flight" : "Domestic flight" },
+    { id: "pass", icon: "ticket", color: "#af52de", title: "Boarding Pass", detail: "In your wallet or printed" },
+    { id: "bags", icon: "bag", color: "#ff9500", title: "Bags Packed", detail: "Cabin and checked bags" },
+    { id: "leave", icon: "car", color: "#30b0c7", title: "Leave for the Airport", detail: leave ? `Leave by ${fmtTime(leave, tz)}` : "Plan it in Time to Leave" },
   ];
   const done = new Set(f.checklist ?? []);
   const toggle = (id: string) => {
@@ -52,9 +53,9 @@ export function TripChecklist({ f, now }: { f: Flight; now: number }) {
               style={{ width: 26, height: 26, flex: "none", borderRadius: 13, display: "grid", placeItems: "center", border: on ? "none" : "2px solid var(--ter)", background: on ? "var(--green)" : "none", color: "#fff" }}>
               {on && <Icon name="check" size={16} strokeWidth={3} />}
             </button>
-            <Icon name={x.icon as never} size={20} color="var(--sec)" />
+            <IconTile name={x.icon} color={x.color} size={32} />
             <div style={{ flex: 1, minWidth: 0, cursor: "pointer" }} onClick={() => toggle(x.id)}>
-              <div style={{ fontSize: 17, textDecoration: on ? "line-through" : undefined, color: on ? "var(--sec)" : undefined }}>{x.title}</div>
+              <div style={{ fontSize: 17, fontWeight: 650, textDecoration: on ? "line-through" : undefined, color: on ? "var(--sec)" : undefined }}>{x.title}</div>
               {x.link && !on
                 ? <a href={x.link} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()} style={{ color: "var(--blue)", fontSize: 14 }}>{x.detail}</a>
                 : <div className="sec" style={{ fontSize: 14 }}>{x.detail}</div>}

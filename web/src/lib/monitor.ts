@@ -3,7 +3,8 @@ import { arrTime, depDelay, depTime, fmtDate, fmtDuration, fmtTime, phase } from
 import { airportFor } from "../data/airports";
 import { airlineFor } from "../data/airlines";
 import { connections } from "./extras";
-import { airportDelays, findInbound, getKey } from "./api";
+import { findInbound, getKey, isReal } from "./api";
+import { automaticBoard, recentDelay, savedBoard } from "./board";
 import { changes, notify } from "./more";
 
 // Same checks as the iPhone app (App/Services/Monitor.swift). Real data only; nothing here guesses a delay.
@@ -66,7 +67,7 @@ export function dayBefore(old: Flight, next: Flight, now = Date.now()): boolean 
 const INB = "window-seat:inbound-check";
 /** Due for an automatic inbound lookup (2 units): from 8 hours before departure, every 90 minutes, every 45 in the last 3 hours. */
 function inboundDue(f: Flight, now: number): boolean {
-  if (f.source !== "aerodatabox" || f.archived || !f.aircraftReg || !getKey("aerodatabox") || !["scheduled", "boarding"].includes(phase(f, now))) return false;
+  if (!isReal(f) || f.archived || !f.aircraftReg || !getKey("aerodatabox") || !["scheduled", "boarding"].includes(phase(f, now))) return false;
   const until = depTime(f) - now;
   if (until < 15 * 60_000 || until > 8 * HOUR) return false;
   // Another aircraft was assigned: what is known about the old one says nothing any more.
@@ -96,13 +97,12 @@ export async function runMonitors(flights: Flight[], save: (id: string, patch: P
   }
   for (const f of flights) {
     const until = depTime(f) - now;
-    if (f.source !== "aerodatabox" || f.archived || f.notify === false || phase(f, now) !== "scheduled" || until < 2 * HOUR || until > 4 * HOUR || !getKey("aerodatabox")) continue;
+    if (!isReal(f) || f.archived || f.notify === false || phase(f, now) !== "scheduled" || until < 2 * HOUR || until > 4 * HOUR || !getKey("aerodatabox")) continue;
     if (alreadyTold(`${f.id}-apdelay`)) continue;
-    const d = await airportDelays(f.dep.iata, false).catch(() => null);
-    const s = d?.dep;
-    if (!s || (s.index < 2 && s.cancelled < 3)) continue;
-    const word = s.index >= 3.5 ? "Major delays" : s.index >= 2 ? "Some delays" : "Cancellations";
-    notify(`${code(f)} · Delays at ${f.dep.city}`, `${word} at ${f.dep.iata} over the last two hours${s.median >= 5 ? `, departures about ${fmtDuration(s.median * 60_000)} late` : ""}${s.cancelled ? `, ${s.cancelled} cancelled` : ""}.`);
+    const board = savedBoard(f.dep.iata, 1) ?? await automaticBoard(f.dep);
+    const s = board && recentDelay(board, board.departures);
+    if (!s || s.tone === "green") continue;
+    notify(`${code(f)} · Delays at ${f.dep.city}`, `${s.word} delays at ${f.dep.iata} over two hours${s.median >= 5 ? `, departures typically ${fmtDuration(s.median * 60_000)} late` : ""}${s.cancelled ? `, ${s.cancelled} of ${s.total} cancelled` : ""}.`);
   }
   // Paired by planned times, so a pair stays a pair when the first one is now expected to land after the second one leaves.
   const list = flights.filter((f) => !f.archived && arrTime(f) > now && f.apiStatus !== "cancelled").sort((a, b) => a.depSched - b.depSched);

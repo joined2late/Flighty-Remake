@@ -3,7 +3,7 @@ import type { Flight } from "../lib/types";
 import { AIRLINES, airlineFor, parseFlightNumber, type Airline } from "../data/airlines";
 import { AIRPORTS, airportFor, findAirports, loadAirports, type Airport } from "../data/airports";
 import { buildFlight, localDate, place, zonedToUtc } from "../lib/demo";
-import { getKey, knownRoute, NoKeyError, searchFlights, searchRoute, SOURCES } from "../lib/api";
+import { knownRoute, NoKeyError, searchFlights, searchRoute, SOURCES, currentSource } from "../lib/api";
 import { AirlineBadge } from "../components/AirlineBadge";
 import { Card, FlightCard, Sheet } from "../components/UI";
 import { Chevron, Close, Icon } from "../components/Icons";
@@ -143,7 +143,7 @@ export function AddFlight({ now, recent, onClose, onAdd, onKeys, initialRoute, t
     })();
   }, [searchKey]);
   const results = found.flights;
-  const source = getKey("aerodatabox") ? SOURCES.aerodatabox.name : SOURCES.aviationstack.name;
+  const source = SOURCES[currentSource() ?? "aerodatabox"].name;
 
   const field = (() => {
     if (step.k === "date" || step.k === "results") {
@@ -292,7 +292,7 @@ export function AddFlight({ now, recent, onClose, onAdd, onKeys, initialRoute, t
       {step.k === "import" && (
         <div className="stack">
           <PassImport recent={recent} onAdd={(f) => onAdd(f, false)} onManual={(leg) => setStep({ k: "manual", from: leg.from, to: leg.to, date: leg.day, code: leg.airline + leg.number, pass: leg })} />
-          <Card><div style={{ fontSize: 20, fontWeight: 600, marginBottom: 8 }}>Flight History</div><ImportFlights toast={toast} exporting={false} /></Card>
+          <Card><div style={{ fontSize: 20, fontWeight: 700, marginBottom: 8 }}>Flight History</div><ImportFlights toast={toast} exporting={false} /></Card>
           <button className="bigbtn" style={{ background: "var(--field)", color: "var(--label)" }} onClick={() => setStep({ k: "query" })}>Back to Search</button>
         </div>
       )}
@@ -354,7 +354,7 @@ function PassImport({ recent, onAdd, onManual }: { recent: Flight[]; onAdd: (f: 
   const pick = (label: string, icon: string, camera: boolean) => <label><Icon name={icon} size={17} /> {label}<input type="file" accept="image/*" {...(camera ? { capture: "environment" as const } : {})} style={{ display: "none" }} onChange={(e) => { read(e.target.files?.[0]); e.target.value = ""; }} /></label>;
   return (
     <Card>
-      <div style={{ fontSize: 20, fontWeight: 600, marginBottom: 8 }}>Boarding Pass</div>
+      <div style={{ fontSize: 20, fontWeight: 700, marginBottom: 8 }}>Boarding Pass</div>
       <span className="sec">The barcode holds the flight, date, seat and booking code. It is read in this browser.</span>
       <div className="optchips">{pick("Choose Photo or Screenshot", "ticket", false)}{pick("Use Camera", "camera", true)}</div>
       {busy && <div className="sec" style={{ marginTop: 12 }}>Reading…</div>}

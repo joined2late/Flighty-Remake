@@ -10,24 +10,38 @@ import { changes } from "./more";
 // Keys are typed into Settings, kept in this browser's localStorage, and only ever sent to the provider they
 // belong to. They are never in the code or the repo.
 //
-//   AeroDataBox (RapidAPI free plan): 400 units a month; any date, gates, delays, aircraft, routes.
-//   AviationStack (free plan):        100 calls a month; today's flights only.
-//   adsb.lol standing data:           no key; the real route of a flight number, without times.
+//   AeroDataBox (RapidAPI, or API.Market as a backup): any date, gates, delays, aircraft, routes.
+//   AirLabs and AviationStack:                         current flights only.
+//   adsb.lol standing data:                            no key; the real route of a flight number, without times.
 
-export type LiveSource = "aerodatabox" | "aviationstack";
+export type LiveSource = "aerodatabox" | "airlabs" | "aviationstack";
+/** Where a key is kept, in the order they are used: the main one, then three backups. */
+export type Space = "aerodatabox" | "aerodatabox.market" | "airlabs" | "aviationstack";
 
-export const SOURCES: Record<LiveSource, { name: string; unit: string; limit: number; reserve: number; signup: string; detail: string }> = {
+export const SPACES: Record<Space, { place: string; name: string; source: LiveSource; limit: number; monthly: boolean; signup: string; detail: string }> = {
   aerodatabox: {
-    name: "AeroDataBox", unit: "units", limit: 400, reserve: 20, signup: "https://rapidapi.com/aedbx-aedbx/api/aerodatabox",
-    detail: "Free Basic plan. Any date, gates, delays, aircraft and routes.",
+    place: "Main", name: "AeroDataBox (RapidAPI)", source: "aerodatabox", limit: 400, monthly: true, signup: "https://rapidapi.com/aedbx-aedbx/api/aerodatabox",
+    detail: "Everything, on any date. When it runs out, the next key below is used.",
+  },
+  "aerodatabox.market": {
+    place: "Backup 1", name: "AeroDataBox (API.Market)", source: "aerodatabox", limit: 400, monthly: false, signup: "https://api.market/store/aedbx/aerodatabox",
+    detail: "The same data as the main one, with its own free key. Its free plan may be a single amount that doesn't start again, so it is counted that way.",
+  },
+  airlabs: {
+    place: "Backup 2", name: "AirLabs", source: "airlabs", limit: 1000, monthly: true, signup: "https://airlabs.co/signup",
+    detail: "Current flights only. Its free plan has times and status; gates are often missing.",
   },
   aviationstack: {
-    name: "AviationStack", unit: "calls", limit: 100, reserve: 5, signup: "https://aviationstack.com/signup/free",
-    detail: "Free plan. Today's flights only.",
+    place: "Backup 3", name: "AviationStack", source: "aviationstack", limit: 100, monthly: true, signup: "https://aviationstack.com/signup/free",
+    detail: "Current flights only, with gates and delays.",
   },
 };
+const ALL = Object.keys(SPACES) as Space[];
+export const SOURCES: Record<LiveSource, { name: string }> = { aerodatabox: { name: "AeroDataBox" }, airlabs: { name: "AirLabs" }, aviationstack: { name: "AviationStack" } };
 
 export class ApiError extends Error {}
+/** This key is used up, rejected or its provider is down: the next one may still answer. */
+export class SwitchError extends ApiError {}
 /** The provider couldn't be reached, so nothing was charged. */
 export class OfflineError extends ApiError {}
 /** No key is saved yet, so real times can't be looked up. */
@@ -44,27 +58,48 @@ const read = <T,>(k: string, fallback: T): T => {
   try { return (JSON.parse(localStorage.getItem(k) ?? "null") as T) ?? fallback; } catch { return fallback; }
 };
 
-export const getKey = (s: LiveSource): string => read<Partial<Record<LiveSource, string>>>(KEYS, {})[s] ?? "";
-export function setKey(s: LiveSource, key: string) {
+export const keyIn = (s: Space): string => read<Partial<Record<Space, string>>>(KEYS, {})[s] ?? "";
+export function setKey(s: Space, key: string) {
   localStorage.setItem(KEYS, JSON.stringify({ ...read(KEYS, {}), [s]: key.trim() || undefined }));
 }
-export const hasAnyKey = () => !!getKey("aerodatabox") || !!getKey("aviationstack");
+const spacesOf = (s: LiveSource) => ALL.filter((x) => SPACES[x].source === s && keyIn(x));
+/** The first key for a provider, or "" without one. */
+export const getKey = (s: LiveSource): string => keyIn(spacesOf(s)[0] ?? "aerodatabox") && spacesOf(s).length ? keyIn(spacesOf(s)[0]) : "";
+export const hasAnyKey = () => ALL.some((s) => !!keyIn(s));
 
 const month = () => new Date().toISOString().slice(0, 7);
-type Usage = { month: string } & Partial<Record<LiveSource, number>>;
+type Usage = { month: string; total?: Partial<Record<Space, number>> } & { [k: string]: any };
 const usage = (): Usage => {
   const q = read<Usage>(QUOTA, { month: month() });
-  return q.month === month() ? q : { month: month() };
+  return q.month === month() ? q : { month: month(), total: q.total };
 };
-export const used = (s: LiveSource) => usage()[s] ?? 0;
-const setUsed = (s: LiveSource, n: number) => localStorage.setItem(QUOTA, JSON.stringify({ ...usage(), [s]: Math.max(0, n) }));
+/** The estimate: what this browser has asked for. Set to the full amount when a provider says it is used up. */
+export const used = (s: Space): number => (SPACES[s].monthly ? usage()[s] : usage().total?.[s]) ?? 0;
+export function setUsed(s: Space, n: number) {
+  const q = usage(), v = Math.max(0, n);
+  localStorage.setItem(QUOTA, JSON.stringify(SPACES[s].monthly ? { ...q, [s]: v } : { ...q, total: { ...q.total, [s]: v } }));
+}
+const left = (s: Space) => Math.max(0, SPACES[s].limit - used(s));
+const costOf = (s: LiveSource) => (s === "aerodatabox" ? 2 : 1);
 
 /** Automatic refreshes keep a reserve for searches the user makes. */
 function canSpend(s: LiveSource, cost: number, manual: boolean) {
-  return used(s) + cost <= SOURCES[s].limit - (manual ? 0 : SOURCES[s].reserve);
+  const list = spacesOf(s);
+  return list.some((x) => left(x) >= cost) && list.reduce((a, x) => a + left(x), 0) >= cost + (manual ? 0 : s === "aviationstack" ? 5 : 20);
 }
+/** Airport figures and forecasts load by themselves only while this much is left for tracking flights. */
+export const canSpendOnExtras = (cost: number) => spacesOf("aerodatabox").some((x) => left(x) >= cost) && spacesOf("aerodatabox").reduce((a, x) => a + left(x), 0) >= cost + 100;
 function checkBudget(s: LiveSource, cost: number, manual: boolean) {
-  if (!canSpend(s, cost, manual)) throw new ApiError(`${SOURCES[s].name} free limit reached for this month.`);
+  if (!canSpend(s, cost, manual)) throw new SwitchError(`${SOURCES[s].name} free limit reached. Add a backup key in Settings to carry on now.`);
+}
+const ORDER: LiveSource[] = ["aerodatabox", "airlabs", "aviationstack"];
+/** The provider the next automatic refresh will use: the first with a key and something left. */
+export const currentSource = (): LiveSource | undefined => ORDER.find((s) => canSpend(s, costOf(s), false));
+export type SpaceState = "in use" | "ready" | "used up" | "empty";
+export function spaceState(s: Space): SpaceState {
+  if (!keyIn(s)) return "empty";
+  if (left(s) < costOf(SPACES[s].source)) return "used up";
+  return ALL.find((x) => keyIn(x) && left(x) >= costOf(SPACES[x].source)) === s ? "in use" : "ready";
 }
 
 /* ------------------------------------------------------------------ Shared mapping */
@@ -96,31 +131,51 @@ function inTurn<T>(run: () => Promise<T>): Promise<T> {
   return result;
 }
 
+const MARKET = "https://prod.api.market/api/v1/aedbx/aerodatabox";
+
+/** Sends one request with the first key that still has enough left. One that is used up or rejected hands over to the next. */
 async function adb(path: string, manual: boolean, cost = 2): Promise<any | null> {
   return inTurn(async () => {
     checkBudget("aerodatabox", cost, manual);
-    let r: Response;
-    try {
-      r = await fetch(`https://${ADB_HOST}${path}`, { headers: { "X-RapidAPI-Key": getKey("aerodatabox"), "X-RapidAPI-Host": ADB_HOST } });
-    } catch {
-      throw new OfflineError("Couldn't reach AeroDataBox. Check your connection.");
+    let last: Error | undefined;
+    for (const space of spacesOf("aerodatabox").filter((x) => left(x) >= cost)) {
+      try { return await adbWith(space, path, cost); } catch (e) {
+        if (!(e instanceof SwitchError)) throw e;
+        last = e;
+      }
     }
-    if (r.status === 401 || r.status === 403) {
-      // RapidAPI gives the same answer for a wrong key and for a key without the free plan.
-      const why = String(await r.json().then((j) => j?.message ?? "").catch(() => ""));
-      throw new ApiError(/subscribed/i.test(why) ? "RapidAPI says: not subscribed. Either this key isn't the X-RapidAPI-Key of the RapidAPI account that subscribed to the free Basic plan of AeroDataBox, or it was copied with a letter missing. A key from aerodatabox.com itself doesn't work here." : `AeroDataBox rejected the key${why ? ` (${why})` : ""}. Check it in Settings, and that your RapidAPI account is subscribed to the free Basic plan.`);
-    }
-    if (r.status === 429) {
-      // The same code means "too fast" and "monthly units used up"; only the text tells them apart.
-      if (/month/i.test(await r.text().catch(() => ""))) { setUsed("aerodatabox", SOURCES.aerodatabox.limit); throw new ApiError("AeroDataBox free limit reached for this month."); }
-      throw new ApiError("AeroDataBox is limiting requests. Try again in a minute.");
-    }
-    if (r.status === 400) { const m = await r.json().then((j) => j?.message).catch(() => ""); throw new ApiError(m ? `AeroDataBox: ${m}` : "AeroDataBox has no flights for this date."); }
-    setUsed("aerodatabox", used("aerodatabox") + cost);
-    if (r.status === 204 || r.status === 404) return null;
-    if (!r.ok) throw new ApiError(`AeroDataBox lookup failed (HTTP ${r.status}).`);
-    return r.json();
+    throw last ?? new SwitchError("AeroDataBox free limit reached.");
   });
+}
+
+async function adbWith(space: Space, path: string, cost: number): Promise<any | null> {
+  const key = keyIn(space);
+  let r: Response;
+  try {
+    r = space === "aerodatabox.market"
+      ? await fetch(MARKET + path, { headers: { "x-api-market-key": key } })
+      : await fetch(`https://${ADB_HOST}${path}`, { headers: { "X-RapidAPI-Key": key, "X-RapidAPI-Host": ADB_HOST } });
+  } catch {
+    throw new OfflineError("Couldn't reach AeroDataBox. Check your connection.");
+  }
+  const full = () => { setUsed(space, SPACES[space].limit); return new SwitchError(`${SPACES[space].name} free limit reached.`); };
+  if (r.status === 401 || r.status === 403) {
+    // RapidAPI gives the same answer for a wrong key and for a key without the free plan.
+    const why = String(await r.json().then((j) => j?.message ?? "").catch(() => ""));
+    throw new SwitchError(`${SPACES[space].name} rejected the key${why ? ` (${why})` : ""}. Check it in Settings, and that your account is subscribed to the free Basic plan.`);
+  }
+  if (r.status === 402) throw full();
+  if (r.status === 429) {
+    // The same code means "too fast" and "used up"; only the text tells them apart.
+    const why = await r.text().catch(() => "");
+    if (!/per second/i.test(why) && /month|quota|units/i.test(why)) throw full();
+    throw new ApiError("AeroDataBox is limiting requests. Try again in a minute.");
+  }
+  if (r.status === 400) { const m = await r.json().then((j) => j?.message).catch(() => ""); throw new ApiError(m ? `AeroDataBox: ${m}` : "AeroDataBox has no flights for this date."); }
+  setUsed(space, used(space) + cost);
+  if (r.status === 204 || r.status === 404) return null;
+  if (!r.ok) throw new SwitchError(`AeroDataBox lookup failed (HTTP ${r.status}).`);
+  return r.json();
 }
 
 function adbPlace(side: any, fallback?: Place): Place {
@@ -197,8 +252,8 @@ async function avs(airline: string, number: string, manual: boolean): Promise<Fl
     throw new OfflineError("Couldn't reach AviationStack. Check your connection.");
   }
   const code = json?.error?.code as string | undefined;
-  if (code === "invalid_access_key" || code === "missing_access_key" || code === "inactive_user") throw new ApiError("AviationStack rejected the key. Check it in Settings.");
-  if (code === "usage_limit_reached") { setUsed("aviationstack", SOURCES.aviationstack.limit); throw new ApiError("AviationStack free limit reached for this month."); }
+  if (code === "invalid_access_key" || code === "missing_access_key" || code === "inactive_user") throw new SwitchError("AviationStack rejected the key. Check it in Settings.");
+  if (code === "usage_limit_reached") { setUsed("aviationstack", SPACES.aviationstack.limit); throw new SwitchError("AviationStack free limit reached for this month."); }
   if (code === "rate_limit_reached" || status === 429) throw new ApiError("AviationStack is rate limiting requests. Try again in a minute.");
   if (code === "https_access_restricted") throw new ApiError("This AviationStack key doesn't allow secure requests, which browsers require. It still works in the iPhone app; use an AeroDataBox key here.");
   if (json?.error) throw new ApiError(json.error.message ?? "AviationStack lookup failed.");
@@ -239,35 +294,92 @@ export function fromAviationStack(raw: any, airline: string, number: string): Fl
   };
 }
 
+/* ------------------------------------------------------------------ AirLabs */
+
+async function airlabs(airline: string, number: string, manual: boolean): Promise<Flight[]> {
+  checkBudget("airlabs", 1, manual);
+  let json: any;
+  try {
+    json = await (await fetch(`https://airlabs.co/api/v9/flight?${new URLSearchParams({ flight_iata: airline + number, api_key: keyIn("airlabs") })}`)).json();
+  } catch {
+    throw new OfflineError("Couldn't reach AirLabs. Check your connection.");
+  }
+  if (json?.error) {
+    const code = String(json.error.code ?? "").toLowerCase();
+    if (code.includes("api_key")) throw new SwitchError("AirLabs rejected the key. Check it in Settings.");
+    if (/minute|hour/.test(code)) throw new SwitchError("AirLabs is limiting requests. Try again later.");
+    if (code.includes("limit")) { setUsed("airlabs", SPACES.airlabs.limit); throw new SwitchError("AirLabs free limit reached for this month."); }
+    setUsed("airlabs", used("airlabs") + 1);
+    if (/no_data|not_found/.test(code)) return [];
+    throw new SwitchError(`AirLabs: ${json.error.message ?? "lookup failed"}.`);
+  }
+  setUsed("airlabs", used("airlabs") + 1);
+  await loadAirports();
+  const f = json?.response ? fromAirLabs(json.response, airline, number) : null;
+  return f ? [f] : [];
+}
+
+export function fromAirLabs(x: any, airline: string, number: string): Flight | null {
+  const d = airportFor(x.dep_iata ?? ""), a = airportFor(x.arr_iata ?? "");
+  if (!d || !a) return null;
+  const dep = toPlace(d), arr = toPlace(a);
+  // Times come as a Unix time, or as local airport time.
+  const at = (k: string, tz: string): number | undefined => (x[`${k}_ts`] > 0 ? x[`${k}_ts`] * 1000 : typeof x[k] === "string" && x[k].length >= 16 ? zonedToUtc(x[k].slice(0, 10), x[k].slice(11, 16), tz) : undefined);
+  const depSched = at("dep_time", dep.tz);
+  if (depSched === undefined) return null;
+  const arrSched = at("arr_time", arr.tz) ?? (x.duration ? depSched + x.duration * 60_000 : undefined);
+  if (arrSched === undefined) return null;
+  const s = (v: any) => (v == null || v === "" ? undefined : String(v));
+  const status = ({ scheduled: "scheduled", "en-route": "enroute", active: "enroute", landed: "landed", cancelled: "cancelled" } as Record<string, FlightStatus>)[x.status] ?? "unknown";
+  return {
+    id: flightId(airline, number, dep, depSched), airline, number, dep, arr,
+    depSched, depEst: at("dep_estimated", dep.tz) ?? (x.dep_delayed != null ? depSched + x.dep_delayed * 60_000 : undefined), depActual: at("dep_actual", dep.tz),
+    arrSched, arrEst: at("arr_estimated", arr.tz) ?? (x.arr_delayed != null ? arrSched + x.arr_delayed * 60_000 : undefined), arrActual: at("arr_actual", arr.tz),
+    depTerminal: s(x.dep_terminal), depGate: s(x.dep_gate), arrTerminal: s(x.arr_terminal), arrGate: s(x.arr_gate), baggage: s(x.arr_baggage),
+    aircraftModel: s(x.model) ?? s(x.aircraft_icao), aircraftReg: s(x.reg_number), icao24: s(x.hex)?.toLowerCase(), apiStatus: status,
+    live: status === "enroute" && x.lat != null && x.lng != null
+      ? { lat: +x.lat, lon: +x.lng, altitudeFt: x.alt != null ? Math.round(x.alt * 3.28084) : undefined, speedKt: x.speed != null ? Math.round(x.speed * 0.539957) : undefined, track: x.dir ?? undefined, at: x.updated ? x.updated * 1000 : Date.now(), source: "airlabs" }
+      : undefined,
+    distanceKm: Math.round(distanceKm(dep, arr)), source: "airlabs", updatedAt: Date.now(),
+  };
+}
+
 /* ------------------------------------------------------------------ What the app calls */
 
-async function lookup(source: LiveSource, airline: string, number: string, date: string, manual: boolean): Promise<Flight[]> {
-  if (source === "aerodatabox") {
-    const json = await adb(`/flights/number/${airline}${number}/${date}?withAircraftImage=false&withLocation=true&dateLocalRole=Departure`, manual);
-    return asList(json).map((x) => fromAeroDataBox(x, airline, number)).filter(isFlight);
+/** Asks each provider in turn until one answers. Moves on when one is used up, rejects its key or is down. */
+async function lookup(airline: string, number: string, date: string, manual: boolean): Promise<Flight[]> {
+  if (!hasAnyKey()) throw new NoKeyError();
+  let first: Error | undefined, wrongDay = false;
+  for (const s of ORDER.filter((x) => getKey(x))) {
+    try {
+      if (s === "aerodatabox") {
+        const json = await adb(`/flights/number/${airline}${number}/${date}?withAircraftImage=false&withLocation=true&dateLocalRole=Departure`, manual);
+        return asList(json).map((x) => fromAeroDataBox(x, airline, number)).filter(isFlight);
+      }
+      const all = await (s === "airlabs" ? airlabs : avs)(airline, number, manual);
+      const found = all.filter((f) => localDate(f.depSched, f.dep.tz) === date);
+      if (found.length) return found;
+      wrongDay ||= all.length > 0;
+    } catch (e) {
+      if (!(e instanceof SwitchError)) throw e;
+      first ??= e;
+    }
   }
-  const all = await avs(airline, number, manual);
-  return all.filter((f) => localDate(f.depSched, f.dep.tz) === date);
+  if (wrongDay) throw new ApiError("AirLabs and AviationStack only cover current flights. Other dates need AeroDataBox.");
+  if (first) throw first;
+  return [];
 }
 
 /** Every leg of a flight number departing on a local date (YYYY-MM-DD). */
-export async function searchFlights(airline: string, number: string, date: string): Promise<Flight[]> {
-  if (getKey("aerodatabox")) return lookup("aerodatabox", airline, number, date, true);
-  if (!getKey("aviationstack")) throw new NoKeyError();
-  const found = await lookup("aviationstack", airline, number, date, true);
-  if (!found.length && Math.abs(Date.parse(date) - Date.now()) > 36 * 3_600_000) {
-    throw new ApiError("AviationStack's free plan only covers today's flights. Pick Today, or add an AeroDataBox key for other dates.");
-  }
-  return found;
-}
+export const searchFlights = (airline: string, number: string, date: string): Promise<Flight[]> => lookup(airline, number, date, true);
 
 const listings = new Map<string, Flight[]>();
 
 /** Every departure from one airport to another on a local date. Costs 4 units (two half-day listings), once per airport and day. */
 export async function searchRoute(from: Airport, to: Airport, date: string): Promise<Flight[]> {
   if (!getKey("aerodatabox")) {
-    if (!getKey("aviationstack")) throw new NoKeyError();
-    throw new ApiError("Finding flights by route needs an AeroDataBox key. With AviationStack, search by flight number.");
+    if (!hasAnyKey()) throw new NoKeyError();
+    throw new ApiError("Finding flights by route needs an AeroDataBox key. Search by flight number instead.");
   }
   const key = `${from.iata}-${date}`;
   if (!listings.has(key)) {
@@ -302,6 +414,15 @@ export async function knownRoute(airline: string, number: string): Promise<Airpo
 /** Newer data for a tracked flight, keeping everything the user entered. */
 export function mergeLive(old: Flight, next: Flight): Flight {
   const { seat, seatType, booking, cabin, reason, notes, notify, shared, liveActivity, leave, checklist, inbound, archived } = old;
+  // The backup providers know less. What they don't mention stays as it was last known.
+  if (next.source !== "aerodatabox") {
+    const keep = { ...next };
+    for (const k of ["depTerminal", "depGate", "arrTerminal", "arrGate", "baggage", "takeOff", "landing"] as const) (keep as any)[k] ??= old[k];
+    if (!next.depEst && !next.depActual) { keep.depEst = old.depEst; keep.depActual = old.depActual; }
+    if (!next.arrEst && !next.arrActual) { keep.arrEst = old.arrEst; keep.arrActual = old.arrActual; }
+    if (next.apiStatus === "unknown") keep.apiStatus = old.apiStatus;
+    next = keep;
+  }
   const noSpot = (p: Place) => p.lat === 0 && p.lon === 0;
   return {
     ...next, id: old.id,
@@ -312,14 +433,13 @@ export function mergeLive(old: Flight, next: Flight): Flight {
   };
 }
 
-const isLiveSource = (s: FlightSource): s is LiveSource => s === "aerodatabox" || s === "aviationstack";
+const isLiveSource = (s: FlightSource): s is LiveSource => s === "aerodatabox" || s === "airlabs" || s === "aviationstack";
 export const isReal = (f: Flight) => isLiveSource(f.source);
 
 /** Latest data for one tracked flight, or null when the provider has no matching leg. */
 export async function refreshFlight(f: Flight, manual = false): Promise<Flight | null> {
   if (!isLiveSource(f.source)) return null;
-  if (!getKey(f.source)) throw new NoKeyError();
-  const legs = await lookup(f.source, f.airline, f.number, localDate(f.depSched, f.dep.tz), manual);
+  const legs = await lookup(f.airline, f.number, localDate(f.depSched, f.dep.tz), manual);
   return legs.find((l) => l.dep.iata === f.dep.iata && l.arr.iata === f.arr.iata) ?? null;
 }
 
@@ -328,10 +448,12 @@ export async function refreshFlight(f: Flight, manual = false): Promise<Flight |
  * Sized for the free plans: a long-haul trip on AeroDataBox costs about 50 of the 400 monthly units.
  */
 export function refreshEvery(f: Flight, now: number): number | null {
-  if (!isLiveSource(f.source) || !getKey(f.source)) return null;
+  // Timed for the provider that will be asked, which can differ from the one that answered last.
+  const source = isLiveSource(f.source) ? currentSource() : undefined;
+  if (!source) return null;
   const p = phase(f, now);
   const until = (depTime(f) - now) / 3_600_000;
-  const adbPlan = f.source === "aerodatabox";
+  const adbPlan = source === "aerodatabox";
   if (p === "cancelled") return null;
   if (p === "landed") {
     // A last look after landing for the actual time, gate and belt.
@@ -342,6 +464,7 @@ export function refreshEvery(f: Flight, now: number): number | null {
     // No connection at the time? Look once more within three days, so the log gets the real times.
     return adbPlan && since < 72 && Math.max(f.updatedAt, f.checkedAt ?? 0) < arrTime(f) + 2 * 3_600_000 ? 0 : null;
   }
+  if (source === "airlabs") return until < 3 ? 30 : until < 12 ? 90 : null;
   if (until <= 0) return adbPlan ? 60 : 180;
   if (until < 3) return adbPlan ? 30 : 60;
   if (until < 8 && adbPlan) return 90;
@@ -356,7 +479,7 @@ const INBOUND = "window-seat:inbound";
 
 /** The flight this aircraft operates just before yours. One lookup (2 units), reused for two hours. */
 export async function findInbound(f: Flight, maxAge = 2 * 3_600_000): Promise<Flight | null> {
-  if (f.source !== "aerodatabox" || !f.aircraftReg || !getKey("aerodatabox")) return null;
+  if (!isReal(f) || !f.aircraftReg || !getKey("aerodatabox")) return null;
   const now = Date.now();
   if (f.depSched - now > 24 * 3_600_000 || arrTime(f) < now) return null;
   const cache = read<Record<string, { at: number; reg: string; flight: Flight | null }>>(INBOUND, {});
@@ -388,7 +511,7 @@ export const keptDelay = <T,>(key: string, hours: number): T | null => {
   const x = read<Record<string, { at: number; v: T }>>(DELAYS, {})[key];
   return x && Date.now() - x.at < hours * 3_600_000 ? x.v : null;
 };
-const needAdb = (what: string) => { if (!getKey("aerodatabox")) throw getKey("aviationstack") ? new ApiError(`${what} needs an AeroDataBox key.`) : new NoKeyError(); };
+const needAdb = (what: string) => { if (!getKey("aerodatabox")) throw hasAnyKey() ? new ApiError(`${what} needs an AeroDataBox key.`) : new NoKeyError(); };
 
 /** "-00:12:30" -> -12.5 minutes. */
 export function delayMinutes(s?: string | null): number | null {
@@ -430,13 +553,3 @@ export async function fetchBoard(iata: string, from: string, to: string): Promis
 export interface AirportDelay { dep: DelaySide; arr: DelaySide }
 export interface DelaySide { total: number; cancelled: number; median: number; index: number }
 /** Delays at an airport over the last two hours. */
-export function airportDelays(iata: string, manual = true): Promise<AirportDelay | null> {
-  return kept(`ap-${iata}`, 0.5, async () => {
-    needAdb("Airport delays");
-    const j = await adb(`/airports/iata/${iata}/delays`, manual, 6);
-    const x = Array.isArray(j) ? j[0] : j;
-    if (!x) return null;
-    const side = (d: any): DelaySide => ({ total: d?.numTotal ?? 0, cancelled: d?.numCancelled ?? 0, median: Math.round(delayMinutes(d?.medianDelay) ?? 0), index: d?.delayIndex ?? 0 });
-    return { dep: side(x.departuresDelayInformation), arr: side(x.arrivalsDelayInformation) };
-  });
-}

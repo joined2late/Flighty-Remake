@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { Flight, Place } from "../lib/types";
 import { isActive, actions, useAppState } from "../lib/store";
 import { arrTime, depTime, delayTone, fmtDuration, fmtTime, phase, toneColor } from "../lib/flight";
-import { BOARD_COST, boardLate, boardTime, HOURS_AHEAD, HOURS_BACK, loadBoard, savedBoard, score, type Board, type BoardFlight, type Score } from "../lib/board";
+import { automaticBoard, boardLate, boardTime, HOURS_AHEAD, HOURS_BACK, loadBoard, savedBoard, score, type Board, type BoardFlight, type Score } from "../lib/board";
 import { appleMapsAirport, appleMapsDirections } from "../lib/appleMaps";
 import { airlineFor } from "../data/airlines";
 import { airportFor } from "../data/airports";
@@ -13,6 +13,7 @@ import { AirlineBadge } from "../components/AirlineBadge";
 import { Icon, Share } from "../components/Icons";
 import { AirportDelayCard, Lookup } from "./More";
 import { CountryDot } from "./Search";
+import { getKey } from "../lib/api";
 
 const countryName = (code: string) => { try { return new Intl.DisplayNames(["en-AU"], { type: "region" }).of(code) ?? code; } catch { return code; } };
 const count = (keys: string[]): [string, number][] => {
@@ -31,7 +32,9 @@ export function AirportCard({ ap, now, onClose }: { ap: Place; now: number; onCl
   const [none, setNone] = useState(false);
   const [side, setSide] = useState<null | "departures" | "arrivals">(null);
   const [menu, setMenu] = useState(false);
+  const [looking, setLooking] = useState(!board && !!getKey("aerodatabox"));
   useEffect(() => { weatherAt(ap.lat, ap.lon).then(setW); }, [ap.iata]);
+  useEffect(() => { if (getKey("aerodatabox")) automaticBoard(ap).then((b) => { if (b) setBoard(b); }).finally(() => setLooking(false)); }, [ap.iata]);
   const at = (f: Flight) => f.dep.iata === ap.iata || f.arr.iata === ap.iata;
   const here = [...flights, ...friends.flatMap((f) => f.flights)].filter((f) => at(f) && isActive(f, now)).sort((a, b) => depTime(a) - depTime(b));
   const visits = (list: Flight[]) => list.filter((f) => at(f) && phase(f, now) === "landed" && arrTime(f) <= now).length;
@@ -43,20 +46,20 @@ export function AirportCard({ ap, now, onClose }: { ap: Place; now: number; onCl
   return (
     <Sheet title={ap.name} subtitle={<span className="apchips"><i>{ap.iata}</i><i>{fmtTime(now, ap.tz)} local</i>{country && <><CountryDot country={country} size={18} />{ap.city}, {countryName(country)}</>}</span>} onClose={onClose} className="half small airport">
       <div className="stack">
-        <AirportDelayCard iata={ap.iata} />
+        {board && <AirportDelayCard iata={ap.iata} board={board} />}
         {board ? <><Punctuality title="Departure Performance" s={score(board, board.departures)} /><Punctuality title="Arrival Performance" s={score(board, board.arrivals)} /></> : (
           <Card>
-            <div style={{ fontSize: 18 }}>Departures, arrivals and airport stats</div>
+            <div className="cardt">Departures, arrivals and airport stats</div>
             {none ? <div className="sec" style={{ marginTop: 8 }}>No flights listed for this airport right now.</div>
-              : <Lookup label="Load Airport" cost={BOARD_COST} run={() => loadBoard(ap)} onDone={(b) => { setBoard(b); setNone(!b); }} />}
+              : looking ? <div className="sec" style={{ marginTop: 10 }}>Loading…</div> : <Lookup label="Load Airport" run={() => loadBoard(ap)} onDone={(b) => { setBoard(b); setNone(!b); }} />}
           </Card>
         )}
         {w && <Card><div className="apweather"><div><span>Current Weather</span><b>{settings.units === "mi" ? `${Math.round(w.temp * 9 / 5 + 32)}°F` : `${Math.round(w.temp)}°C`}</b><span>{weatherText(w.code)}{weatherAge(w)}</span></div><Icon name={weatherIcon(w)} size={52} color={weatherColor(w)} strokeWidth={1.6} /></div></Card>}
         {board && <Figures board={board} />}
-        {here.length > 0 && <Card><div style={{ fontSize: 18 }}>Your flights here</div><div className="list flush">{here.map((f, i) => <FlightCard key={f.id} f={f} now={now} divider={i < here.length - 1} />)}</div></Card>}
+        {here.length > 0 && <Card><div className="cardt">Your flights here</div><div className="list flush">{here.map((f, i) => <FlightCard key={f.id} f={f} now={now} divider={i < here.length - 1} />)}</div></Card>}
         {regulars.length > 0 && (
           <Card>
-            <div style={{ fontSize: 18 }}>Runway Regulars</div>
+            <div className="cardt">Runway Regulars</div>
             {regulars.map((r, i) => <div key={i} className="regular"><em>{i + 1}</em><i style={{ background: r.color }}>{r.name[0].toUpperCase()}</i><b>{r.name}</b><span>{r.n} flight{r.n === 1 ? "" : "s"}</span></div>)}
           </Card>
         )}
@@ -86,7 +89,7 @@ function Punctuality({ title, s }: { title: string; s: Score }) {
   const cell = (l: string, n: number, c: string) => <div><span>{l}</span><b style={{ color: n ? c : undefined }}>{pct(n, s.total)}%</b><i>{n}</i></div>;
   return (
     <Card>
-      <div style={{ fontSize: 18 }}>{title}</div>
+      <div className="cardt">{title}</div>
       <div className="sec" style={{ fontSize: 13 }}>{s.total ? `Last ${HOURS_BACK} hours, ${s.total} flights with a reported time` : "No times reported yet"}</div>
       {s.total > 0 && <>
         <div className="kv3 perf">{cell("On Time", s.onTime, "var(--gtext)")}{cell("Delayed 15m+", s.late, "var(--red)")}{cell("Cancelled", s.cancelled, "var(--label)")}</div>
@@ -106,7 +109,7 @@ function Figures({ board }: { board: Board }) {
   const worst = count(bad.map((f) => f.airline)).slice(0, 5);
   return (
     <Card>
-      <div style={{ fontSize: 20, fontWeight: 600 }}>Airport Stats</div>
+      <div style={{ fontSize: 20, fontWeight: 700 }}>Airport Stats</div>
       <div className="sec" style={{ fontSize: 13 }}>{HOURS_BACK} hours back to {HOURS_AHEAD} ahead, loaded {fmtTime(board.at, Intl.DateTimeFormat().resolvedOptions().timeZone)}</div>
       <div className="seg7"><button className={dep ? "on" : ""} onClick={() => setDep(true)}>Departures</button><button className={dep ? "" : "on"} onClick={() => setDep(false)}>Arrivals</button></div>
       <div className="kv3" style={{ gridTemplateColumns: "repeat(4,1fr)" }}>
@@ -150,7 +153,7 @@ function BoardSheet({ ap, now, departing, board, setBoard, onSwap, onClose }: {
         {pick(departing ? "To" : "From", city, setCity, [...new Set(all.map((f) => f.city))].sort().map((c) => [c, c]))}
         {pick("Airlines", airline, setAirline, names)}
       </div>
-      {!board && <Card><div style={{ fontSize: 18 }}>{ap.name}, {HOURS_BACK} hours back to {HOURS_AHEAD} ahead</div>{none ? <div className="sec">No flights listed for this airport right now.</div> : <Lookup label="Load Flights" cost={BOARD_COST} run={() => loadBoard(ap)} onDone={(b) => { if (b) setBoard(b); else setNone(true); }} />}</Card>}
+      {!board && <Card><div className="cardt">{ap.name}, {HOURS_BACK} hours back to {HOURS_AHEAD} ahead</div>{none ? <div className="sec">No flights listed for this airport right now.</div> : <Lookup label="Load Flights" run={() => loadBoard(ap)} onDone={(b) => { if (b) setBoard(b); else setNone(true); }} />}</Card>}
       {board && !rows.length && <div className="sec" style={{ padding: "18px 0" }}>No flights match.</div>}
       {rows.map((f) => (
         <div key={f.id}>
@@ -158,7 +161,7 @@ function BoardSheet({ ap, now, departing, board, setBoard, onSwap, onClose }: {
           <BoardRow f={f} tz={ap.tz} departing={departing} />
         </div>
       ))}
-      {board && <div style={{ paddingTop: 16 }}><div className="sec" style={{ fontSize: 13 }}>Loaded {fmtDuration(now - board.at)} ago. Flight data: AeroDataBox.</div><Lookup label="Load Again" cost={BOARD_COST} run={() => loadBoard(ap)} onDone={(b) => b && setBoard(b)} /></div>}
+      {board && <div style={{ paddingTop: 16 }}><div className="sec" style={{ fontSize: 13 }}>Loaded {fmtDuration(now - board.at)} ago. Flight data: AeroDataBox.</div><Lookup label="Load Again" run={() => loadBoard(ap)} onDone={(b) => b && setBoard(b)} /></div>}
     </Sheet>
   );
 }

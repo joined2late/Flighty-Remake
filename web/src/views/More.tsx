@@ -1,10 +1,12 @@
-import { useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { Flight, Friend } from "../lib/types";
-import { airportDelays, arrivalForecast, forecastKey, keptDelay, NoKeyError, type AirportDelay, type DelaySide, type Forecast } from "../lib/api";
+import { arrivalForecast, canSpendOnExtras, forecastKey, isReal, keptDelay, NoKeyError, type Forecast } from "../lib/api";
+import { recentDelay, type Board, type Delay } from "../lib/board";
 import { arrDelay, arrTime, depTime, fmtDate, fmtDistance, fmtDuration, fmtTime, phase, toneColor } from "../lib/flight";
 import { driveMinutes, fromCsv, fromIcs, shareLink, toCsv } from "../lib/more";
 import { actions, useAppState } from "../lib/store";
 import { airlineFor } from "../data/airlines";
+import { IconTile } from "./Parts";
 import { Card, FlightCard, Sheet, useChrome } from "../components/UI";
 import { AircraftArt } from "../components/AircraftArt";
 import { MapView } from "../components/MapView";
@@ -14,8 +16,8 @@ const COLORS = ["#30D158", "#64D2FF", "#FF9F0A", "#BF5AF2", "#FF375F", "#5E5CE6"
 export const initials = (n: string) => n.split(/\s+/).map((w) => w[0]).join("").slice(0, 2).toUpperCase();
 const myTz = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
 
-/** A button that runs one lookup (which costs monthly units) and shows why it failed, if it did. */
-export function Lookup<T>({ label, run, onDone }: { label: string; cost?: number; run: () => Promise<T>; onDone: (v: T) => void }) {
+/** A button that runs one lookup and shows why it failed, if it did. */
+export function Lookup<T>({ label, run, onDone }: { label: string; run: () => Promise<T>; onDone: (v: T) => void }) {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<Error | null>(null);
   const c = useChrome();
@@ -36,6 +38,13 @@ const BUCKET = ["#1e9e48", "#34c759", "#ffcc00", "#ff9500", "#ff3b30"];
 /** Arrival Forecast: how this flight number did over the last 90 days. */
 export function ForecastCard({ f }: { f: Flight }) {
   const [v, setV] = useState<Forecast | null | undefined>(() => keptDelay<Forecast>(forecastKey(f), 72) ?? undefined);
+  useEffect(() => {
+    // Loads by itself for flights still to come, while there is plenty left for tracking.
+    if (v !== undefined || !isReal(f) || !canSpendOnExtras(6)) return;
+    let gone = false;
+    arrivalForecast(f).then((x) => { if (!gone) setV(x); }).catch(() => { /* the button stays */ });
+    return () => { gone = true; };
+  }, [f.id]);
   const late = v ? v.buckets.slice(2).reduce((a, b) => a + b[1], 0) : 0;
   return (
     <Card style={{ marginTop: 18 }}>
@@ -57,25 +66,21 @@ export function ForecastCard({ f }: { f: Flight }) {
   );
 }
 
-/** Real delays at an airport over the last two hours. */
-export function AirportDelayCard({ iata }: { iata: string }) {
-  const [v, setV] = useState<AirportDelay | null | undefined>(() => keptDelay<AirportDelay>(`ap-${iata}`, 0.5) ?? undefined);
-  const side = (l: string, d: DelaySide) => {
-    const tone = d.index >= 3.5 ? "red" : d.index >= 2 ? "orange" : "green";
-    return (
-      <div className="kv3" style={{ marginTop: 10, alignItems: "end" }}>
-        <div><span>{l}</span><b style={{ color: toneColor[tone] }}>{tone === "red" ? "Major" : tone === "orange" ? "Some" : "Normal"}</b></div>
-        <div><span>Typical delay</span><b>{Math.max(0, d.median)}m</b></div>
-        <div><span>Cancelled</span><b>{d.total ? Math.round((d.cancelled / d.total) * 100) : 0}%</b></div>
-      </div>
-    );
-  };
+/** Real delays at an airport over two hours, from its listing. */
+export function AirportDelayCard({ iata, board }: { iata: string; board: Board }) {
+  const dep = recentDelay(board, board.departures), arr = recentDelay(board, board.arrivals);
+  const side = (l: string, d: Delay) => (
+    <div className="kv3" style={{ marginTop: 10, alignItems: "end" }}>
+      <div><span>{l}</span><b style={{ color: toneColor[d.tone] }}>{d.word}</b></div>
+      <div><span>Typical delay</span><b>{d.median}m</b></div>
+      <div><span>Cancelled</span><b>{Math.round((d.cancelled / d.total) * 100)}%</b></div>
+    </div>
+  );
   return (
     <Card>
-      <div style={{ fontSize: 18 }}>{iata} delays, last 2 hours</div>
-      {v === undefined && <Lookup label="Check Delays" run={() => airportDelays(iata)} onDone={setV} />}
-      {v === null && <div className="sec" style={{ marginTop: 8 }}>No delay data for this airport right now.</div>}
-      {v && <>{side("Departures", v.dep)}{side("Arrivals", v.arr)}</>}
+      <div className="cardt">{iata} delays, 2 hours to {fmtTime(board.at, Intl.DateTimeFormat().resolvedOptions().timeZone)}</div>
+      {dep && side("Departures", dep)}{arr && side("Arrivals", arr)}
+      {!dep && !arr && <div className="sec" style={{ marginTop: 8 }}>Too few flights reported a time.</div>}
     </Card>
   );
 }
@@ -112,7 +117,7 @@ export function LeaveCard({ f, now }: { f: Flight; now: number }) {
   return (
     <Card style={{ marginTop: 18 }}>
       <div className="gk">
-        <span className="ic"><Icon name="car" size={26} /></span>
+        <IconTile name="car" color="#0a84ff" />
         <div>
           <b>{f.leave ? `Leave by ${fmtTime(at, f.dep.tz)}` : "Time to Leave"}</b>
           <span>{f.leave ? `${at > now ? `In ${fmtDuration(at - now)}` : "Leave now"} • ${fmtDuration(f.leave.drive * 60_000)} drive to ${f.dep.iata}` : `Plan the drive to ${f.dep.iata}`}</span>

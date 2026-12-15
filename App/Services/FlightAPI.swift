@@ -121,7 +121,7 @@ enum AviationStack {
     }
 
     static func search(airline: String, number: String) async throws -> [Flight] {
-        guard let key = Keychain.get(APIKey.aviationstack) else { throw FlightAPIError.noKey(.aviationstack) }
+        guard let key = APISpace.aviationstack.key else { throw FlightAPIError.noKey(.aviationstack) }
         do {
             return try await request(airline: airline, number: number, key: key, scheme: "https")
         } catch FlightAPIError.needsHTTP {
