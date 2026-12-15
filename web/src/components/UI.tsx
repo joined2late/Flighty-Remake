@@ -26,7 +26,7 @@ export function Switch({ on, onChange }: { on: boolean; onChange: (v: boolean) =
 export function DirDot({ dir, color, size = 16 }: { dir: "up" | "down"; color: string; size?: number }) {
   return (
     <span className={`dirdot ${dir}`} style={{ background: color, width: size, height: size }}>
-      <Icon name="external" size={size * 0.62} strokeWidth={3.2} color="#fff" />
+      <Icon name="external" size={size * 0.62} strokeWidth={3.2} color={color === "var(--label)" ? "var(--sheet)" : "#fff"} />
     </span>
   );
 }
