@@ -45,7 +45,7 @@ enum Notifications {
         // Free sideloaded apps can't receive push messages, so these go out at the expected times even if the app stays closed.
         for fr in friends where fr.alerts != .off {
             for f in fr.flights where f.arrTime > now && f.phase(at: now) != .cancelled && f.source != .demo {
-                add(f.depTime, "\(f.id)-f0", "\(fr.name) is due to take off", "\(f.code) \(f.dep.city) to \(f.arr.city), due at \(Fmt.time(f.arrTime, f.arr.timeZone)).")
+                if fr.alerts != .landed { add(f.depTime, "\(f.id)-f0", "\(fr.name) is due to take off", "\(f.code) \(f.dep.city) to \(f.arr.city), due at \(Fmt.time(f.arrTime, f.arr.timeZone)).") }
                 add(f.arrTime, "\(f.id)-f1", "\(fr.name) is due to land", "\(f.code) is expected in \(f.arr.city) now\(f.arrTerminal.map { ", Terminal \($0)" } ?? "").")
             }
         }
@@ -64,7 +64,7 @@ enum Notifications {
     static func notifyChanges(old: Flight, new: Flight, friend: Friend? = nil) {
         guard friend.map({ $0.alerts != .off }) ?? new.notify else { return }
         var lines: [String] = []
-        if friend?.alerts != .basics {
+        if friend == nil || friend?.alerts == .all {
             if old.depGate != new.depGate, let g = new.depGate { lines.append("Departure gate is now \(g)") }
             if old.depTerminal != new.depTerminal, let t = new.depTerminal { lines.append("Departure terminal is now \(t)") }
             if abs(old.depDelay - new.depDelay) >= 10 { lines.append("Departure \(Fmt.delay(new.depDelay).lowercased()): \(Fmt.time(new.depTime, new.dep.timeZone))") }
@@ -80,8 +80,8 @@ enum Notifications {
                 switch st {
                 case .boarding: lines.append("Boarding\(new.depGate.map { " at gate \($0)" } ?? "")")
                 case .gateClosed: lines.append("Gate closed")
-                case .departed: lines.append("Left the gate\(new.depDelay >= 5 ? ", \(Fmt.duration(Double(new.depDelay) * 60)) late" : "")")
-                case .arrived: lines.append("At the gate in \(new.arr.city)\(new.baggage.map { ". Bags on belt \($0)" } ?? "")")
+                // Only after the landing was told, so one refresh doesn't say both.
+                case .arrived where old.phase(at: old.updatedAt) == .landed: lines.append("At the gate in \(new.arr.city)")
                 default: break
                 }
             }
@@ -91,7 +91,7 @@ enum Notifications {
         if before != after, alreadyTold("\(new.id)-\(after.isAirborne ? "air" : after.rawValue)") {
             // Said once already.
         } else if !before.isAirborne && after.isAirborne {
-            lines.append("Took off from \(new.dep.city)")
+            if friend?.alerts != .landed { lines.append("Took off from \(new.dep.city)") }
         } else if before != after {
             switch after {
             case .landed where new.arrTime > .now.addingTimeInterval(-3 * 3600):

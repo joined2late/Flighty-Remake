@@ -121,6 +121,7 @@ enum FlightService {
                 if next.distanceKm == nil { next.distanceKm = f.distanceKm }
             } else {
                 // No matching leg: still count the attempt so it isn't retried until the next interval.
+                next.dataAt = f.dataAt ?? f.updatedAt
                 next.updatedAt = .now
             }
         }

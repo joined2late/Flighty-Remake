@@ -201,7 +201,10 @@ final class FlightStore: ObservableObject {
             } catch {
                 // Count the attempt, so a failing source isn't retried (and charged) on every app open.
                 // Being offline isn't an attempt: nothing was charged, so try again as soon as there's a connection.
-                if !(error is URLError), let i = flights.firstIndex(where: { $0.id == f.id }) { flights[i].updatedAt = .now }
+                if !(error is URLError), let i = flights.firstIndex(where: { $0.id == f.id }) {
+                    flights[i].dataAt = flights[i].dataAt ?? flights[i].updatedAt
+                    flights[i].updatedAt = .now
+                }
                 if isManual { lastError = error.localizedDescription }
             }
         }
@@ -231,6 +234,7 @@ final class FlightStore: ObservableObject {
                     changed += 1
                 }
             } else if !offline {
+                friends[i].flights[j].dataAt = f.dataAt ?? f.updatedAt
                 friends[i].flights[j].updatedAt = .now
             }
         }
@@ -248,7 +252,8 @@ final class FlightStore: ObservableObject {
             UserDefaults.standard.set(Date.now, forKey: "monitor.inb.\(f.id)")
             let found = await InboundService.lookup(f)
             guard let i = flights.firstIndex(where: { $0.id == f.id }) else { continue }
-            if let found { flights[i].inbound = Monitor.leg(found) }
+            if let found { flights[i].inbound = Monitor.leg(found, reg: f.aircraftReg) }
+            else if flights[i].inbound?.reg != f.aircraftReg { flights[i].inbound = nil }
             Monitor.notifyInbound(flights[i])
         }
         for f in flights where Monitor.airportDue(f) { await Monitor.checkAirport(f) }
@@ -258,7 +263,10 @@ final class FlightStore: ObservableObject {
     func scheduleBackgroundRefresh() {
         let req = BGAppRefreshTaskRequest(identifier: Self.refreshTaskId)
         let soonest = (flights + friends.flatMap(\.flights)).compactMap { f -> Date? in
-            FlightService.refreshInterval(for: f).map { f.updatedAt.addingTimeInterval($0) }
+            guard let wait = FlightService.refreshInterval(for: f) else { return nil }
+            // Checks get closer together 36, 24, 8 and 3 hours before departure, so don't sleep past the next of these.
+            let steps: [Date] = f.source == .aerodatabox ? [36.0, 24, 8, 3].map { f.depTime.addingTimeInterval(-$0 * 3600) }.filter { $0 > .now } : []
+            return ([f.updatedAt.addingTimeInterval(wait)] + steps).min()
         }.min()
         req.earliestBeginDate = max(Date.now.addingTimeInterval(15 * 60), soonest ?? .now.addingTimeInterval(3600))
         try? BGTaskScheduler.shared.submit(req)

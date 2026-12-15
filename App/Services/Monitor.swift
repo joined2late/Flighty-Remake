@@ -42,7 +42,8 @@ enum Monitor {
     /// Nil when the inbound plane is on time for it, already landed, or unknown.
     static func inboundLate(_ f: Flight) -> TimeInterval? {
         guard let i = f.inbound, !i.landed, !i.cancelled, f.phase() == .scheduled || f.phase() == .boarding else { return nil }
-        let late = i.arrTime.addingTimeInterval(turnaround(f)).timeIntervalSince(f.depTime)
+        // Past its expected time and still not reported as landed: it can't be here before now.
+        let late = max(i.arrTime, .now).addingTimeInterval(turnaround(f)).timeIntervalSince(f.depTime)
         return late >= 10 * 60 ? late : nil
     }
 
@@ -51,15 +52,18 @@ enum Monitor {
         guard f.source == .aerodatabox, f.archived != true, f.aircraftReg != nil,
               [.scheduled, .boarding].contains(f.phase(at: now)) else { return false }
         let untilDep = f.depTime.timeIntervalSince(now)
-        guard untilDep > 15 * 60, untilDep < 8 * 3600, f.inbound?.landed != true else { return false }
+        guard untilDep > 15 * 60, untilDep < 8 * 3600 else { return false }
+        // Another aircraft was assigned: what is known about the old one says nothing any more.
+        if let i = f.inbound, i.reg != f.aircraftReg { return true }
+        guard f.inbound?.landed != true else { return false }
         guard let last = UserDefaults.standard.object(forKey: "monitor.inb.\(f.id)") as? Date else { return true }
         return now.timeIntervalSince(last) >= (untilDep < 3 * 3600 ? 45 : 90) * 60
     }
 
-    static func leg(_ i: Flight) -> InboundLeg {
-        let p = i.phase()
-        return InboundLeg(code: i.code, from: i.dep, arrSched: i.arrSched, arrTime: i.arrTime,
-                          landed: p == .landed || i.apiStatus == .arrived, cancelled: p == .cancelled, checkedAt: .now)
+    /// Landed only when the provider says so, not because the expected time has passed.
+    static func leg(_ i: Flight, reg: String?) -> InboundLeg {
+        InboundLeg(code: i.code, from: i.dep, arrSched: i.arrSched, arrTime: i.arrTime,
+                   landed: i.apiStatus == .landed || i.apiStatus == .arrived, cancelled: i.phase() == .cancelled, checkedAt: .now, reg: reg)
     }
 
     /// Tells about a late or arrived inbound plane once (again only if it gets 15 minutes later).
@@ -75,16 +79,23 @@ enum Monitor {
 
     // MARK: Connections
 
-    /// One alert per connection when it falls below the usual minimum connection time.
+    /// My flights that connect, paired by their planned times, so a pair stays a pair when the first one
+    /// is now expected to land after the second one leaves.
+    static func connections(_ flights: [Flight]) -> [Connection] {
+        let list = flights.filter { $0.isActive() && $0.archived != true && $0.phase() != .cancelled }.sorted { $0.depSched < $1.depSched }
+        return zip(list, list.dropFirst()).compactMap { a, b in
+            let gap = b.depSched.timeIntervalSince(a.arrSched)
+            return a.arr.iata == b.dep.iata && gap > 0 && gap < 24 * 3600 ? Connection(inbound: a, outbound: b) : nil
+        }
+    }
+
+    /// One alert per connection when it gets too short, and again each time it loses another 15 minutes.
     static func notifyConnections(_ flights: [Flight]) {
-        for trip in Trip.group(flights.filter { $0.isActive() && $0.archived != true }) {
-            for c in trip.connections where c.tone == .red && c.inbound.notify {
-                let key = "\(c.outbound.id)-conn-\(Int(c.time / 900))"
-                guard !Notifications.alreadyTold(key) else { continue }
-                Notifications.post(c.outbound, "Connection at risk",
-                                   c.time <= 0 ? "\(c.inbound.code) now lands after \(c.outbound.code) is due to leave."
-                                   : "\(Fmt.duration(c.time)) at \(c.airport.iata) between \(c.inbound.code) and \(c.outbound.code). The usual minimum is \(Fmt.duration(c.minimum)).")
-            }
+        for c in connections(flights) where c.tone == .red && c.inbound.notify && [.scheduled, .boarding].contains(c.outbound.phase()) {
+            guard !Notifications.alreadyTold("\(c.outbound.id)-conn-\(Int((c.time / 900).rounded(.down)))") else { continue }
+            Notifications.post(c.outbound, "Connection at risk",
+                               c.time <= 0 ? "\(c.inbound.code) is now expected to land after \(c.outbound.code) leaves."
+                               : "\(Fmt.duration(c.time)) at \(c.airport.iata) between \(c.inbound.code) and \(c.outbound.code). A change of planes like this usually needs about \(Fmt.duration(c.minimum)).")
         }
     }
 
@@ -93,7 +104,9 @@ enum Monitor {
     /// The refresh 8 to 36 hours before departure says what it found, once, even when nothing changed.
     static func dayBefore(old: Flight, new: Flight) {
         let untilDep = new.depTime.timeIntervalSinceNow
-        guard new.notify, new.isReal, untilDep > 8 * 3600, untilDep < 36 * 3600, new.phase() == .scheduled,
+        // Only when the provider answered just now; a refresh that found nothing checked nothing.
+        guard let at = new.dataAt, at.timeIntervalSinceNow > -60,
+              new.notify, new.isReal, untilDep > 8 * 3600, untilDep < 36 * 3600, new.phase() == .scheduled,
               !Notifications.alreadyTold("\(new.id)-daybefore") else { return }
         let changes = old.changes(to: new).map(\.text)
         var parts = ["Departs \(Fmt.date(new.depTime, new.dep.timeZone, "EEE")) \(Fmt.time(new.depTime, new.dep.timeZone))"]
@@ -115,11 +128,15 @@ enum Monitor {
     }
 
     static func checkAirport(_ f: Flight) async {
+        let found: AirportDelay?
+        do { found = try await DelayStats.airport(f.dep.iata) } catch {
+            // No connection: nothing was charged, so try again at the next refresh.
+            if !(error is URLError) { UserDefaults.standard.set(true, forKey: "monitor.ap.\(f.id)") }
+            return
+        }
         UserDefaults.standard.set(true, forKey: "monitor.ap.\(f.id)")
-        guard let d = try? await DelayStats.airport(f.dep.iata) else { return }
-        let side = d.dep
-        guard side.index >= 2 || side.cancelled >= 3 else { return }
-        var body = "\(side.word) delays at \(f.dep.iata) over the last two hours"
+        guard let side = found?.dep, side.index >= 2 || side.cancelled >= 3 else { return }
+        var body = "\(side.index >= 2 ? "\(side.word) delays" : "Cancellations") at \(f.dep.iata) over the last two hours"
         if side.median >= 5 { body += ", departures about \(Fmt.duration(Double(side.median) * 60)) late" }
         if side.cancelled > 0 { body += ", \(side.cancelled) cancelled" }
         Notifications.post(f, "Delays at \(f.dep.city)", body + ".")

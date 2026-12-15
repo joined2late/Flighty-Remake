@@ -144,6 +144,10 @@ extension Flight {
         field(depTerminal, new.depTerminal, "Departure terminal"); field(depGate, new.depGate, "Departure gate")
         field(arrTerminal, new.arrTerminal, "Arrival terminal"); field(arrGate, new.arrGate, "Arrival gate")
         field(baggage, new.baggage, "Baggage belt"); field(aircraftReg, new.aircraftReg, "Aircraft")
+        if abs(new.depSched.timeIntervalSince(depSched)) >= 300 {
+            add("Schedule changed: departs \(Fmt.time(new.depSched, new.dep.timeZone)), was \(Fmt.time(depSched, dep.timeZone))", .orange)
+        }
+        if let a = aircraftModel, let b = new.aircraftModel, a != b { add("Aircraft changed to \(b)", .orange) }
         return out
     }
 

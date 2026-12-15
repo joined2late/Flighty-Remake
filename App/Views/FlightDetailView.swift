@@ -210,6 +210,15 @@ struct FlightDetailView: View {
                     }
                     .font(.subheadline)
                     .padding(.horizontal, 12)
+                } else if let i = f.inbound, i.reg == f.aircraftReg {
+                    HStack {
+                        Image(systemName: "airplane.arrival").foregroundStyle(.secondary)
+                        Text("Inbound \(i.from.city) to \(f.dep.city)").lineLimit(1)
+                        Spacer()
+                        Text(i.cancelled ? "Cancelled" : i.landed ? "Arrived" : "Due \(Fmt.time(i.arrTime, f.dep.timeZone))").foregroundStyle(.secondary)
+                    }
+                    .font(.subheadline)
+                    .padding(.horizontal, 12)
                 } else if inboundLoaded {
                     Text(f.aircraftReg == nil ? "The aircraft isn't assigned yet." : FlightService.hasKey(.aerodatabox) ? "No inbound flight found. It can be looked up from a day before departure." : "Finding the inbound flight needs an AeroDataBox key.")
                         .font(.footnote).foregroundStyle(.secondary)

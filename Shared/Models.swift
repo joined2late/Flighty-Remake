@@ -115,6 +115,8 @@ struct InboundLeg: Codable, Hashable {
     var landed: Bool
     var cancelled: Bool
     var checkedAt: Date
+    /// Registration of the aircraft this was looked up for.
+    var reg: String?
 }
 
 /// One line in a flight's Updates list.
@@ -196,13 +198,14 @@ extension Friend {
 
 /// Which alerts a friend's flights send.
 enum FriendAlerts: String, Codable, Hashable, CaseIterable, Identifiable {
-    case all, basics, off
+    case all, basics, landed, off
     var id: String { rawValue }
-    var label: String { self == .all ? "Everything" : self == .basics ? "Basics" : "Off" }
+    var label: String { self == .all ? "Everything" : self == .basics ? "Basics" : self == .landed ? "Just Landed" : "Off" }
     var detail: String {
         switch self {
         case .all: "Gate, time and status changes"
         case .basics: "Take-off, landing and cancellation"
+        case .landed: "Landing, cancellation and diversion"
         case .off: "No alerts"
         }
     }

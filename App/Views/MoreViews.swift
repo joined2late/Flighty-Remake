@@ -682,11 +682,6 @@ struct LastUpdatedRow: View {
         HStack(spacing: 6) {
             Image(systemName: "arrow.clockwise")
             Text("Updated \(Self.ago(at, now: now))")
-            if let next = FlightService.refreshInterval(for: f, now: now) {
-                let due = at.addingTimeInterval(next)
-                Text("•")
-                Text(due <= now ? "Next check when the app opens" : "Next check \(Fmt.time(due, TimeZone.current))")
-            }
             Spacer(minLength: 0)
         }
         .font(.footnote).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.8)
