@@ -15,7 +15,7 @@ export const initials = (n: string) => n.split(/\s+/).map((w) => w[0]).join("").
 const myTz = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
 
 /** A button that runs one lookup (which costs monthly units) and shows why it failed, if it did. */
-export function Lookup<T>({ label, cost = 6, run, onDone }: { label: string; cost?: number; run: () => Promise<T>; onDone: (v: T) => void }) {
+export function Lookup<T>({ label, run, onDone }: { label: string; cost?: number; run: () => Promise<T>; onDone: (v: T) => void }) {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<Error | null>(null);
   const c = useChrome();
@@ -26,7 +26,7 @@ export function Lookup<T>({ label, cost = 6, run, onDone }: { label: string; cos
         setBusy(true); setErr(null);
         try { onDone(await run()); } catch (e) { setErr(e as Error); } finally { setBusy(false); }
       }}>{busy ? "Loading…" : err instanceof NoKeyError ? "Add a Free Key" : label}</button>
-      <div className="sec" style={{ fontSize: 13, marginTop: 8, color: err ? "var(--red)" : undefined }}>{err?.message ?? `Uses ${cost} of your 400 free monthly units.`}</div>
+      {err && <div className="sec" style={{ fontSize: 13, marginTop: 8, color: "var(--red)" }}>{err.message}</div>}
     </>
   );
 }

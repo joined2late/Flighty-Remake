@@ -141,7 +141,7 @@ struct FlightDetailView: View {
         VStack(spacing: 12) {
             AirportStatusCard(place: f.dep, delay: f.depDelay) { airport = f.dep }
             WeatherCard(title: "Departure Weather", place: f.dep)
-            AirportStatusCard(place: f.arr, delay: f.arrDelay) { airport = f.arr }
+            AirportStatusCard(place: f.arr, delay: f.arrDelay, arriving: true) { airport = f.arr }
             WeatherCard(title: "Arrival Weather", place: f.arr)
             if isMine, let c = connection(for: f) {
                 VStack(alignment: .leading, spacing: 8) {
@@ -857,10 +857,14 @@ struct StatusBox: View {
 struct AirportStatusCard: View {
     let place: Place
     let delay: Int
+    var arriving = false
     let open: () -> Void
 
     var body: some View {
-        let tone = Tone.forDelay(delay)
+        // What the airport itself reported in the last half hour, if it was looked up. Otherwise only this flight is known.
+        let side = DelayStats.savedAirport(place.iata).map { arriving ? $0.arr : $0.dep }
+        let tone = side?.tone ?? Tone.forDelay(delay)
+        let text = side.map { $0.tone == .green ? "Normal Operations" : "\($0.word) Delays" } ?? (tone == .green ? "This flight is on time" : "Delays on this flight")
         Button(action: open) {
             HStack(spacing: 10) {
                 Circle().fill(tone.color).frame(width: 12, height: 12)
@@ -869,7 +873,7 @@ struct AirportStatusCard: View {
                 Text(place.iata).font(.body.weight(.medium))
                 Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
                 Spacer()
-                Text(tone == .green ? "Normal Operations" : "Delays on this flight").font(.callout).foregroundStyle(.secondary)
+                Text(text).font(.callout).foregroundStyle(.secondary)
             }
             .detailCard()
         }

@@ -86,6 +86,10 @@ export interface Flight {
   archived?: boolean;
   /** Last refresh attempt that found nothing new. */
   checkedAt?: number;
+  /** Trip checklist items the user ticked. */
+  checklist?: string[];
+  /** The aircraft's previous flight into the departure airport, from the automatic check. */
+  inbound?: import("./monitor").InboundLeg;
 }
 
 export interface Friend {

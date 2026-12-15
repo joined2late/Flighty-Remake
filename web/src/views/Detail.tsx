@@ -5,7 +5,7 @@ import {
   fmtAgo,
 } from "../lib/flight";
 import { connections, demoInbound, groupTrips } from "../lib/extras";
-import { findInbound, isReal, SOURCES, type LiveSource, searchFlights } from "../lib/api";
+import { findInbound, isReal, keptDelay, type AirportDelay, SOURCES, type LiveSource, searchFlights } from "../lib/api";
 import { appleMapsAirport, appleMapsDirections } from "../lib/appleMaps";
 import { canPlanLeave, ForecastCard, LeaveCard, UpdatesCard } from "./More";
 import { shareLink } from "../lib/more";
@@ -18,6 +18,8 @@ import { airlineFor } from "../data/airlines";
 import { Chevron, Close, Icon, Share } from "../components/Icons";
 import { weatherAge, weatherAt, weatherColor, weatherIcon, weatherText, type Weather } from "../lib/weather";
 import { AirportCard } from "./Airport";
+import { canChecklist, LastUpdated, TripChecklist } from "./Checklist";
+import { inboundLate } from "../lib/monitor";
 
 const HOUR = 3_600_000;
 const cleanCode = (s: string) => s.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 12);
@@ -197,11 +199,15 @@ export function Detail({ f, now, settings, theme, readOnly, onBack, onDelete, to
     </div>
   );
 
-  const apCard = (pl: Flight["dep"], w: Weather | null, arriving: boolean) => (
-    <>
+  const apCard = (pl: Flight["dep"], w: Weather | null, arriving: boolean) => {
+    // What the airport itself reported in the last half hour, if it was looked up. Otherwise only this flight is known.
+    const known = keptDelay<AirportDelay>(`ap-${pl.iata}`, 0.5), side = known && (arriving ? known.arr : known.dep);
+    const tone = side ? (side.index >= 3.5 ? "red" : side.index >= 2 ? "orange" : "green") : delayTone(arriving ? arrDelay(f) : depDelay(f));
+    const text = side ? (tone === "green" ? "Normal Operations" : tone === "red" ? "Major Delays" : "Some Delays") : tone === "green" ? "This flight is on time" : "Delays on this flight";
+    return (<>
       <Card onClick={() => setAp(pl)}>
-        <div className="aprow"><span className="dot" style={{ background: toneColor[delayTone(arriving ? arrDelay(f) : depDelay(f))] }} /><b style={{ fontWeight: 500 }}>{pl.iata}</b> <span className="sec">›</span>
-          <span className="r">{delayTone(arriving ? arrDelay(f) : depDelay(f)) === "green" ? "Normal Operations" : "Delays on this flight"}</span></div>
+        <div className="aprow"><span className="dot" style={{ background: toneColor[tone] }} /><b style={{ fontWeight: 500 }}>{pl.iata}</b> <span className="sec">›</span>
+          <span className="r">{text}</span></div>
       </Card>
       <Card>
         <div className="gk">
@@ -210,7 +216,7 @@ export function Detail({ f, now, settings, theme, readOnly, onBack, onDelete, to
         </div>
       </Card>
     </>
-  );
+  ); };
 
   return (
     <>
@@ -222,6 +228,8 @@ export function Detail({ f, now, settings, theme, readOnly, onBack, onDelete, to
         {block(false)}
         <div className="dmid"><Icon name="clock" size={15} /> {fmtDuration(total)} • {fmtDistance(km, units)}{overnight && <> • <Icon name="moon" size={14} /> Overnight</>}<span className="rule" /></div>
         {block(true)}
+
+        {isReal(f) && <LastUpdated f={f} now={now} />}
 
         {!readOnly && (
           <div className="cards2">
@@ -245,6 +253,7 @@ export function Detail({ f, now, settings, theme, readOnly, onBack, onDelete, to
         )}
 
         {!readOnly && canPlanLeave(f, now) && <LeaveCard f={f} now={now} />}
+        {!readOnly && canChecklist(f, now) && <TripChecklist f={f} now={now} />}
 
         <div className="h2">Good to Know</div>
         <div className="stack">
@@ -273,6 +282,10 @@ export function Detail({ f, now, settings, theme, readOnly, onBack, onDelete, to
           <div className="hd"><b>Where's My Plane?</b><span>{f.aircraftModel ?? "Aircraft not assigned yet"}</span></div>
           <div className="art"><AircraftArt model={f.aircraftModel} tail={airline.color} airline={f.airline} width={330} /></div>
           <div className="body">
+            {(() => {
+              const late = inboundLate(f, now), i = f.inbound;
+              return late && i ? <div style={{ color: "var(--red)", fontWeight: 600, fontSize: 15, marginBottom: 8 }}>{i.code} from {i.from.city} is due at {fmtTime(i.arrTime, f.dep.tz)}. With a normal turnaround this flight would leave about {fmtDuration(late)} late.</div> : null;
+            })()}
             <div className="reg">{f.aircraftReg ? `Registration ${f.aircraftReg}` : "Registration not known yet"}</div>
             <div className="inleg">
               <Icon name="takeoff" size={18} />
@@ -371,7 +384,7 @@ export function Detail({ f, now, settings, theme, readOnly, onBack, onDelete, to
           </Card>
         )}
         <div className="sec" style={{ fontSize: 13, textAlign: "center", margin: "18px 0 6px" }}>
-          {isReal(f) ? `Flight data: ${SOURCES[f.source as LiveSource].name} • Updated ${now - f.updatedAt > 12 * HOUR ? fmtAgo(now - f.updatedAt) : fmtTime(f.updatedAt, Intl.DateTimeFormat().resolvedOptions().timeZone)}`
+          {isReal(f) ? `Flight data: ${SOURCES[f.source as LiveSource].name}`
             : f.source === "manual" ? "Added by hand. This flight doesn't update." : "Sample flight, not real data."}
         </div>
       </Scaffold>

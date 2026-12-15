@@ -21,6 +21,8 @@ export function changes(old: Flight, next: Flight, at = Date.now()): FlightUpdat
   };
   field("depTerminal", "Departure terminal"); field("depGate", "Departure gate"); field("arrTerminal", "Arrival terminal");
   field("arrGate", "Arrival gate"); field("baggage", "Baggage belt"); field("aircraftReg", "Aircraft");
+  if (Math.abs(next.depSched - old.depSched) >= 300_000) add(`Schedule changed: departs ${fmtTime(next.depSched, next.dep.tz)}, was ${fmtTime(old.depSched, old.dep.tz)}`, "orange");
+  if (old.aircraftModel && next.aircraftModel && old.aircraftModel !== next.aircraftModel) add(`Aircraft changed to ${next.aircraftModel}`, "orange");
   return out;
 }
 
@@ -44,6 +46,10 @@ export function remind(flights: Flight[], now = Date.now()) {
       ["board", dep - 40 * 60_000, `${code} boarding`, `Boarding should start now${f.depGate ? ` at gate ${f.depGate}` : ""}.`],
       ["land", arr - 30 * 60_000, `${code} landing soon`, `Lands in ${f.arr.city} at ${fmtTime(arr, f.arr.tz)}${f.baggage ? `. Bags on belt ${f.baggage}` : ""}.`],
     ];
+    if (!f.checklist?.includes("checkin")) {
+      const h = ["EK", "SQ", "CX"].includes(f.airline) ? 48 : 24;
+      due.push(["ci", f.depSched - h * 3_600_000, `Check in for ${code}`, `${airlineFor(f.airline).name} check-in usually opens ${h} hours before departure.`]);
+    }
     if (f.leave) due.push(["leave", dep - (f.leave.buffer + f.leave.drive) * 60_000, `Leave for ${f.dep.iata} now`, `${fmtDuration(f.leave.drive * 60_000)} drive for ${code}.`]);
     for (const [key, at, title, body] of due) {
       const id = `${f.id}-${key}`;

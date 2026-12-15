@@ -102,18 +102,20 @@ enum Monitor {
     // MARK: Day-before check
 
     /// The refresh 8 to 36 hours before departure says what it found, once, even when nothing changed.
-    static func dayBefore(old: Flight, new: Flight) {
+    /// True when it said so, changes included.
+    static func dayBefore(old: Flight, new: Flight) -> Bool {
         let untilDep = new.depTime.timeIntervalSinceNow
         // Only when the provider answered just now; a refresh that found nothing checked nothing.
         guard let at = new.dataAt, at.timeIntervalSinceNow > -60,
               new.notify, new.isReal, untilDep > 8 * 3600, untilDep < 36 * 3600, new.phase() == .scheduled,
-              !Notifications.alreadyTold("\(new.id)-daybefore") else { return }
+              !Notifications.alreadyTold("\(new.id)-daybefore") else { return false }
         let changes = old.changes(to: new).map(\.text)
         var parts = ["Departs \(Fmt.date(new.depTime, new.dep.timeZone, "EEE")) \(Fmt.time(new.depTime, new.dep.timeZone))"]
         if let t = new.depTerminal { parts.append("Terminal \(t)") }
         parts.append(new.depDelay >= 5 ? "\(Fmt.duration(Double(new.depDelay) * 60)) late" : "on time")
         let body = parts.joined(separator: ", ") + ". " + (changes.isEmpty ? "No changes found." : "Changed: " + changes.joined(separator: "; ") + ".")
         Notifications.post(new, "Day-before check", body)
+        return true
     }
 
     // MARK: Departure airport

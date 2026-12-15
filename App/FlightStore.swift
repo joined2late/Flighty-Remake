@@ -193,8 +193,7 @@ final class FlightStore: ObservableObject {
                 next.keepDetails(of: current)
                 if next != current {
                     next.updates = Array(((current.updates ?? []) + current.changes(to: next)).suffix(40))
-                    Notifications.notifyChanges(old: current, new: next)
-                    Monitor.dayBefore(old: current, new: next)
+                    if !Monitor.dayBefore(old: current, new: next) { Notifications.notifyChanges(old: current, new: next) }
                     flights[i] = next
                     changed += 1
                 }

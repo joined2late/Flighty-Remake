@@ -19,11 +19,11 @@ export type LiveSource = "aerodatabox" | "aviationstack";
 export const SOURCES: Record<LiveSource, { name: string; unit: string; limit: number; reserve: number; signup: string; detail: string }> = {
   aerodatabox: {
     name: "AeroDataBox", unit: "units", limit: 400, reserve: 20, signup: "https://rapidapi.com/aedbx-aedbx/api/aerodatabox",
-    detail: "Any date, gates, delays, aircraft and routes. A lookup costs 2 units.",
+    detail: "Free Basic plan. Any date, gates, delays, aircraft and routes.",
   },
   aviationstack: {
     name: "AviationStack", unit: "calls", limit: 100, reserve: 5, signup: "https://aviationstack.com/signup/free",
-    detail: "Today's flights only. A lookup costs 1 call.",
+    detail: "Free plan. Today's flights only.",
   },
 };
 
@@ -64,7 +64,7 @@ function canSpend(s: LiveSource, cost: number, manual: boolean) {
   return used(s) + cost <= SOURCES[s].limit - (manual ? 0 : SOURCES[s].reserve);
 }
 function checkBudget(s: LiveSource, cost: number, manual: boolean) {
-  if (!canSpend(s, cost, manual)) throw new ApiError(`${SOURCES[s].name} free limit reached for this month (${used(s)} of ${SOURCES[s].limit} ${SOURCES[s].unit}).`);
+  if (!canSpend(s, cost, manual)) throw new ApiError(`${SOURCES[s].name} free limit reached for this month.`);
 }
 
 /* ------------------------------------------------------------------ Shared mapping */
@@ -301,13 +301,13 @@ export async function knownRoute(airline: string, number: string): Promise<Airpo
 
 /** Newer data for a tracked flight, keeping everything the user entered. */
 export function mergeLive(old: Flight, next: Flight): Flight {
-  const { seat, seatType, booking, cabin, reason, notes, notify, shared, liveActivity, leave } = old;
+  const { seat, seatType, booking, cabin, reason, notes, notify, shared, liveActivity, leave, checklist, inbound, archived } = old;
   const noSpot = (p: Place) => p.lat === 0 && p.lon === 0;
   return {
     ...next, id: old.id,
     dep: noSpot(next.dep) ? old.dep : next.dep, arr: noSpot(next.arr) ? old.arr : next.arr,
     aircraftModel: next.aircraftModel ?? old.aircraftModel, aircraftReg: next.aircraftReg ?? old.aircraftReg, icao24: next.icao24 ?? old.icao24,
-    seat, seatType, booking, cabin, reason, notes, notify, shared, liveActivity, leave,
+    seat, seatType, booking, cabin, reason, notes, notify, shared, liveActivity, leave, checklist, inbound, archived,
     updates: [...(old.updates ?? []), ...changes(old, next)].slice(-40),
   };
 }
@@ -325,7 +325,7 @@ export async function refreshFlight(f: Flight, manual = false): Promise<Flight |
 
 /**
  * Minutes to wait between automatic refreshes, or null when none are needed.
- * Sized for the free plans: a long-haul trip on AeroDataBox costs about 40 of the 400 monthly units.
+ * Sized for the free plans: a long-haul trip on AeroDataBox costs about 50 of the 400 monthly units.
  */
 export function refreshEvery(f: Flight, now: number): number | null {
   if (!isLiveSource(f.source) || !getKey(f.source)) return null;
@@ -346,19 +346,22 @@ export function refreshEvery(f: Flight, now: number): number | null {
   if (until < 3) return adbPlan ? 30 : 60;
   if (until < 8 && adbPlan) return 90;
   if (until < 24) return adbPlan ? 360 : 720;
+  // The day-before check (about one lookup), then a weekly look for schedule changes in the last month.
+  if (adbPlan && until < 36) return 720;
+  if (adbPlan && until < 30 * 24) return 7 * 24 * 60;
   return null;
 }
 
 const INBOUND = "window-seat:inbound";
 
 /** The flight this aircraft operates just before yours. One lookup (2 units), reused for two hours. */
-export async function findInbound(f: Flight): Promise<Flight | null> {
+export async function findInbound(f: Flight, maxAge = 2 * 3_600_000): Promise<Flight | null> {
   if (f.source !== "aerodatabox" || !f.aircraftReg || !getKey("aerodatabox")) return null;
   const now = Date.now();
   if (f.depSched - now > 24 * 3_600_000 || arrTime(f) < now) return null;
   const cache = read<Record<string, { at: number; reg: string; flight: Flight | null }>>(INBOUND, {});
   const hit = cache[f.id];
-  if (hit && hit.reg === f.aircraftReg && now - hit.at < 2 * 3_600_000) return hit.flight;
+  if (hit && hit.reg === f.aircraftReg && now - hit.at < maxAge) return hit.flight;
   const json = await adb(`/flights/reg/${encodeURIComponent(f.aircraftReg.replace(/\s/g, ""))}/${localDate(f.depSched, f.dep.tz)}?withAircraftImage=false&withLocation=true&dateLocalRole=Both`, false);
   const flight = asList(json).map((x) => listed(x)).filter(isFlight)
     .filter((x) => x.arr.iata === f.dep.iata && x.arrSched <= f.depSched)
@@ -427,10 +430,10 @@ export async function fetchBoard(iata: string, from: string, to: string): Promis
 export interface AirportDelay { dep: DelaySide; arr: DelaySide }
 export interface DelaySide { total: number; cancelled: number; median: number; index: number }
 /** Delays at an airport over the last two hours. */
-export function airportDelays(iata: string): Promise<AirportDelay | null> {
+export function airportDelays(iata: string, manual = true): Promise<AirportDelay | null> {
   return kept(`ap-${iata}`, 0.5, async () => {
     needAdb("Airport delays");
-    const j = await adb(`/airports/iata/${iata}/delays`, true, 6);
+    const j = await adb(`/airports/iata/${iata}/delays`, manual, 6);
     const x = Array.isArray(j) ? j[0] : j;
     if (!x) return null;
     const side = (d: any): DelaySide => ({ total: d?.numTotal ?? 0, cancelled: d?.numCancelled ?? 0, median: Math.round(delayMinutes(d?.medianDelay) ?? 0), index: d?.delayIndex ?? 0 });

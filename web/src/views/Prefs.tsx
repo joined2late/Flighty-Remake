@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from "react";
 import type { Flight, Settings } from "../lib/types";
 import { actions, isActive, useAppState } from "../lib/store";
-import { getKey, hasAnyKey, setKey, SOURCES, used, type LiveSource } from "../lib/api";
+import { getKey, hasAnyKey, setKey, SOURCES, type LiveSource } from "../lib/api";
 import { arrDelay, depDelay, delayTone, fmtTime, toneColor } from "../lib/flight";
 import { airportFor, findAirports, regionOf, REGIONS, type Airport } from "../data/airports";
 import { AirportCard } from "./Airport";
@@ -74,7 +74,6 @@ function ApiKeys() {
         <div key={s} style={{ marginBottom: 22 }}>
           <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", marginBottom: 8 }}>
             <b style={{ fontSize: 17, fontWeight: 600 }}>{SOURCES[s].name}</b>
-            <span className="sec" style={{ fontSize: 14 }}>{used(s)} of {SOURCES[s].limit} {SOURCES[s].unit} this month</span>
           </div>
           <div className="bfield">
             <Icon name="key" size={20} color="var(--sec)" />

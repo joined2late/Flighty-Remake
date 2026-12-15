@@ -4,6 +4,7 @@ import { seed, localDate } from "./demo";
 import { mergeLive, OfflineError, refreshEvery, refreshFlight } from "./api";
 import { arrTime } from "./flight";
 import { notify, remind } from "./more";
+import { dayBefore, runMonitors } from "./monitor";
 
 const KEY = "window-seat:v3";
 const VERSION = 3;
@@ -158,9 +159,10 @@ export async function refreshNow(id: string, manual: boolean): Promise<boolean> 
     if (latest && !offline) {
       const merged = next ? mergeLive(latest, next) : { ...latest, checkedAt: Date.now() };
       actions.applyUpdate(id, merged);
+      const told = !!next && state.flights.some((x) => x.id === id) && dayBefore(latest, merged);
       const fr = state.friends.find((x) => x.flights.some((y) => y.id === id));
       const news = (merged.updates ?? []).slice((latest.updates ?? []).length);
-      if (news.length && latest.notify !== false) notify(`${fr ? `${fr.name}: ` : ""}${latest.airline} ${latest.number} to ${latest.arr.city}`, news.map((x) => x.text).join(". "));
+      if (!told && news.length && latest.notify !== false) notify(`${fr ? `${fr.name}: ` : ""}${latest.airline} ${latest.number} to ${latest.arr.city}`, news.map((x) => x.text).join(". "));
     }
   }
   return next !== null;
@@ -181,6 +183,7 @@ export function useLiveRefresh() {
           if (every === null || now - Math.max(f.updatedAt, f.checkedAt ?? 0) < every * 60_000) continue;
           await refreshNow(f.id, false).catch(() => { /* keeps the last good data */ });
         }
+        await runMonitors(state.flights, (id, patch) => actions.updateFlight(id, patch)).catch(() => { /* tried again next minute */ });
       } finally {
         busy = false;
       }
