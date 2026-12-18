@@ -257,6 +257,7 @@ final class FlightStore: ObservableObject {
         }
         for f in flights where Monitor.airportDue(f) { await Monitor.checkAirport(f) }
         Monitor.notifyConnections(flights)
+        await FavouriteAlerts.run(favourites)
     }
 
     func scheduleBackgroundRefresh() {

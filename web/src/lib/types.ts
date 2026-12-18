@@ -107,6 +107,8 @@ export interface Settings {
   favourites?: string[];
   /** Shown to friends on shared links. */
   name?: string;
+  /** Daily delay alerts for starred airports. */
+  favAlerts?: boolean;
 }
 
 export interface AppState {

@@ -173,6 +173,7 @@ struct FlightDetailView: View {
             }
         }
 
+        if f.source != .demo || ScreenshotMode.isOn, p == .scheduled || p == .boarding { DelayOutlookCard(f: f, now: now) }
         if f.source != .demo || ScreenshotMode.isOn, p != .landed, p != .cancelled { ForecastCard(f: f) }
 
         // Where's My Plane?
@@ -189,8 +190,7 @@ struct FlightDetailView: View {
                     Label("\(i.code) from \(i.from.city) is due at \(Fmt.time(i.arrTime, f.dep.timeZone)). With a normal turnaround this flight would leave about \(Fmt.duration(late)) late.", systemImage: "exclamationmark.triangle.fill")
                         .font(.subheadline.weight(.semibold)).foregroundStyle(.red)
                 }
-                Text(f.aircraftReg.map { "Registration \($0)" } ?? "Registration not known yet")
-                    .font(.subheadline).foregroundStyle(.secondary)
+                AircraftAgeLine(reg: f.aircraftReg)
                 HStack {
                     Image(systemName: "airplane.departure")
                     Text("This Flight")

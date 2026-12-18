@@ -5,6 +5,7 @@ import { mergeLive, OfflineError, refreshEvery, refreshFlight } from "./api";
 import { arrTime } from "./flight";
 import { notify, remind } from "./more";
 import { dayBefore, runMonitors } from "./monitor";
+import { favouriteAlerts } from "./outlook";
 
 const KEY = "window-seat:v3";
 const VERSION = 3;
@@ -184,6 +185,7 @@ export function useLiveRefresh() {
           await refreshNow(f.id, false).catch(() => { /* keeps the last good data */ });
         }
         await runMonitors(state.flights, (id, patch) => actions.updateFlight(id, patch)).catch(() => { /* tried again next minute */ });
+        await favouriteAlerts(state.settings.favourites ?? [], !!state.settings.favAlerts).catch(() => { /* tried again next minute */ });
       } finally {
         busy = false;
       }

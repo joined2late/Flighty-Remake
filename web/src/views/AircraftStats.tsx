@@ -5,6 +5,8 @@ import { AircraftArt } from "../components/AircraftArt";
 import { AirlineBadge } from "../components/AirlineBadge";
 import { ShareChip } from "../components/UI";
 import { Close, Share } from "../components/Icons";
+import { AgesSection } from "./More";
+import { aircraftYears, cleanReg, knownAircraft } from "../lib/outlook";
 
 type Period = "all" | number;
 const short = (m: string) => m.replace(/^(Airbus|Boeing|Embraer|Bombardier|De Havilland)\s+/i, "");
@@ -38,7 +40,11 @@ export function AircraftStats({ flights, initial, years, units, onClose }: { fli
       <div className="sky">
         <div className="bar"><button onClick={onClose} aria-label="Close"><Close size={15} color="currentColor" /></button><h2>Aircraft Stats</h2><button onClick={() => share(text)} aria-label="Share"><Share size={19} color="currentColor" /></button></div>
         <div className="per">{(["all", ...years] as Period[]).map((p) => <button key={p} className={period === p ? "on" : ""} onClick={() => setPeriod(p)}>{p === "all" ? "All-Time" : p}</button>)}</div>
-        <div className="figs">{fig("Aircraft Types", types.length, makers[0] && `${Math.round((makers[0][1].length / known.length) * 100)}% ${makers[0][0]}`)}{fig("Different Planes", tails.length, "by registration")}{fig("Known Aircraft", known.length, `of ${list.length} flights`)}</div>
+        <div className="figs">{fig("Total Aircraft", tails.length || types.length, makers[0] && `${Math.round((makers[0][1].length / known.length) * 100)}% ${makers[0][0]}`)}{(() => {
+          const aged = tails.map(([r, fs]) => { const i = knownAircraft(r); const y = i && aircraftYears(i); return y == null ? null : { y, m: short(fs[0].aircraftModel!) }; }).filter((x): x is { y: number; m: string } => !!x).sort((a, b) => a.y - b.y);
+          const n = aged[0], o = aged[aged.length - 1];
+          return <>{fig("Newest Aircraft", n ? `${n.y.toFixed(1)} yrs` : "–", n ? n.m : "No ages yet")}{fig("Oldest Aircraft", o ? `${o.y.toFixed(1)} yrs` : "–", o ? o.m : "Look up below")}</>;
+        })()}</div>
         {top && <>
           <p>Most flown aircraft</p>
           <h1>{top[0]}</h1>
@@ -59,6 +65,7 @@ export function AircraftStats({ flights, initial, years, units, onClose }: { fli
           {!repeat.length && <div className="sec" style={{ marginTop: 8 }}>None, no repeat planes yet</div>}
           {repeat.map(([r, fs]) => <div key={r} className="regular"><AirlineBadge code={fs[0].airline} size={30} /><b>{r}</b><span>{plural(fs.length)}</span></div>)}
         </div>
+        <AgesSection regs={[...new Set(known.map((f) => cleanReg(f.aircraftReg)).filter((x): x is string => !!x))].sort()} />
       </>}
       {list.length > 0 && (
         <div className="blueprint">

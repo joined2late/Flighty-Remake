@@ -8,6 +8,7 @@ struct SettingsView: View {
     @AppStorage("appearance") private var appearance: AppearanceSetting = .system
     @AppStorage("userName") private var userName = ""
     @AppStorage("developerMode") private var developerMode = false
+    @AppStorage(FavouriteAlerts.settingKey) private var favAlerts = false
     @State private var unit = SharedStore.unit
     @State private var showPreview = false
     /// Row whose details are expanded under it.
@@ -44,6 +45,11 @@ struct SettingsView: View {
                                 .labelsHidden()
                             }
                         }
+                    }
+
+                    expanding("al3", "star", "Favourite Airports", value: favAlerts ? "On" : "Off") {
+                        Toggle("Delay alerts", isOn: $favAlerts)
+                        Text("Once a day, in daytime there, each favourite airport is checked for delays and cancellations. It stops by itself when free lookups run low, so your own flights keep updating.")
                     }
 
                     caption("EXTENSIONS")

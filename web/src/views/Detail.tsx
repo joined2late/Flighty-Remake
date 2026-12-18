@@ -7,7 +7,7 @@ import {
 import { connections, demoInbound, groupTrips } from "../lib/extras";
 import { findInbound, isReal, SOURCES, type LiveSource, searchFlights } from "../lib/api";
 import { appleMapsAirport, appleMapsDirections } from "../lib/appleMaps";
-import { canPlanLeave, ForecastCard, LeaveCard, UpdatesCard } from "./More";
+import { AgeLine, canPlanLeave, ForecastCard, LeaveCard, OutlookCard, UpdatesCard } from "./More";
 import { shareLink } from "../lib/more";
 import { localDate } from "../lib/demo";
 import { actions, refreshNow, tripKey, useAppState } from "../lib/store";
@@ -270,6 +270,7 @@ export function Detail({ f, now, settings, theme, readOnly, onBack, onDelete, to
           )}
         </div>
 
+        {f.source !== "demo" && ["scheduled", "boarding"].includes(phase(f, now)) && <OutlookCard f={f} now={now} />}
         {f.source !== "demo" && phase(f, now) !== "landed" && <ForecastCard f={f} />}
 
         <div className="wmp" style={{ marginTop: 18 }}>
@@ -280,7 +281,7 @@ export function Detail({ f, now, settings, theme, readOnly, onBack, onDelete, to
               const late = inboundLate(f, now), i = f.inbound;
               return late && i ? <div style={{ color: "var(--red)", fontWeight: 700, fontSize: 15, marginBottom: 8 }}>{i.code} from {i.from.city} is due at {fmtTime(i.arrTime, f.dep.tz)}. With a normal turnaround this flight would leave about {fmtDuration(late)} late.</div> : null;
             })()}
-            <div className="reg">{f.aircraftReg ? `Registration ${f.aircraftReg}` : "Registration not known yet"}</div>
+            <AgeLine reg={f.aircraftReg} />
             <div className="inleg">
               <Icon name="takeoff" size={18} />
               <span>This Flight</span>

@@ -10,6 +10,7 @@ import { IconTile } from "./Parts";
 import { Card, FlightCard, Sheet, useChrome } from "../components/UI";
 import { AircraftArt } from "../components/AircraftArt";
 import { MapView } from "../components/MapView";
+import { ageText, aircraftYears, automaticAge, delayOutlook, knownAircraft, lookupAircraft, needsAge, outlookTone, outlookWord, weatherAtHour, type AircraftInfo, type HourWeather } from "../lib/outlook";
 import { Close, Icon, Share } from "../components/Icons";
 
 const COLORS = ["#30D158", "#64D2FF", "#FF9F0A", "#BF5AF2", "#FF375F", "#5E5CE6"];
@@ -67,7 +68,7 @@ export function ForecastCard({ f }: { f: Flight }) {
 }
 
 /** Real delays at an airport over two hours, from its listing. */
-export function AirportDelayCard({ iata, board }: { iata: string; board: Board }) {
+export function AirportDelayCard({ iata, board, tz }: { iata: string; board: Board; tz?: string }) {
   const dep = recentDelay(board, board.departures), arr = recentDelay(board, board.arrivals);
   const side = (l: string, d: Delay) => (
     <div className="kv3" style={{ marginTop: 10, alignItems: "end" }}>
@@ -78,7 +79,7 @@ export function AirportDelayCard({ iata, board }: { iata: string; board: Board }
   );
   return (
     <Card>
-      <div className="cardt">{iata} delays, 2 hours to {fmtTime(board.at, Intl.DateTimeFormat().resolvedOptions().timeZone)}</div>
+      <div className="cardt">{iata} delays, 2 hours to {fmtTime(board.at, tz ?? Intl.DateTimeFormat().resolvedOptions().timeZone)}</div>
       {dep && side("Departures", dep)}{arr && side("Arrivals", arr)}
       {!dep && !arr && <div className="sec" style={{ marginTop: 8 }}>Too few flights reported a time.</div>}
     </Card>
@@ -258,6 +259,95 @@ export function YearReview({ year, flights, units, onClose }: { year: number; fl
       <div className="rtop"><span>{year} Year in Review</span><button aria-label="Close" onClick={(e) => { e.stopPropagation(); onClose(); }}><Close size={16} color="#fff" /></button></div>
       <div className="rbody" key={i}>{pages[i][1]}</div>
       <button className="rshare" onClick={(e) => { e.stopPropagation(); c.share(`My ${year} in the air: ${n(flights.length, "flight")}, ${fmtDistance(km, units)}, ${fmtDuration(ms)}, ${n(airports.length, "airport")}.`); }}><Share size={18} color="#fff" /> Share</button>
+    </div>
+  );
+}
+
+/** Delay Outlook: each real signal with its source, and the likelihood they add up to. No guessed minutes. */
+export function OutlookCard({ f, now }: { f: Flight; now: number }) {
+  const [w, setW] = useState<[HourWeather | null, HourWeather | null]>([null, null]);
+  useEffect(() => {
+    let gone = false;
+    Promise.all([weatherAtHour(f.dep, depTime(f)), weatherAtHour(f.arr, arrTime(f))]).then((x) => { if (!gone) setW(x); });
+    return () => { gone = true; };
+  }, [f.id]);
+  const fs = delayOutlook(f, w[0], w[1], now), tone = outlookTone(fs);
+  return (
+    <Card style={{ marginTop: 18 }}>
+      <div style={{ display: "flex", alignItems: "baseline" }}>
+        <div className="ctitle" style={{ flex: 1 }}>Delay Outlook</div>
+        <b style={{ color: tone ? toneColor[tone] : "var(--sub)", fontWeight: 800 }}>{outlookWord(tone)}</b>
+      </div>
+      <div className="sec">Likelihood of a delay, from the signals below</div>
+      {!fs.length && <div className="sec" style={{ marginTop: 10 }}>Nothing to go on yet. The inbound plane, airport delays and weather are checked closer to departure.</div>}
+      {fs.map((x) => (
+        <div key={x.title + x.detail} style={{ display: "flex", gap: 12, marginTop: 12 }}>
+          <i style={{ width: 10, height: 10, borderRadius: 5, background: toneColor[x.tone], marginTop: 6, flex: "none" }} />
+          <div>
+            <b style={{ fontSize: 16 }}>{x.title}</b>
+            <div style={{ fontSize: 15 }}>{x.detail}</div>
+            <div className="sec" style={{ fontSize: 12 }}>{x.source}</div>
+          </div>
+        </div>
+      ))}
+      <div className="sec" style={{ fontSize: 12, marginTop: 12, opacity: 0.8 }}>Window Seat doesn't guess minutes. The airline's own times always come first.</div>
+    </Card>
+  );
+}
+
+/** "Registration VH-XZB · 7.2 years old", looking the plane up once while plenty is left. */
+export function AgeLine({ reg }: { reg?: string }) {
+  const [info, setInfo] = useState<AircraftInfo | null>(() => knownAircraft(reg));
+  useEffect(() => {
+    setInfo(knownAircraft(reg));
+    if (!needsAge(reg)) return;
+    let gone = false;
+    automaticAge(reg).then((x) => { if (!gone) setInfo(x); });
+    return () => { gone = true; };
+  }, [reg]);
+  const age = ageText(info);
+  return <div className="reg">{reg ? `Registration ${reg}${age ? ` · ${age}` : ""}` : "Registration not known yet"}</div>;
+}
+
+/** Aircraft Stats: ages of the planes flown. */
+export function AgesSection({ regs }: { regs: string[] }) {
+  const [, setTick] = useState(0);
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState("");
+  const known = regs.map((r) => [r, knownAircraft(r)] as const).map(([r, i]) => [r, i ? aircraftYears(i) : null] as const).filter((x): x is readonly [string, number] => x[1] != null);
+  const missing = regs.filter((r) => needsAge(r));
+  const run = async () => {
+    setBusy(true);
+    try {
+      for (const r of missing) {
+        if (!canSpendOnExtras(1)) { setNote("Stopped to keep lookups for your flights."); break; }
+        await lookupAircraft(r);
+        setTick((t) => t + 1);
+      }
+    } catch (e) { setNote(e instanceof Error ? e.message : "Couldn't look up every plane."); }
+    setBusy(false);
+  };
+  const sorted = [...known].sort((a, b) => a[1] - b[1]);
+  const mid = sorted.length ? sorted[Math.floor(sorted.length / 2)][1] : 0;
+  const decades = new Map<number, number>();
+  sorted.forEach(([r, y]) => { const i = knownAircraft(r); const built = i?.firstFlight ?? i?.delivery ?? Date.now() - y * 365.25 * 86_400_000; const d = Math.floor(new Date(built).getUTCFullYear() / 10) * 10; decades.set(d, (decades.get(d) ?? 0) + 1); });
+  const most = Math.max(1, ...decades.values());
+  return (
+    <div className="sec2">
+      <div className="hd"><h3>Aircraft Age</h3></div>
+      {!sorted.length && <div className="sec" style={{ marginTop: 8 }}>No ages yet</div>}
+      {sorted.length > 0 && <>
+        <div style={{ display: "flex", alignItems: "baseline", gap: 6, marginTop: 6 }}><span style={{ fontSize: 44 }}>{mid.toFixed(1)}</span><span className="sec" style={{ fontSize: 17 }}>years, median age</span></div>
+        {[...decades.keys()].sort((a, b) => b - a).map((d) => <div key={d} className="tybar"><span>{d}s</span><div><i style={{ width: `${Math.max(3, (decades.get(d)! / most) * 100)}%` }} /></div><em>{decades.get(d)}</em></div>)}
+        <div className="kv3" style={{ marginTop: 12 }}>
+          <div><span>Newest</span><b>{sorted[0][0]} · {sorted[0][1].toFixed(1)} yrs</b></div>
+          <div><span>Oldest</span><b>{sorted[sorted.length - 1][0]} · {sorted[sorted.length - 1][1].toFixed(1)} yrs</b></div>
+        </div>
+        <div className="sec" style={{ fontSize: 13, marginTop: 6 }}>{sorted.length} of {regs.length} planes known</div>
+      </>}
+      {missing.length > 0 && <button className="bigbtn" disabled={busy} onClick={run} style={{ height: 46, fontSize: 16, marginTop: 12 }}>{busy ? "Looking up…" : `Look Up ${missing.length} Plane${missing.length === 1 ? "" : "s"}`}</button>}
+      {note && <div className="sec" style={{ fontSize: 13, marginTop: 6 }}>{note}</div>}
+      <div className="sec" style={{ fontSize: 12, marginTop: 8, opacity: 0.8 }}>Each plane is looked up once, from its first flight date (AeroDataBox).</div>
     </div>
   );
 }

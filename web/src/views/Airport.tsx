@@ -46,7 +46,7 @@ export function AirportCard({ ap, now, onClose }: { ap: Place; now: number; onCl
   return (
     <Sheet title={ap.name} subtitle={<span className="apchips"><i>{ap.iata}</i><i>{fmtTime(now, ap.tz)} local</i>{country && <><CountryDot country={country} size={18} />{ap.city}, {countryName(country)}</>}</span>} onClose={onClose} className="half small airport">
       <div className="stack">
-        {board && <AirportDelayCard iata={ap.iata} board={board} />}
+        {board && <AirportDelayCard iata={ap.iata} board={board} tz={ap.tz} />}
         {board ? <><Punctuality title="Departure Performance" s={score(board, board.departures)} /><Punctuality title="Arrival Performance" s={score(board, board.arrivals)} /></> : (
           <Card>
             <div className="cardt">Departures, arrivals and airport stats</div>

@@ -173,9 +173,10 @@ struct NextFlightView: View {
         return VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 6) {
                 AirlineBadge(code: f.airline, size: 24)
-                Text(f.code).font(.system(size: 13, weight: .heavy, design: .rounded)).lineLimit(1)
+                Text(f.code).font(.system(size: 13, weight: .heavy, design: .rounded)).lineLimit(1).minimumScaleFactor(0.7).layoutPriority(0)
                 Spacer(minLength: 0)
-                if let gate { LiveGatePill(icon: p.isAirborne || p == .landed ? "arrow.down.right" : "arrow.up.right", text: gate) }
+                // The gate wins the space: a three-digit gate ("135") must never be cut to "1...".
+                if let gate { LiveGatePill(icon: p.isAirborne || p == .landed ? "arrow.down.right" : "arrow.up.right", text: gate).fixedSize().layoutPriority(1) }
             }
             plane(f).frame(maxWidth: .infinity).frame(maxHeight: .infinity).padding(.vertical, 2)
             Text(h.countdown).font(.system(size: 27, weight: .heavy, design: .rounded)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.6)

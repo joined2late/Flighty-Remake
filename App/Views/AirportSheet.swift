@@ -12,6 +12,7 @@ struct AirportSheet: View {
     @State private var noBoard = false
     @State private var looking = false
     @State private var side: BoardSide?
+    @State private var icao: String?
 
     enum BoardSide: String, Identifiable { case departures, arrivals; var id: String { rawValue } }
 
@@ -26,7 +27,7 @@ struct AirportSheet: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 14) {
                         header(now)
-                        if let board { AirportDelayCard(iata: place.iata, board: board) }
+                        if let board { AirportDelayCard(iata: place.iata, board: board, tz: place.timeZone) }
                         if let board { PunctualityCards(board: board) } else { loadCard }
                         weatherCard
                         if let board { AirportFigures(board: board) }
@@ -66,13 +67,16 @@ struct AirportSheet: View {
                 BoardView(place: place, departing: s == .departures, board: $board).environmentObject(store)
             }
         }
-        .presentationDetents([.medium, .large])
+        // Tall enough to cover the home card under it, like the reference, with the map still showing above.
+        .presentationDetents([.fraction(0.62), .large])
     }
 
     private func header(_ now: Date) -> some View {
         VStack(alignment: .leading, spacing: 10) {
+            Color.clear.frame(height: 0).task(id: place.iata) { icao = await AirportDirectory.icao(place.iata) }
             HStack(spacing: 8) {
                 chip(place.iata)
+                if let icao { chip(icao) }
                 chip(Fmt.time(now, place.timeZone) + " " + (place.timeZone.abbreviation(for: now) ?? ""))
                 Spacer()
                 Button { dismiss() } label: { Image(systemName: "xmark").font(.system(size: 15, weight: .bold)).frame(width: 30, height: 30) }

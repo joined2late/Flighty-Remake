@@ -4,10 +4,18 @@ import Foundation
 enum SharedStore {
     /// Storage shared by the app and its widgets. SideStore and AltStore give it another name when they sign the app
     /// and list that name in Info.plist.
+    /// The widget also looks in the app that contains it, in case a signing tool only renamed it there.
     static let appGroup: String = {
         let name = "group.com.windowseat.shared"
-        let renamed = Bundle.main.object(forInfoDictionaryKey: "ALTAppGroups") as? [String] ?? []
-        return renamed.first { $0.hasPrefix(name) } ?? name
+        func listed(_ info: [String: Any]?) -> [String] { info?["ALTAppGroups"] as? [String] ?? [] }
+        var found = listed(Bundle.main.infoDictionary)
+        if Bundle.main.bundleURL.pathExtension == "appex" {
+            let app = Bundle.main.bundleURL.deletingLastPathComponent().deletingLastPathComponent()
+            found += listed(Bundle(url: app)?.infoDictionary)
+        }
+        // Ours first, then any other name a tool gave it, then the original. The first one this copy can open wins.
+        let order = found.filter { $0.hasPrefix(name) } + found.filter { !$0.hasPrefix(name) } + [name]
+        return order.first { FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: $0) != nil } ?? order[0]
     }()
     private static let flightsKey = "flights.v1"
     private static let friendsKey = "friends.v1"

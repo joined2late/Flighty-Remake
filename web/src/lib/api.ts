@@ -543,6 +543,12 @@ export function arrivalForecast(f: Flight): Promise<Forecast | null> {
   });
 }
 
+/** One aircraft by registration (1 unit). Null when the provider doesn't know it. */
+export async function aircraftByReg(reg: string): Promise<any | null> {
+  needAdb("Aircraft ages");
+  return adb(`/aircrafts/reg/${encodeURIComponent(reg)}`, true, 1);
+}
+
 /** Departures and arrivals between two local times at an airport (at most 12 hours). 2 units. */
 export async function fetchBoard(iata: string, from: string, to: string): Promise<any> {
   needAdb("The airport board");

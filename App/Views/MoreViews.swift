@@ -111,10 +111,12 @@ struct ForecastCard: View {
 struct AirportDelayCard: View {
     let iata: String
     let board: AirportBoard
+    /// The airport's own zone, so the time matches the rest of the airport page.
+    var tz: TimeZone = .current
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text("\(iata) delays, 2 hours to \(Fmt.time(board.at, .current))").font(.body.weight(.bold))
+            Text("\(iata) delays, 2 hours to \(Fmt.time(board.at, tz))").font(.body.weight(.bold))
             let d = board.recent(board.departures), a = board.recent(board.arrivals)
             if let d { side("Departures", d) }
             if let a { side("Arrivals", a) }

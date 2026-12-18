@@ -38,6 +38,10 @@ export function Prefs({ settings, onClose, onPreview, toast }: { settings: Setti
           <div className="optchips"><button onClick={() => { if ("Notification" in window) Notification.requestPermission().then((r) => toast(r === "granted" ? "Browser alerts on" : "Browser alerts are blocked")); else toast("This browser has no alerts"); }}>Allow Browser Alerts</button></div>
         </>)}
         {item("al2", "friendsPlane", "Friends' Flights", "Basics", undefined, <span className="sec">While this page is open, you get an alert when a friend's gate, times or status change.</span>)}
+        {item("al3", "star", "Favourite Airports", settings.favAlerts ? "On" : "Off", undefined, <>
+          <span className="sec">Once a day, in daytime there, each favourite airport is checked for delays and cancellations. It stops by itself when free lookups run low, so your own flights keep updating.</span>
+          {seg(settings.favAlerts ? "on" : "off", [["on", "On"], ["off", "Off"]], (v) => actions.setSettings({ favAlerts: v === "on" }))}
+        </>)}
 
         <div className="cap2">EXTENSIONS</div>
         {item("ex1", "liveActivity", "Live Activities", undefined, onPreview)}

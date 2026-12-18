@@ -1,8 +1,7 @@
 import SwiftUI
 import Charts
 
-/// "All Aircraft Stats": full screen, worked out from the flights in the log. Aircraft ages are left out, because no free
-/// source gives them without a lookup for every plane.
+/// "All Aircraft Stats": full screen, worked out from the flights in the log. Ages come from one lookup per plane, kept on the phone.
 struct AircraftStatsView: View {
     @Environment(\.dismiss) private var dismiss
     let all: [Flight]
@@ -41,6 +40,7 @@ struct AircraftStatsView: View {
                 } else {
                     typeSection(types)
                     tailSection(known)
+                    AircraftAgesSection(regs: Array(Set(known.compactMap { AircraftAges.clean($0.aircraftReg) })).sorted())
                 }
                 if !list.isEmpty { cabinPanel(list); seatSection(list) }
                 Color.clear.frame(height: 50)
@@ -49,6 +49,10 @@ struct AircraftStatsView: View {
         .background(Color(.systemBackground))
         .ignoresSafeArea(edges: .top)
         .scrollIndicators(.hidden)
+    }
+
+    private func model(of reg: String, in list: [Flight]) -> String {
+        list.first { AircraftAges.clean($0.aircraftReg) == reg }.map { PassportNumbers.shortType($0.aircraftModel ?? "") } ?? reg
     }
 
     private func rows(_ known: [Flight]) -> [TypeRow] {
@@ -94,9 +98,12 @@ struct AircraftStatsView: View {
             }
             .padding(.top, 12)
             HStack(alignment: .top) {
-                figure("Aircraft Types", "\(types.count)", maker(known))
-                figure("Different Planes", "\(Set(known.compactMap(\.aircraftReg)).count)", "by registration")
-                figure("Known Aircraft", "\(known.count)", "of \(list.count) flights")
+                let regs = Set(known.compactMap { AircraftAges.clean($0.aircraftReg) })
+                let aged = AircraftAges.ages(Array(regs))
+                let newest = aged.min { $0.years < $1.years }, oldest = aged.max { $0.years < $1.years }
+                figure("Total Aircraft", "\(regs.isEmpty ? types.count : regs.count)", maker(known))
+                figure("Newest Aircraft", newest.map { String(format: "%.1f yrs", $0.years) } ?? "–", newest.map { model(of: $0.reg, in: known) } ?? "No ages yet")
+                figure("Oldest Aircraft", oldest.map { String(format: "%.1f yrs", $0.years) } ?? "–", oldest.map { model(of: $0.reg, in: known) } ?? "Look up below")
             }
             .padding(.top, 18)
             if let first = types.first { mostFlown(first, types) }

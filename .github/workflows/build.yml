@@ -58,7 +58,24 @@ jobs:
           codesign -f -s - --entitlements Widgets/WindowSeatWidgets.entitlements "$APPEX"
           codesign -f -s - --entitlements App/WindowSeat.entitlements "$APP"
           codesign -d --entitlements - "$APP" 2>/dev/null | grep -q "group.com.windowseat.shared" || { echo "::error::App Group entitlement missing"; exit 1; }
+          codesign -d --entitlements - "$APPEX" 2>/dev/null | grep -q "group.com.windowseat.shared" || { echo "::error::Widget App Group entitlement missing"; exit 1; }
+          # Sideloading checks: what SideStore, AltStore and Sideloadly refuse or silently break on.
+          AV=$(plutil -extract CFBundleShortVersionString raw $APP/Info.plist); WV=$(plutil -extract CFBundleShortVersionString raw $APPEX/Info.plist)
+          AB=$(plutil -extract CFBundleVersion raw $APP/Info.plist); WB=$(plutil -extract CFBundleVersion raw $APPEX/Info.plist)
+          [ "$AV" = "$WV" ] && [ "$AB" = "$WB" ] || { echo "::error::Widget version $WV ($WB) differs from app $AV ($AB)"; exit 1; }
+          AID=$(plutil -extract CFBundleIdentifier raw $APP/Info.plist); WID=$(plutil -extract CFBundleIdentifier raw $APPEX/Info.plist)
+          case "$WID" in "$AID".*) ;; *) echo "::error::Widget ID $WID must start with $AID."; exit 1;; esac
+          plutil -extract MinimumOSVersion raw $APP/Info.plist
+          plutil -extract NSExtension.NSExtensionPointIdentifier raw $APPEX/Info.plist
+          ! codesign -d --entitlements - "$APP" 2>/dev/null | grep -q "aps-environment" || { echo "::error::Push entitlement can't be signed with a free Apple ID"; exit 1; }
+          [ ! -e "$APP/embedded.mobileprovision" ] || rm "$APP/embedded.mobileprovision"
+          find Payload -name .DS_Store -delete
           zip -qry WindowSeat.ipa Payload
+          # The IPA must open and hold exactly one app with its widget.
+          rm -rf ipacheck && mkdir ipacheck && unzip -q WindowSeat.ipa -d ipacheck
+          [ "$(ls ipacheck/Payload)" = "WindowSeat.app" ] && [ -d ipacheck/Payload/WindowSeat.app/PlugIns/WindowSeatWidgets.appex ] || { echo "::error::IPA layout is wrong"; exit 1; }
+          codesign --verify --deep ipacheck/Payload/WindowSeat.app || echo "::warning::The ad-hoc signature doesn't verify; the sideloading tool signs it again anyway"
+          echo "IPA OK: $AID $AV ($AB), widget $WID, $(du -h WindowSeat.ipa | cut -f1)"
 
       - name: Upload IPA
         uses: actions/upload-artifact@v4
@@ -73,12 +90,14 @@ jobs:
           SIZE=$(stat -f%z WindowSeat.ipa)
           NOTES=$(git log -1 --pretty=%B | head -c 2000)
           REPO="${{ github.repository }}"
-          jq -n             --arg version "$APP_VERSION"             --arg build "$BUILD_NUMBER"             --arg date "$(date -u +%Y-%m-%dT%H:%M:%SZ)"             --arg notes "$NOTES"             --arg url "https://github.com/$REPO/releases/download/build-$BUILD_NUMBER/WindowSeat.ipa"             --arg icon "https://raw.githubusercontent.com/$REPO/main/App/Assets.xcassets/AppIcon.appiconset/icon-1024.png"             --arg site "https://github.com/$REPO"             --argjson size "$SIZE"             '{
+          jq -n             --arg version "$APP_VERSION"             --arg build "$BUILD_NUMBER"             --arg date "$(date -u +%Y-%m-%dT%H:%M:%SZ)"             --arg notes "$NOTES"             --arg url "https://github.com/$REPO/releases/download/build-$BUILD_NUMBER/WindowSeat.ipa"             --arg icon "https://raw.githubusercontent.com/$REPO/main/App/Assets.xcassets/AppIcon.appiconset/icon-1024.png"             --arg site "https://github.com/$REPO" \
+            --arg repo "$REPO"             --argjson size "$SIZE"             '{
               name: "Window Seat",
               identifier: "com.windowseat.source",
               subtitle: "Personal flight tracker",
               iconURL: $icon,
               website: $site,
+              sourceURL: ("https://github.com/" + $repo + "/releases/latest/download/source.json"),
               tintColor: "#0A84FF",
               apps: [{
                 name: "Window Seat",
@@ -106,7 +125,10 @@ jobs:
                 appPermissions: {
                   entitlements: ["com.apple.security.application-groups"],
                   privacy: {
-                    NSCalendarsWriteOnlyAccessUsageDescription: "Window Seat adds your flights to your calendar when you ask it to."
+                    NSCalendarsWriteOnlyAccessUsageDescription: "Window Seat adds your flights to your calendar when you ask it to.",
+                    NSCalendarsFullAccessUsageDescription: "Window Seat looks for flight numbers in your calendar when you import flights from it.",
+                    NSCameraUsageDescription: "Window Seat uses the camera to read the barcode on your boarding pass.",
+                    NSLocationWhenInUseUsageDescription: "Window Seat uses your location to work out the drive to the airport when you plan when to leave."
                   }
                 }
               }],
