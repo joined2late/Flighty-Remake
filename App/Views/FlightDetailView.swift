@@ -91,6 +91,7 @@ struct FlightDetailView: View {
             LastUpdatedRow(f: f, now: now)
             TripChecklist(f: f, now: now)
         }
+        if UserDefaults.standard.string(forKey: "screen") == "outlook" { DelayOutlookCard(f: f, now: now) }
 
         VStack(alignment: .leading, spacing: 16) {
             TimeBlock(arriving: false, place: f.dep, time: f.depTime, sched: f.depSched, delay: f.depDelay,

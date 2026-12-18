@@ -37,7 +37,7 @@ struct DelayOutlookCard: View {
         }
         .detailCard()
         .task(id: f.id) {
-            guard !ScreenshotMode.isOn else { return }
+            // Real forecasts, also in the screenshot job (Open-Meteo is free and needs no key).
             depW = await ForecastWeather.at(f.dep, f.depTime)
             arrW = await ForecastWeather.at(f.arr, f.arrTime)
         }

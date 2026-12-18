@@ -69,6 +69,8 @@ struct AirportSheet: View {
         }
         // Tall enough to cover the home card under it, like the reference, with the map still showing above.
         .presentationDetents([.fraction(0.62), .large])
+        // Solid, so the home card's title doesn't show through the glass in light mode.
+        .presentationBackground(Color(.systemGroupedBackground))
     }
 
     private func header(_ now: Date) -> some View {
